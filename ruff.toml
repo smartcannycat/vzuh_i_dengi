@@ -1,2 +1,12 @@
 target-version = "py313"
 line-length = 88
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "PIE", "RUF"]
+# Allow Cyrillic dish names and 1C warehouse names in string literals.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"

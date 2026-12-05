@@ -21,6 +21,7 @@ class DeliveryRouting(models.Model):
     branch_id = models.CharField(max_length=128)
     delivery_date = models.DateField()
     routes = models.JSONField()
+    workshop_headers = models.JSONField(default=dict, blank=True)
     submission_windows = models.JSONField()
 
     class Meta:
@@ -33,6 +34,9 @@ class DeliveryRouting(models.Model):
 
 class Order(models.Model):
     id = models.CharField(max_length=128, primary_key=True)
+    daily_plan = models.OneToOneField(
+        "planning.DailyPlan", on_delete=models.PROTECT, related_name="order", null=True
+    )
     branch_id = models.CharField(max_length=128)
     order_date = models.DateField()
     delivery_date = models.DateField()

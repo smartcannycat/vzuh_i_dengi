@@ -1,8 +1,9 @@
 """Confirm a reviewed draft and persist its transfer jobs atomically."""
 
 from collections.abc import Iterable, Mapping
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
+from uuid import UUID
 
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import transaction
@@ -10,13 +11,13 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from backend.access import can_manage_branch
+from backend.orders.models import MAX_SHORTAGES, SCENARIO_COUNT
+from backend.planning.models import DailyPlan
+from backend.service.catalog_routing import selected_catalog_routes
 from backend.service.submissions import InvalidSelection, prepare_submissions
 from backend.storage.models import DeliveryRouting, Order, TransferJob
 from backend.storage.snapshots import restore_route, route_snapshot
 from backend.transfers import CatalogRoute, PlanRef
-
-SCENARIO_COUNT = 20
-MAX_SHORTAGE_CASES = 2
 
 
 class OrderRejection(Exception):
@@ -56,6 +57,89 @@ def _require_version(order: Order, version: int) -> None:
         raise OrderRejection("conflict", "stale_version")
 
 
+def _routing(branch_id: str, delivery_date: date) -> DeliveryRouting:
+    routing = (
+        DeliveryRouting.objects.select_for_update()
+        .filter(branch_id=branch_id, delivery_date=delivery_date)
+        .first()
+    )
+    if routing is None:
+        raise OrderRejection("conflict", "routing_unavailable")
+    return routing
+
+
+def _linked_draft_plan(order: Order) -> DailyPlan | None:
+    if order.daily_plan_id is None:
+        return None
+    plan = DailyPlan.objects.select_for_update().get(pk=order.daily_plan_id)
+    if plan.status != DailyPlan.Status.DRAFT or plan.version != order.version:
+        raise OrderRejection("conflict", "stale_plan")
+    return plan
+
+
+def _selection_error(exc: InvalidSelection) -> OrderRejection:
+    kind = "conflict" if exc.code == "route_changed" else "invalid"
+    return OrderRejection(kind, exc.code, skus=(exc.sku,) if exc.sku else ())
+
+
+@transaction.atomic
+def create_plan_draft(
+    plan_id: UUID,
+    actor: AbstractBaseUser,
+    *,
+    version: int,
+    calculation_id: str,
+    quantities: Mapping[str, int],
+    popular_risk_cases: Mapping[str, int | None],
+) -> Order:
+    """Save an evaluated order for a plan using its live catalog assignments."""
+    plan = (
+        DailyPlan.objects.select_related("branch")
+        .select_for_update(of=("self",))
+        .filter(pk=plan_id)
+        .first()
+    )
+    if plan is None:
+        raise OrderRejection("not_found", "plan_not_found")
+    branch = plan.branch
+    if not can_manage_branch(actor, branch.code):
+        raise OrderRejection("forbidden", "branch_access_denied")
+    if plan.status != DailyPlan.Status.DRAFT or plan.version != version:
+        raise OrderRejection("conflict", "stale_plan")
+    if Order.objects.filter(
+        branch_id=branch.code, delivery_date=plan.delivery_date
+    ).exists():
+        raise OrderRejection("conflict", "draft_exists")
+    routing = _routing(branch.code, plan.delivery_date)
+    ref = PlanRef(
+        str(plan.pk),
+        version,
+        branch.code,
+        plan.order_date,
+        plan.delivery_date,
+        branch.timezone,
+    )
+    try:
+        routes = selected_catalog_routes(plan, routing, quantities)
+        prepare_submissions(ref, quantities, reviewed=routes, current=routes.values())
+    except InvalidSelection as exc:
+        raise _selection_error(exc) from exc
+    return Order.objects.create(
+        id=ref.order_id,
+        daily_plan=plan,
+        branch_id=ref.branch_id,
+        order_date=ref.order_date,
+        delivery_date=ref.delivery_date,
+        timezone=ref.timezone,
+        version=version,
+        calculation_id=calculation_id,
+        assessment_version=version,
+        quantities=dict(quantities),
+        popular_risk_cases=dict(popular_risk_cases),
+        reviewed_routes={sku: route_snapshot(route) for sku, route in routes.items()},
+    )
+
+
 @transaction.atomic
 def replace_draft(
     order_id: str,
@@ -72,6 +156,7 @@ def replace_draft(
     if order.confirmed_at is not None:
         raise OrderRejection("conflict", "order_confirmed")
     _require_version(order, version)
+    plan = _linked_draft_plan(order)
     order.version += 1
     order.calculation_id = calculation_id
     order.assessment_version = order.version
@@ -90,6 +175,9 @@ def replace_draft(
             "popular_risk_cases",
         ]
     )
+    if plan is not None:
+        plan.version = order.version
+        plan.save(update_fields=["version", "updated_at"])
     return order
 
 
@@ -110,7 +198,7 @@ def _require_reasons(order: Order, reason: str, unknown_risk_reason: str) -> Non
         sorted(
             sku
             for sku, count in cases.items()
-            if count is not None and count > MAX_SHORTAGE_CASES
+            if count is not None and count > MAX_SHORTAGES
         )
     )
     unknown = tuple(sorted(sku for sku, count in cases.items() if count is None))
@@ -170,13 +258,8 @@ def confirm_order(
     reason = reason.strip()
     unknown_risk_reason = unknown_risk_reason.strip()
     _require_reasons(order, reason, unknown_risk_reason)
-    routing = (
-        DeliveryRouting.objects.select_for_update()
-        .filter(branch_id=order.branch_id, delivery_date=order.delivery_date)
-        .first()
-    )
-    if routing is None:
-        raise OrderRejection("conflict", "routing_unavailable")
+    daily_plan = _linked_draft_plan(order)
+    routing = _routing(order.branch_id, order.delivery_date)
     plan = PlanRef(
         order.pk,
         order.version,
@@ -189,17 +272,25 @@ def confirm_order(
         reviewed = {
             sku: restore_route(data) for sku, data in order.reviewed_routes.items()
         }
-        current = [restore_route(data) for data in routing.routes]
+        current = (
+            [restore_route(data) for data in routing.routes]
+            if daily_plan is None
+            else []
+        )
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise OrderRejection("conflict", "routing_unavailable") from exc
     try:
+        if daily_plan is not None:
+            current = selected_catalog_routes(
+                daily_plan, routing, order.quantities
+            ).values()
         submissions = prepare_submissions(
             plan, order.quantities, reviewed=reviewed, current=current
         )
     except InvalidSelection as exc:
-        kind = "conflict" if exc.code == "route_changed" else "invalid"
-        skus = (exc.sku,) if exc.sku else ()
-        raise OrderRejection(kind, exc.code, skus=skus) from exc
+        if exc.code == "missing_route" and exc.sku in reviewed:
+            raise OrderRejection("conflict", "route_changed", skus=(exc.sku,)) from exc
+        raise _selection_error(exc) from exc
 
     now = timezone.now()
     _check_windows(routing, (sub.workshop_id for sub in submissions), now)
@@ -223,4 +314,7 @@ def confirm_order(
             for sub in submissions
         ]
     )
+    if daily_plan is not None:
+        daily_plan.status = DailyPlan.Status.CONFIRMED
+        daily_plan.save(update_fields=["status", "updated_at"])
     return order, True

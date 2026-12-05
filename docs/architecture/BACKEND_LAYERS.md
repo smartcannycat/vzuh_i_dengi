@@ -84,7 +84,7 @@ flowchart TD
 python3 -m unittest discover -s backend/tests -v
 ```
 
-- [`orders/models.py`](../../backend/orders/models.py) — вход и выход расчёта. Список цехов и параметры риска пока фиксированы.
+- [`orders/models.py`](../../backend/orders/models.py) — вход и выход расчёта. Коды цехов передаются во входных данных. Параметры риска заданы версией расчёта.
 - [`orders/validation.py`](../../backend/orders/validation.py) — [тесты полноты и корректности данных](../../backend/tests/test_validation.py).
 - [`orders/evaluate.py`](../../backend/orders/evaluate.py) — [тесты рекомендации, уценки, срока годности и пересчёта](../../backend/tests/test_evaluate.py).
 

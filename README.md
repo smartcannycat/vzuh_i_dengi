@@ -16,18 +16,18 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Откройте [страницу Vue](http://localhost:5173). Она отправляет запрос в [Django Ninja через прокси Vite](http://localhost:5173/api/health). Надпись «API и PostgreSQL доступны» означает, что Django выполнил запрос к базе. При первом запуске API дожидается PostgreSQL и применяет миграции. Схема и интерактивная [документация API](http://localhost:8000/api/docs) доступны напрямую.
+Откройте [страницу Vue](http://localhost:5173). Она отправляет запрос в [Django Ninja через прокси Vite](http://localhost:5173/api/health). Надпись «API и PostgreSQL доступны» означает, что Django выполнил запрос к базе. При первом запуске сервис `migrate` дожидается PostgreSQL и применяет миграции. Сервисы API, планирования и отправки стартуют после его завершения. Схема и интерактивная [документация API](http://localhost:8000/api/docs) доступны напрямую.
 
 Веб-приложение и API по умолчанию слушают только на `127.0.0.1`. Если порты заняты, задайте `WEB_PORT` и `API_PORT` в `.env`. PostgreSQL доступен контейнерам по имени `db`. Файл `.env.example` содержит только значения для локальной разработки. Храните свои значения в `.env`, этот файл исключён из Git.
 
 ## Ежедневная работа
 
-Изменения Python в `backend/` и Vue в `frontend/src/` видны запущенным серверам. После изменения зависимостей пересоберите соответствующий сервис. Зависимости Python зафиксированы с хешами в `backend/requirements.lock`. Для Vue и инструментов проверок используются отдельные `bun.lock`.
+Изменения Python в `backend/` и Vue в `frontend/src/` видны запущенным серверам. После изменения зависимостей пересоберите соответствующий сервис. Зависимости Python управляются через `uv` и зафиксированы в `backend/pyproject.toml` и `backend/uv.lock`. Для Vue и инструментов проверок используются отдельные `bun.lock`.
 
 ```sh
-docker compose logs -f api web
+docker compose logs -f api worker beat onec-worker web
 docker compose exec api python -m unittest discover -s backend/tests -v
-docker compose exec -T api python -m django test backend.integration_tests -v 2
+docker compose exec -T api python -m django test backend.planning backend.catalog backend.integration_tests -v 2
 docker compose exec web bun --bun run typecheck
 docker compose exec web bun --bun run build
 docker compose down
@@ -35,7 +35,7 @@ docker compose down
 
 Обычный `docker compose down` сохраняет данные PostgreSQL и имитатора 1С. Флаг `-v` **удаляет оба тома**. Для диагностики остановленной базы выполните `docker compose up -d --wait db` и нажмите «Проверить соединение» на странице Vue.
 
-Сервис `onec-worker` запускается после миграций API и обрабатывает подтверждённые заявки. Порядок проверки на тестовом черновике описан в [документации имитатора 1С](docs/architecture/ONEC_SIMULATOR.md#подтверждение-и-очередь).
+Сервис `onec-worker` обрабатывает подтверждённые заявки. Порядок проверки на тестовом черновике описан в [документации имитатора 1С](docs/architecture/ONEC_SIMULATOR.md#подтверждение-и-очередь).
 
 ## Проверки Git
 

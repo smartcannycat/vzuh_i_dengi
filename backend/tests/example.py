@@ -6,6 +6,35 @@ import json
 from backend.orders import Request, evaluate_orders
 
 
+def shared_order_fixture() -> dict[str, object]:
+    """Canonical cross-stage example shared by orders, planning, API, and 1C tests."""
+    return {
+        "branch_id": "demo",
+        "branch_name": "Тухачевского, 31 (демо)",
+        "timezone": "Asia/Vladivostok",
+        "as_of": "2026-12-05T08:00:00+10:00",
+        "order_date": "2026-12-05",
+        "delivery_date": "2026-12-06",
+        "order_id": "00000000-0000-4000-8000-000000000001",
+        "calculation_id": "00000000-0000-4000-8000-000000000101",
+        "version": 1,
+        "data_version": "demo-v1",
+        "workshops": {"roll": "TO_GO", "sandwich": "FACTORY"},
+        "options": {
+            "lean": {"quantities": {"roll": 8, "sandwich": 4}, "requires_reason": True},
+            "balance": {
+                "quantities": {"roll": 9, "sandwich": 4},
+                "requires_reason": False,
+            },
+            "stock": {
+                "quantities": {"roll": 10, "sandwich": 4},
+                "requires_reason": False,
+            },
+        },
+        "recommended_id": "balance",
+    }
+
+
 def example_request() -> Request:
     return {
         "branch_id": "demo",
