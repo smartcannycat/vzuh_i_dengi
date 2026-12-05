@@ -5,6 +5,7 @@ from django.middleware.csrf import get_token
 from ninja import Router
 from ninja.security import django_auth
 
+from backend.api.items import ItemAssessment, PreviousItem
 from backend.api.orders import ERRORS, RejectionResponse, order_response, rejection
 from backend.api.orders import router as orders
 from backend.api.plans import Assessment, PatchRequest, PatchResponse, PlanResponse
@@ -49,7 +50,7 @@ def present(view: PlanView) -> dict:
                 )
         explanation = " ".join(parts) or "Оценка заказа не изменилась."
     return {
-        "order": order_response(view.order),
+        "order": order_response(view.order, calc),
         "as_of": view.order.daily_plan.as_of,
         "branch_name": view.order.daily_plan.branch.name,
         **calc.catalog,
@@ -101,5 +102,14 @@ def patch_order(
     except OrderRejection as exc:
         return rejection(exc)
     return 200, PatchResponse(
-        **present(view), before=Assessment.from_result(view.before)
+        **present(view),
+        before=Assessment.from_result(view.before),
+        before_items={
+            sku: PreviousItem(
+                quantity=dish["metrics"]["quantity"],
+                assessment=ItemAssessment.from_result(dish),
+            )
+            for sku, dish in view.before["dishes"].items()
+            if dish["metrics"]["quantity"] != view.order.quantities[sku]
+        },
     )

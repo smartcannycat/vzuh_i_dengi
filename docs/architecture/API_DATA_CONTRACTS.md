@@ -32,6 +32,8 @@
 
 ## Базовые схемы стенда
 
+`components` берётся из [сгенерированных типов](../../frontend/src/api/manager-v1.d.ts). Поля строк состава и сравнения правок описаны в [руководстве стенда](MANAGER_API.md#состав-заказа-по-блюдам).
+
 ```ts
 type Id = string
 type SKU = string
@@ -65,6 +67,9 @@ type SubmissionResponse = {
   error_code: string | null
 }
 
+type OrderItem = components['schemas']['OrderItem']
+type PreviousItem = components['schemas']['PreviousItem']
+
 type OrderResponse = {
   order_id: Id
   branch_id: Id
@@ -74,6 +79,7 @@ type OrderResponse = {
   delivery_date: LocalDate
   timezone: string
   quantities: Quantities
+  items: OrderItem[]
   status: OrderStatus
   confirmed_at: DateTime | null
   submissions: SubmissionResponse[]
@@ -119,7 +125,10 @@ type PlanResponse = {
   explanation: string
 }
 
-type PatchResponse = PlanResponse & { before: Assessment }
+type PatchResponse = PlanResponse & {
+  before: Assessment
+  before_items: Record<SKU, PreviousItem>
+}
 ```
 
 - `order_id` остаётся постоянным. `version` — положительная целая редакция для записи. Правка увеличивает версию. Обновление расчёта меняет также `calculation_id`. `as_of` фиксирует срез данных.
