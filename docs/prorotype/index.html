@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fafaf9">
+  <title>Вжух и Суши · Автозаказ</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="data.js"></script>
+  <script defer src="model.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="supply-order-dialogs.js"></script>
+  <script defer src="supply-order-v2.js"></script>
+  <script defer src="supply-order.js"></script>
+</head>
+<body class="order-overview">
+  <a class="skip-link" href="#order">К содержанию</a>
+  <header class="app-header">
+    <div class="frame header-inner">
+      <div class="identity">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+          <rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor"/>
+          <path d="m6.8 18 5.3-7.1h4.2L11 18zm6.2 0 5.3-7.1h4.2L17.2 18zm6.2 0 4.7-6.3v6.2l-2.7 3.6h-4.1z" fill="#fff"/>
+        </svg>
+        <span class="brand">Вжух и Суши</span>
+        <span class="module">Автозаказ · Демо</span>
+      </div>
+      <nav class="app-nav" aria-label="Основная навигация">
+        <a href="#order" aria-current="page">Заявка</a>
+        <a href="#overview">Аналитика</a>
+      </nav>
+      <div class="header-controls">
+        <button type="button" class="text-button app-point" data-act="point" hidden></button>
+        <button type="button" class="role" data-act="role" aria-haspopup="dialog">
+          <span class="role-icon" data-icon="user"></span><span id="role-label">Менеджер точки</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="frame" id="order" tabindex="-1">
+    <header class="page-head">
+      <div>
+        <div class="heading-line">
+          <h1>Заявка на поставку</h1>
+          <span class="status" id="status"></span>
+        </div>
+        <div class="order-context">
+          <span class="point"><span data-icon="store"></span><span id="point"></span></span>
+          <span class="context-divider" aria-hidden="true"></span>
+          <label class="date-control">
+            <span data-icon="calendar"></span>
+            <select id="date" aria-label="Дата и время поставки"></select>
+            <span data-icon="chevron-down"></span>
+          </label>
+        </div>
+      </div>
+      <div class="overview-actions">
+        <button type="button" class="button primary" id="review"></button>
+        <p class="feedback" id="feedback" role="status" hidden></p>
+      </div>
+    </header>
+
+    <div class="sheet overview-panel forecast-overview">
+      <section aria-labelledby="forecast-title">
+        <div class="block-heading">
+          <h2 id="forecast-title">Варианты прогноза</h2>
+          <span id="potential" role="status" title="Выручка при полном покрытии спроса по выбранному прогнозу"></span>
+        </div>
+        <div id="variants" class="forecast-cards"></div>
+      </section>
+      <section class="forecast-order" aria-labelledby="category-title">
+        <h2 id="category-title">К заказу по категориям</h2>
+        <div class="category-total"><strong id="category-total"></strong><span id="positions"></span></div>
+        <ul class="category-totals" id="category-totals"></ul>
+        <p class="report-note" id="category-basis"></p>
+      </section>
+    </div>
+
+    <div class="workspace">
+      <section class="sheet" aria-labelledby="items-title">
+        <div class="sheet-heading">
+          <h2 id="items-title" tabindex="-1">Состав заявки</h2>
+          <label class="search-field">
+            <span data-icon="search"></span>
+            <input id="search" type="search" placeholder="Найти товар" aria-label="Найти товар" autocomplete="off">
+          </label>
+        </div>
+        <div class="sheet-toolbar">
+          <div class="views" role="group" aria-label="Цех">
+            <button type="button" class="view-button" data-shop="" aria-pressed="true">Все позиции <span id="all-count"></span></button>
+            <button type="button" class="view-button" data-shop="rolls" aria-pressed="false">Роллы</button>
+            <button type="button" class="view-button" data-shop="kitchen" aria-pressed="false">Основная кухня</button>
+            <button type="button" class="view-button" data-shop="pastry" aria-pressed="false">Десерты</button>
+          </div>
+        </div>
+        <div class="basis-tools">
+          <div id="status-filters" class="status-filters" role="group" aria-label="Фильтр по статусу">
+            <button type="button" class="status-filter" data-filter="edits" aria-pressed="false">Изменённые <span id="edit-count"></span></button>
+            <button type="button" class="status-filter" data-filter="review" aria-pressed="false">На проверку <span id="review-count"></span></button>
+          </div>
+          <label>База сравнения
+            <select id="basis-period">
+              <option value="1">Последний день</option>
+              <option value="7" selected>Среднее за неделю</option>
+              <option value="30">Среднее за месяц</option>
+            </select>
+            <span data-icon="chevron-down"></span>
+            <span id="basis-range"></span>
+          </label>
+        </div>
+        <table class="items-table" aria-label="Товары в заявке">
+          <thead><tr>
+            <th scope="col">Товар</th>
+            <th scope="col" class="demand">Спрос<span class="unit">, шт./день</span></th>
+            <th scope="col" class="to-base">К базе<span class="unit">, шт./день</span></th>
+            <th scope="col" class="suggestion">Рекомендация<span class="unit">, шт.</span></th>
+            <th scope="col" class="quantity">К заказу<span class="unit">, шт.</span></th>
+          </tr></thead>
+          <tbody id="lines"></tbody>
+        </table>
+        <div class="empty-state" id="empty" hidden>
+          <strong id="empty-title"></strong>
+          <button type="button" class="text-button" id="clear-filters">Показать все позиции</button>
+        </div>
+      </section>
+
+      <aside class="sheet overview-panel signal-panel" aria-labelledby="signals-title">
+        <div class="block-heading">
+          <h2 id="signals-title">Влияние на спрос</h2>
+          <button type="button" class="text-button" id="add-factor" aria-haspopup="dialog"><span data-icon="plus"></span>Добавить фактор</button>
+        </div>
+        <div id="signals"></div>
+      </aside>
+    </div>
+    <p id="storage-error" class="storage-note" role="status" hidden></p>
+    <noscript>Для расчёта и редактирования заявки включите JavaScript.</noscript>
+  </main>
+
+  <main class="frame" id="main" tabindex="-1" hidden></main>
+
+  <dialog id="dialog"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="order-dialog"></dialog>
+  <dialog id="factor-dialog" aria-labelledby="factor-title">
+    <div class="dialog-head"><h2 id="factor-title">Добавить фактор спроса</h2></div>
+    <div class="dialog-body">
+      <form class="factor-form" id="factor-form">
+        <label class="factor-wide">Тип фактора
+          <select name="rule" autofocus>
+            <option value="gathering">Мероприятие рядом с точкой</option>
+            <option value="campaign">Рекламная кампания</option>
+            <option value="offer">Акция</option>
+            <option value="social">Вирусный ролик в соцсетях</option>
+          </select>
+        </label>
+        <label class="factor-wide">Название
+          <input name="name" maxlength="90" pattern=".*\S.*" required>
+        </label>
+        <label class="factor-wide" hidden>На какие товары влияет
+          <select name="productId" disabled><option value="">Весь ассортимент</option></select>
+        </label>
+        <label>Начало<input type="date" name="start" min="0001-01-01" max="9999-12-31" required></label>
+        <label>Окончание<input type="date" name="end" max="9999-12-31" required></label>
+        <p class="factor-wide critical" id="factor-error" role="status" hidden></p>
+      </form>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="button" id="cancel-factor">Отмена</button>
+      <button type="submit" class="button primary" form="factor-form">Добавить фактор</button>
+    </div>
+  </dialog>
+</body>
+</html>
