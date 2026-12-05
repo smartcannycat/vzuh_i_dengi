@@ -13,6 +13,7 @@ from django.test import Client, SimpleTestCase, TestCase
 from pydantic import ValidationError
 
 from backend.access import MANAGER, grant_role
+from backend.api.analytics import AnalyticsOverview
 from backend.api.orders import ConfirmRequest, OrderResponse
 from backend.api.plan_estimates import PlanEstimates
 from backend.api.plans import (
@@ -66,6 +67,7 @@ class ContractTests(SimpleTestCase):
             PatchRequest,
             OrderReconciliationResponse,
             BranchReconciliationResponse,
+            AnalyticsOverview,
         ):
             schema = model.model_json_schema(
                 ref_template="#/components/schemas/{model}"

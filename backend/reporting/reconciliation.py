@@ -36,13 +36,13 @@ AVAILABILITY_METRIC = "popular_unavailable_seconds"
 METRICS = (*DELIVERY_METRICS, *COMMERCE_METRICS, AVAILABILITY_METRIC)
 
 
-def _days():
+def trading_days_with_facts():
     return ReconciliationDay.objects.prefetch_related(
         Prefetch("facts", queryset=TradingFact.objects.select_related("dish"))
     )
 
 
-def _orders():
+def confirmed_orders_with_movements():
     return Order.objects.filter(confirmed_at__isnull=False).prefetch_related(
         Prefetch(
             "submissions",
@@ -62,9 +62,11 @@ def order_report(order: Order) -> dict:
             .filter(code=order.branch_id)
             .first()
         )
-        order = _orders().get(pk=order.pk)
+        order = confirmed_orders_with_movements().get(pk=order.pk)
         day = (
-            _days().filter(branch=branch, date=order.delivery_date).first()
+            trading_days_with_facts()
+            .filter(branch=branch, date=order.delivery_date)
+            .first()
             if branch is not None
             else None
         )
@@ -234,10 +236,15 @@ def branch_report(
         if comparison:
             dates |= Q(date__range=comparison)
             deliveries |= Q(delivery_date__range=comparison)
-        days = {day.date: day for day in _days().filter(dates, branch=branch)}
+        days = {
+            day.date: day
+            for day in trading_days_with_facts().filter(dates, branch=branch)
+        }
         orders = {
             order.delivery_date: order
-            for order in _orders().filter(deliveries, branch_id=branch.code)
+            for order in confirmed_orders_with_movements().filter(
+                deliveries, branch_id=branch.code
+            )
         }
     daily = {
         local_date: _day_report(

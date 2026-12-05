@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -29,7 +30,13 @@ from backend.planning.models import (
 from backend.planning.services import ensure_daily_plan
 from backend.planning.tasks import prepare_daily_plans_for_all_branches
 from backend.storage.management.commands.seed_manager_demo import demo_routing
-from backend.storage.models import BranchManager, DraftCalculation, Order, TransferJob
+from backend.storage.models import (
+    BranchManager,
+    DraftCalculation,
+    ForecastPublication,
+    Order,
+    TransferJob,
+)
 
 AS_OF = datetime.fromisoformat("2027-01-31T12:00:00+10:00")
 DELIVERY_DATE = date(2027, 2, 1)
@@ -139,6 +146,15 @@ class DailyCalculationTests(TestCase):
         self.assertEqual(draft.pk, str(calc.pk))
         self.assertEqual(draft.inputs, calc.inputs["request"])
         self.assertEqual(draft.original, calc.evaluation)
+        publication = ForecastPublication.objects.get(order=draft.order)
+        result = calc.evaluation["options"][calc.evaluation["recommended_id"]]["total"]
+        expected_sales = Decimal(result["mean_full_price_sales"]) + Decimal(
+            result["mean_discount_sales"]
+        )
+        self.assertEqual(publication.sold_units, expected_sales)
+        self.assertEqual(publication.as_of, AS_OF)
+        self.assertEqual(publication.issued_at, AS_OF)
+        self.assertEqual(publication.calculation_id, str(calc.pk))
 
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200, response.content[:400])
@@ -223,6 +239,11 @@ class DailyCalculationTests(TestCase):
             PlanCalculation.objects.filter(plan__branch=self.branch).count(), 1
         )
         self.assertEqual(self.client.get(url).json()["order"], edited["order"])
+        self.assertEqual(ForecastPublication.objects.count(), 1)
+        self.assertEqual(
+            ForecastPublication.objects.get(order=draft.order).sold_units,
+            expected_sales,
+        )
 
         confirm = self.client.post(
             order_url + "/confirm",

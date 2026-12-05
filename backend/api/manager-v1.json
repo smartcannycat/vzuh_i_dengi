@@ -1434,6 +1434,136 @@
         ],
         "x-status": "implemented"
       }
+    },
+    "/api/v1/branches/{branch_id}/analytics/overview": {
+      "get": {
+        "operationId": "getAnalyticsOverview",
+        "summary": "Обзор филиала",
+        "description": "Фактические продажи за вычетом возвратов и сохранённый прогноз исходной рекомендации. Границы периода включительные. При отсутствии обеих границ выбираются последние семь календарных дней до последнего дня с доступными фактами включительно.",
+        "x-status": "implemented",
+        "tags": [
+          "Реализовано"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "branch_id",
+            "schema": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Обзор филиала за период",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4054,6 +4184,1069 @@
           "branch_ids"
         ],
         "title": "ManagerAccount",
+        "type": "object"
+      },
+      "AnalyticsOverview": {
+        "properties": {
+          "branch_id": {
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "data_mode": {
+            "enum": [
+              "live",
+              "demo"
+            ],
+            "title": "Data Mode",
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/AnalyticsPeriod"
+          },
+          "financials": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewFinancials"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "writeoffs": {
+            "$ref": "#/components/schemas/OverviewWriteoffs"
+          },
+          "sales_mix": {
+            "$ref": "#/components/schemas/SalesMix"
+          },
+          "popular_availability": {
+            "$ref": "#/components/schemas/Availability"
+          },
+          "fulfillment": {
+            "$ref": "#/components/schemas/Fulfillment"
+          },
+          "actual": {
+            "$ref": "#/components/schemas/SalesSeries"
+          },
+          "forecast": {
+            "$ref": "#/components/schemas/SalesSeries"
+          },
+          "daily_actual": {
+            "items": {
+              "$ref": "#/components/schemas/DailySale"
+            },
+            "title": "Daily Actual",
+            "type": "array"
+          },
+          "forecast_sources": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastSource"
+            },
+            "title": "Forecast Sources",
+            "type": "array"
+          },
+          "forecast_comparison": {
+            "$ref": "#/components/schemas/ForecastComparison"
+          },
+          "leaders": {
+            "$ref": "#/components/schemas/OverviewLeaders"
+          }
+        },
+        "required": [
+          "branch_id",
+          "branch_name",
+          "timezone",
+          "data_mode",
+          "period",
+          "financials",
+          "writeoffs",
+          "sales_mix",
+          "popular_availability",
+          "fulfillment",
+          "actual",
+          "forecast",
+          "daily_actual",
+          "forecast_sources",
+          "forecast_comparison",
+          "leaders"
+        ],
+        "title": "AnalyticsOverview",
+        "type": "object"
+      },
+      "AnalyticsPeriod": {
+        "properties": {
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "AnalyticsPeriod",
+        "type": "object"
+      },
+      "OverviewFinancials": {
+        "properties": {
+          "written_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written Units"
+          },
+          "writeoff_cost_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Writeoff Cost Rub"
+          },
+          "causes": {
+            "items": {
+              "$ref": "#/components/schemas/WriteoffCause"
+            },
+            "title": "Causes",
+            "type": "array"
+          },
+          "spoilage_signal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpoilageSignal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "writeoffs_by_category": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/WriteoffTotals"
+            },
+            "propertyNames": {
+              "enum": [
+                "surplus",
+                "damage",
+                "marketing",
+                "staff_meals",
+                "other",
+                "unclassified"
+              ]
+            },
+            "title": "Writeoffs By Category",
+            "type": "object"
+          },
+          "covered_days": {
+            "title": "Covered Days",
+            "type": "integer"
+          },
+          "coverage": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DayCoverage"
+            },
+            "title": "Coverage",
+            "type": "object"
+          },
+          "revenue_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Rub"
+          },
+          "discount_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discount Rub"
+          },
+          "discount_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discount Percent"
+          },
+          "receipts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipts"
+          },
+          "average_check_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Check Rub"
+          },
+          "profit_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Rub"
+          },
+          "profit_estimated": {
+            "title": "Profit Estimated",
+            "type": "boolean"
+          },
+          "profit_covered_products": {
+            "title": "Profit Covered Products",
+            "type": "integer"
+          },
+          "profit_total_products": {
+            "title": "Profit Total Products",
+            "type": "integer"
+          },
+          "sold_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sold Units"
+          },
+          "sold_above_99_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sold Above 99 Units"
+          }
+        },
+        "required": [
+          "written_units",
+          "writeoff_cost_rub",
+          "causes",
+          "spoilage_signal",
+          "writeoffs_by_category",
+          "covered_days",
+          "coverage",
+          "revenue_rub",
+          "discount_rub",
+          "discount_percent",
+          "receipts",
+          "average_check_rub",
+          "profit_rub",
+          "profit_estimated",
+          "profit_covered_products",
+          "profit_total_products",
+          "sold_units",
+          "sold_above_99_units"
+        ],
+        "title": "OverviewFinancials",
+        "type": "object"
+      },
+      "WriteoffCause": {
+        "properties": {
+          "units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          },
+          "cost_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Rub"
+          },
+          "coverage": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DayCoverage"
+            },
+            "title": "Coverage",
+            "type": "object"
+          },
+          "cause_code": {
+            "title": "Cause Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "surplus",
+              "damage",
+              "marketing",
+              "staff_meals",
+              "other",
+              "unclassified"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "is_spoilage": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Spoilage"
+          }
+        },
+        "required": [
+          "units",
+          "cost_rub",
+          "coverage",
+          "cause_code",
+          "name",
+          "category",
+          "is_spoilage"
+        ],
+        "title": "WriteoffCause",
+        "type": "object"
+      },
+      "DayCoverage": {
+        "properties": {
+          "covered_days": {
+            "title": "Covered Days",
+            "type": "integer"
+          },
+          "complete_days": {
+            "title": "Complete Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "covered_days",
+          "complete_days"
+        ],
+        "title": "DayCoverage",
+        "type": "object"
+      },
+      "SpoilageSignal": {
+        "properties": {
+          "cause_code": {
+            "title": "Cause Code",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "units": {
+            "title": "Units",
+            "type": "integer"
+          },
+          "cost_rub": {
+            "title": "Cost Rub",
+            "type": "string"
+          },
+          "share_percent": {
+            "title": "Share Percent",
+            "type": "number"
+          },
+          "total_units": {
+            "title": "Total Units",
+            "type": "integer"
+          },
+          "total_cost_rub": {
+            "title": "Total Cost Rub",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause_code",
+          "title",
+          "units",
+          "cost_rub",
+          "share_percent",
+          "total_units",
+          "total_cost_rub"
+        ],
+        "title": "SpoilageSignal",
+        "type": "object"
+      },
+      "WriteoffTotals": {
+        "properties": {
+          "units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          },
+          "cost_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Rub"
+          },
+          "coverage": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DayCoverage"
+            },
+            "title": "Coverage",
+            "type": "object"
+          }
+        },
+        "required": [
+          "units",
+          "cost_rub",
+          "coverage"
+        ],
+        "title": "WriteoffTotals",
+        "type": "object"
+      },
+      "OverviewWriteoffs": {
+        "properties": {
+          "written_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written Units"
+          },
+          "writeoff_cost_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Writeoff Cost Rub"
+          },
+          "causes": {
+            "items": {
+              "$ref": "#/components/schemas/WriteoffCause"
+            },
+            "title": "Causes",
+            "type": "array"
+          },
+          "spoilage_signal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpoilageSignal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "writeoffs_by_category": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/WriteoffTotals"
+            },
+            "propertyNames": {
+              "enum": [
+                "surplus",
+                "damage",
+                "marketing",
+                "staff_meals",
+                "other",
+                "unclassified"
+              ]
+            },
+            "title": "Writeoffs By Category",
+            "type": "object"
+          },
+          "coverage": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DayCoverage"
+            },
+            "title": "Coverage",
+            "type": "object"
+          }
+        },
+        "required": [
+          "written_units",
+          "writeoff_cost_rub",
+          "causes",
+          "spoilage_signal",
+          "writeoffs_by_category",
+          "coverage"
+        ],
+        "title": "OverviewWriteoffs",
+        "type": "object"
+      },
+      "SalesMix": {
+        "properties": {
+          "full_price_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Price Units"
+          },
+          "promo_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promo Units"
+          },
+          "markdown_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Markdown Units"
+          },
+          "returned_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned Units"
+          },
+          "net_sold_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Sold Units"
+          },
+          "coverage": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DayCoverage"
+            },
+            "title": "Coverage",
+            "type": "object"
+          }
+        },
+        "required": [
+          "full_price_units",
+          "promo_units",
+          "markdown_units",
+          "returned_units",
+          "net_sold_units",
+          "coverage"
+        ],
+        "title": "SalesMix",
+        "type": "object"
+      },
+      "Availability": {
+        "properties": {
+          "coverage": {
+            "enum": [
+              "none",
+              "partial",
+              "complete"
+            ],
+            "title": "Coverage",
+            "type": "string"
+          },
+          "stockout_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stockout Days"
+          },
+          "unavailable_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Minutes"
+          },
+          "observed_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Minutes"
+          },
+          "expected_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Minutes"
+          }
+        },
+        "required": [
+          "coverage",
+          "stockout_days",
+          "unavailable_minutes",
+          "observed_minutes",
+          "expected_minutes"
+        ],
+        "title": "Availability",
+        "type": "object"
+      },
+      "Fulfillment": {
+        "properties": {
+          "ordered": {
+            "$ref": "#/components/schemas/ObservedUnits"
+          },
+          "shipped": {
+            "$ref": "#/components/schemas/ObservedUnits"
+          },
+          "received": {
+            "$ref": "#/components/schemas/ObservedUnits"
+          },
+          "reconciliation_status": {
+            "enum": [
+              "unknown",
+              "open",
+              "closed",
+              "not_applicable"
+            ],
+            "title": "Reconciliation Status",
+            "type": "string"
+          },
+          "shortfall_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortfall Units"
+          }
+        },
+        "required": [
+          "ordered",
+          "shipped",
+          "received",
+          "reconciliation_status",
+          "shortfall_units"
+        ],
+        "title": "Fulfillment",
+        "type": "object"
+      },
+      "ObservedUnits": {
+        "properties": {
+          "units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          },
+          "coverage": {
+            "enum": [
+              "none",
+              "partial",
+              "complete"
+            ],
+            "title": "Coverage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "units",
+          "coverage"
+        ],
+        "title": "ObservedUnits",
+        "type": "object"
+      },
+      "SalesSeries": {
+        "properties": {
+          "covered_days": {
+            "title": "Covered Days",
+            "type": "integer"
+          },
+          "complete_days": {
+            "title": "Complete Days",
+            "type": "integer"
+          },
+          "total_units": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Units"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/SalesBucket"
+            },
+            "title": "Buckets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "covered_days",
+          "complete_days",
+          "total_units",
+          "buckets"
+        ],
+        "title": "SalesSeries",
+        "type": "object"
+      },
+      "SalesBucket": {
+        "properties": {
+          "covered_days": {
+            "title": "Covered Days",
+            "type": "integer"
+          },
+          "complete_days": {
+            "title": "Complete Days",
+            "type": "integer"
+          },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          },
+          "sold_units": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sold Units"
+          }
+        },
+        "required": [
+          "covered_days",
+          "complete_days",
+          "from",
+          "to",
+          "sold_units"
+        ],
+        "title": "SalesBucket",
+        "type": "object"
+      },
+      "DailySale": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "sold_units": {
+            "title": "Sold Units",
+            "type": "integer"
+          },
+          "coverage": {
+            "enum": [
+              "partial",
+              "complete"
+            ],
+            "title": "Coverage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "sold_units",
+          "coverage"
+        ],
+        "title": "DailySale",
+        "type": "object"
+      },
+      "ForecastSource": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "calculation_id": {
+            "title": "Calculation Id",
+            "type": "string"
+          },
+          "issued_at": {
+            "format": "date-time",
+            "title": "Issued At",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "sold_units": {
+            "title": "Sold Units",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "calculation_id",
+          "issued_at",
+          "as_of",
+          "sold_units"
+        ],
+        "title": "ForecastSource",
+        "type": "object"
+      },
+      "ForecastComparison": {
+        "properties": {
+          "comparable_days": {
+            "title": "Comparable Days",
+            "type": "integer"
+          },
+          "actual_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Units"
+          },
+          "forecast_units": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Units"
+          }
+        },
+        "required": [
+          "comparable_days",
+          "actual_units",
+          "forecast_units"
+        ],
+        "title": "ForecastComparison",
+        "type": "object"
+      },
+      "OverviewLeaders": {
+        "properties": {
+          "sold": {
+            "items": {
+              "$ref": "#/components/schemas/SoldLeader"
+            },
+            "title": "Sold",
+            "type": "array"
+          },
+          "revenue": {
+            "items": {
+              "$ref": "#/components/schemas/RevenueLeader"
+            },
+            "title": "Revenue",
+            "type": "array"
+          },
+          "profit": {
+            "items": {
+              "$ref": "#/components/schemas/ProfitLeader"
+            },
+            "title": "Profit",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sold",
+          "revenue",
+          "profit"
+        ],
+        "title": "OverviewLeaders",
+        "type": "object"
+      },
+      "SoldLeader": {
+        "properties": {
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sold_units": {
+            "title": "Sold Units",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "sold_units"
+        ],
+        "title": "SoldLeader",
+        "type": "object"
+      },
+      "RevenueLeader": {
+        "properties": {
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revenue_rub": {
+            "title": "Revenue Rub",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "revenue_rub"
+        ],
+        "title": "RevenueLeader",
+        "type": "object"
+      },
+      "ProfitLeader": {
+        "properties": {
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "profit_rub": {
+            "title": "Profit Rub",
+            "type": "string"
+          },
+          "profit_estimated": {
+            "title": "Profit Estimated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "profit_rub",
+          "profit_estimated"
+        ],
+        "title": "ProfitLeader",
         "type": "object"
       }
     },

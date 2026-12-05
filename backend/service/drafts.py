@@ -11,6 +11,7 @@ from backend.catalog.models import Branch, Dish, Workshop
 from backend.orders import evaluate_orders
 from backend.orders.models import RULES_VERSION, OptionResult
 from backend.planning.models import DailyPlan, PlanCalculation
+from backend.planning.publications import record_forecast_publication
 from backend.planning.services import resolve_order_and_delivery_dates
 from backend.service.confirmation import (
     OrderRejection,
@@ -150,6 +151,7 @@ def publish_daily_calculation(calculation: PlanCalculation) -> Order:
             plan, order, request, calculation.inputs.get("events"), with_history=True
         ),
     )
+    record_forecast_publication(order, plan.as_of, evaluation)
     return order
 
 

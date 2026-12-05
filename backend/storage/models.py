@@ -136,6 +136,26 @@ class DraftCalculation(models.Model):
     )
 
 
+class ForecastPublication(models.Model):
+    """First published recommendation retained independently of the order revision."""
+
+    order = models.OneToOneField(
+        Order, on_delete=models.PROTECT, related_name="forecast_publication"
+    )
+    calculation_id = models.CharField(max_length=128)
+    issued_at = models.DateTimeField()
+    as_of = models.DateTimeField()
+    sold_units = models.DecimalField(max_digits=24, decimal_places=4, null=True)
+
+    class Meta:
+        constraints = (
+            models.CheckConstraint(
+                condition=models.Q(as_of__lte=models.F("issued_at")),
+                name="published_forecast_as_of_not_after_issuance",
+            ),
+        )
+
+
 class ReconciliationDay(models.Model):
     """Local trading day and the authoritative feed for each kind of fact."""
 

@@ -231,6 +231,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/branches/{branch_id}/analytics/overview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Обзор филиала
+     * @description Фактические продажи за вычетом возвратов и сохранённый прогноз исходной рекомендации. Границы периода включительные. При отсутствии обеих границ выбираются последние семь календарных дней до последнего дня с доступными фактами включительно.
+     */
+    get: operations['getAnalyticsOverview']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -1067,6 +1087,334 @@ export interface components {
       username: string
       /** Branch Ids */
       branch_ids: string[]
+    }
+    /** AnalyticsOverview */
+    AnalyticsOverview: {
+      /** Branch Id */
+      branch_id: string
+      /** Branch Name */
+      branch_name: string
+      /** Timezone */
+      timezone: string
+      /**
+       * Data Mode
+       * @enum {string}
+       */
+      data_mode: 'live' | 'demo'
+      period: components['schemas']['AnalyticsPeriod']
+      financials: components['schemas']['OverviewFinancials'] | null
+      writeoffs: components['schemas']['OverviewWriteoffs']
+      sales_mix: components['schemas']['SalesMix']
+      popular_availability: components['schemas']['Availability']
+      fulfillment: components['schemas']['Fulfillment']
+      actual: components['schemas']['SalesSeries']
+      forecast: components['schemas']['SalesSeries']
+      /** Daily Actual */
+      daily_actual: components['schemas']['DailySale'][]
+      /** Forecast Sources */
+      forecast_sources: components['schemas']['ForecastSource'][]
+      forecast_comparison: components['schemas']['ForecastComparison']
+      leaders: components['schemas']['OverviewLeaders']
+    }
+    /** AnalyticsPeriod */
+    AnalyticsPeriod: {
+      /**
+       * From
+       * Format: date
+       */
+      from: string
+      /**
+       * To
+       * Format: date
+       */
+      to: string
+    }
+    /** OverviewFinancials */
+    OverviewFinancials: {
+      /** Written Units */
+      written_units: number | null
+      /** Writeoff Cost Rub */
+      writeoff_cost_rub: string | null
+      /** Causes */
+      causes: components['schemas']['WriteoffCause'][]
+      spoilage_signal: components['schemas']['SpoilageSignal'] | null
+      /** Writeoffs By Category */
+      writeoffs_by_category: {
+        [key: string]: components['schemas']['WriteoffTotals']
+      }
+      /** Covered Days */
+      covered_days: number
+      /** Coverage */
+      coverage: {
+        [key: string]: components['schemas']['DayCoverage']
+      }
+      /** Revenue Rub */
+      revenue_rub: string | null
+      /** Discount Rub */
+      discount_rub: string | null
+      /** Discount Percent */
+      discount_percent: number | null
+      /** Receipts */
+      receipts: number | null
+      /** Average Check Rub */
+      average_check_rub: string | null
+      /** Profit Rub */
+      profit_rub: string | null
+      /** Profit Estimated */
+      profit_estimated: boolean
+      /** Profit Covered Products */
+      profit_covered_products: number
+      /** Profit Total Products */
+      profit_total_products: number
+      /** Sold Units */
+      sold_units: number | null
+      /** Sold Above 99 Units */
+      sold_above_99_units: number | null
+    }
+    /** WriteoffCause */
+    WriteoffCause: {
+      /** Units */
+      units: number | null
+      /** Cost Rub */
+      cost_rub: string | null
+      /** Coverage */
+      coverage: {
+        [key: string]: components['schemas']['DayCoverage']
+      }
+      /** Cause Code */
+      cause_code: string
+      /** Name */
+      name: string
+      /**
+       * Category
+       * @enum {string}
+       */
+      category: 'surplus' | 'damage' | 'marketing' | 'staff_meals' | 'other' | 'unclassified'
+      /** Is Spoilage */
+      is_spoilage: boolean | null
+    }
+    /** DayCoverage */
+    DayCoverage: {
+      /** Covered Days */
+      covered_days: number
+      /** Complete Days */
+      complete_days: number
+    }
+    /** SpoilageSignal */
+    SpoilageSignal: {
+      /** Cause Code */
+      cause_code: string
+      /** Title */
+      title: string
+      /** Units */
+      units: number
+      /** Cost Rub */
+      cost_rub: string
+      /** Share Percent */
+      share_percent: number
+      /** Total Units */
+      total_units: number
+      /** Total Cost Rub */
+      total_cost_rub: string
+    }
+    /** WriteoffTotals */
+    WriteoffTotals: {
+      /** Units */
+      units: number | null
+      /** Cost Rub */
+      cost_rub: string | null
+      /** Coverage */
+      coverage: {
+        [key: string]: components['schemas']['DayCoverage']
+      }
+    }
+    /** OverviewWriteoffs */
+    OverviewWriteoffs: {
+      /** Written Units */
+      written_units: number | null
+      /** Writeoff Cost Rub */
+      writeoff_cost_rub: string | null
+      /** Causes */
+      causes: components['schemas']['WriteoffCause'][]
+      spoilage_signal: components['schemas']['SpoilageSignal'] | null
+      /** Writeoffs By Category */
+      writeoffs_by_category: {
+        [key: string]: components['schemas']['WriteoffTotals']
+      }
+      /** Coverage */
+      coverage: {
+        [key: string]: components['schemas']['DayCoverage']
+      }
+    }
+    /** SalesMix */
+    SalesMix: {
+      /** Full Price Units */
+      full_price_units: number | null
+      /** Promo Units */
+      promo_units: number | null
+      /** Markdown Units */
+      markdown_units: number | null
+      /** Returned Units */
+      returned_units: number | null
+      /** Net Sold Units */
+      net_sold_units: number | null
+      /** Coverage */
+      coverage: {
+        [key: string]: components['schemas']['DayCoverage']
+      }
+    }
+    /** Availability */
+    Availability: {
+      /**
+       * Coverage
+       * @enum {string}
+       */
+      coverage: 'none' | 'partial' | 'complete'
+      /** Stockout Days */
+      stockout_days: number | null
+      /** Unavailable Minutes */
+      unavailable_minutes: number | null
+      /** Observed Minutes */
+      observed_minutes: number | null
+      /** Expected Minutes */
+      expected_minutes: number | null
+    }
+    /** Fulfillment */
+    Fulfillment: {
+      ordered: components['schemas']['ObservedUnits']
+      shipped: components['schemas']['ObservedUnits']
+      received: components['schemas']['ObservedUnits']
+      /**
+       * Reconciliation Status
+       * @enum {string}
+       */
+      reconciliation_status: 'unknown' | 'open' | 'closed' | 'not_applicable'
+      /** Shortfall Units */
+      shortfall_units: number | null
+    }
+    /** ObservedUnits */
+    ObservedUnits: {
+      /** Units */
+      units: number | null
+      /**
+       * Coverage
+       * @enum {string}
+       */
+      coverage: 'none' | 'partial' | 'complete'
+    }
+    /** SalesSeries */
+    SalesSeries: {
+      /** Covered Days */
+      covered_days: number
+      /** Complete Days */
+      complete_days: number
+      /** Total Units */
+      total_units: number | null
+      /** Buckets */
+      buckets: components['schemas']['SalesBucket'][]
+    }
+    /** SalesBucket */
+    SalesBucket: {
+      /** Covered Days */
+      covered_days: number
+      /** Complete Days */
+      complete_days: number
+      /**
+       * From
+       * Format: date
+       */
+      from: string
+      /**
+       * To
+       * Format: date
+       */
+      to: string
+      /** Sold Units */
+      sold_units: number | null
+    }
+    /** DailySale */
+    DailySale: {
+      /**
+       * Date
+       * Format: date
+       */
+      date: string
+      /** Sold Units */
+      sold_units: number
+      /**
+       * Coverage
+       * @enum {string}
+       */
+      coverage: 'partial' | 'complete'
+    }
+    /** ForecastSource */
+    ForecastSource: {
+      /**
+       * Date
+       * Format: date
+       */
+      date: string
+      /** Calculation Id */
+      calculation_id: string
+      /**
+       * Issued At
+       * Format: date-time
+       */
+      issued_at: string
+      /**
+       * As Of
+       * Format: date-time
+       */
+      as_of: string
+      /** Sold Units */
+      sold_units: number
+    }
+    /** ForecastComparison */
+    ForecastComparison: {
+      /** Comparable Days */
+      comparable_days: number
+      /** Actual Units */
+      actual_units: number | null
+      /** Forecast Units */
+      forecast_units: number | null
+    }
+    /** OverviewLeaders */
+    OverviewLeaders: {
+      /** Sold */
+      sold: components['schemas']['SoldLeader'][]
+      /** Revenue */
+      revenue: components['schemas']['RevenueLeader'][]
+      /** Profit */
+      profit: components['schemas']['ProfitLeader'][]
+    }
+    /** SoldLeader */
+    SoldLeader: {
+      /** Sku */
+      sku: string
+      /** Name */
+      name: string
+      /** Sold Units */
+      sold_units: number
+    }
+    /** RevenueLeader */
+    RevenueLeader: {
+      /** Sku */
+      sku: string
+      /** Name */
+      name: string
+      /** Revenue Rub */
+      revenue_rub: string
+    }
+    /** ProfitLeader */
+    ProfitLeader: {
+      /** Sku */
+      sku: string
+      /** Name */
+      name: string
+      /** Profit Rub */
+      profit_rub: string
+      /** Profit Estimated */
+      profit_estimated: boolean
     }
   }
   responses: never
@@ -1964,6 +2312,78 @@ export interface operations {
         content: {
           'application/json':
             | components['schemas']['HttpError']
+            | components['schemas']['ValidationError']
+        }
+      }
+    }
+  }
+  getAnalyticsOverview: {
+    parameters: {
+      query?: {
+        from?: string | null
+        to?: string | null
+      }
+      header?: never
+      path: {
+        branch_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Обзор филиала за период */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AnalyticsOverview']
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Нарушение правила заказа или ошибка схемы */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json':
+            | components['schemas']['RejectionResponse']
             | components['schemas']['ValidationError']
         }
       }

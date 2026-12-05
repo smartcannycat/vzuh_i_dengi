@@ -313,6 +313,27 @@ test('отбрасывает ответ другого филиала, пери�
   await expect(api.getProduct(context.branch_id, 'other')).rejects.toMatchObject(error)
 })
 
+test('обзор допускает отрицательные продажи за вычетом возвратов', async () => {
+  const net = {
+    total_units: -1,
+    covered_days: 1,
+    complete_days: 1,
+    buckets: [{ ...context.period, sold_units: -1, covered_days: 1, complete_days: 1 }],
+  }
+  const payload = {
+    ...overview,
+    actual: net,
+    daily_actual: [{ date: context.period.to, sold_units: -1, coverage: 'complete' }],
+    financials: { ...overview.financials, sold_units: -1 },
+    leaders: { ...overview.leaders, sold: [{ sku: 'a', name: 'Товар', sold_units: -1 }] },
+  }
+  const { api } = server(Response.json(payload), Response.json({ ...payload, forecast: net }))
+  expect(await api.getOverview(context.branch_id)).toEqual(payload)
+  await expect(api.getOverview(context.branch_id)).rejects.toMatchObject({
+    code: 'invalid_response',
+  })
+})
+
 test('ошибка данных отличается от отсутствия наблюдений', async () => {
   const problems = [
     { ...overview, financials: { ...overview.financials, discount_rub: 0 } },
@@ -321,7 +342,6 @@ test('ошибка данных отличается от отсутствия �
       ...overview,
       actual: { ...actual, buckets: [{ ...context.period, from: '2026-01-30', sold_units: 0 }] },
     },
-    { ...overview, actual: { ...actual, buckets: [{ ...context.period, sold_units: -1 }] } },
     { ...overview, period: { from: '2026-02-31', to: '2026-02-31' } },
   ]
   for (const payload of problems) {
