@@ -9,8 +9,9 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
+from backend.catalog.models import Branch
 from backend.orders import evaluate_orders
-from backend.planning.models import Branch, DailyPlan
+from backend.planning.models import DailyPlan
 from backend.planning.services import ensure_daily_plan, prepare_daily_plans
 from backend.tests.example import example_request, shared_order_fixture
 

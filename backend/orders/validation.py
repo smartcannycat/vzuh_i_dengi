@@ -8,6 +8,7 @@ from datetime import date
 from typing import Any
 
 from .models import (
+    BPS_SCALE,
     MARKDOWN_AT,
     SCENARIO_COUNT,
     Dish,
@@ -23,10 +24,16 @@ def _require(ok: bool, message: str) -> None:
         raise InvalidRequest(message)
 
 
-def _keys(value: Any, expected: AbstractSet[str], path: str) -> None:
+def _keys(
+    value: Any,
+    expected: AbstractSet[str],
+    path: str,
+    *,
+    optional: AbstractSet[str] = frozenset(),
+) -> None:
     _require(isinstance(value, dict), f"{path}: expected an object")
     missing = sorted(set(expected) - value.keys())
-    extra = sorted(map(str, value.keys() - set(expected)))
+    extra = sorted(map(str, value.keys() - (set(expected) | set(optional))))
     _require(
         not missing and not extra, f"{path}: missing {missing}, unexpected {extra}"
     )
@@ -54,14 +61,20 @@ def _time(value: object, path: str) -> None:
 
 
 def _rows(
-    rows: Any, fields: AbstractSet[str], key: str, path: str, count: int | None = None
+    rows: Any,
+    fields: AbstractSet[str],
+    key: str,
+    path: str,
+    count: int | None = None,
+    *,
+    optional: AbstractSet[str] = frozenset(),
 ) -> set[str]:
     _require(isinstance(rows, list) and bool(rows), f"{path}: expected a nonempty list")
     if count is not None:
         _require(len(rows) == count, f"{path}: expected {count} entries")
     ids = set()
     for i, row in enumerate(rows):
-        _keys(row, fields, f"{path}[{i}]")
+        _keys(row, fields, f"{path}[{i}]", optional=optional)
         value = row[key]
         _label(value, f"{path}[{i}].{key}")
         _require(value not in ids, f"{path}: duplicate {key} {value}")
@@ -103,7 +116,13 @@ def validate(request: Request) -> None:
         if start < t < end:
             _require(t in times, f"interval_starts: missing {t}")
 
-    skus = _rows(request["dishes"], Dish.__required_keys__, "sku", "dishes")
+    skus = _rows(
+        request["dishes"],
+        Dish.__required_keys__,
+        "sku",
+        "dishes",
+        optional=Dish.__optional_keys__,
+    )
     for dish in request["dishes"]:
         sku = dish["sku"]
         _label(dish["workshop"], f"{sku}.workshop")
@@ -112,6 +131,28 @@ def validate(request: Request) -> None:
         for rate in ("price_kopecks", "cost_kopecks"):
             if dish[rate] is not None:
                 _number(dish[rate], f"{sku}.{rate}")
+        if "markdown_discount_bps" in dish:
+            bps = dish["markdown_discount_bps"]
+            _number(bps, f"{sku}.markdown_discount_bps")
+            _require(
+                bps <= BPS_SCALE,
+                f"{sku}.markdown_discount_bps: expected 0..{BPS_SCALE}",
+            )
+            if dish["discountable"]:
+                _require(
+                    bps > 0,
+                    f"{sku}.markdown_discount_bps: must be > 0 when discountable",
+                )
+            else:
+                _require(
+                    bps == 0,
+                    f"{sku}.markdown_discount_bps: must be 0 when not discountable",
+                )
+        if "availability_known" in dish:
+            _require(
+                type(dish["availability_known"]) is bool,
+                f"{sku}.availability_known: expected boolean",
+            )
         expiry = dish["expires_at"]
         _time(expiry, f"{sku}.expires_at")
         _require(start < expiry <= end, f"{sku}: expiry outside trading day")

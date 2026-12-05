@@ -1,10 +1,47 @@
-"""Catalog models: workshops, 77 pilot dishes, and dated 1C routing."""
+"""Catalog models: branches, workshops, dishes, and dated 1C routing."""
 
 from __future__ import annotations
 
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from django.contrib.postgres.constraints import ExclusionConstraint
+from django.contrib.postgres.fields import DateRangeField, RangeBoundary, RangeOperators
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import F, Q
+from django.db.models import F, Func, Q
+
+
+class DateRange(Func):
+    """PostgreSQL daterange(effective_from, effective_to, '[]') expression."""
+
+    function = "daterange"
+    output_field = DateRangeField()
+
+
+class Branch(models.Model):
+    """Store branch with its local IANA timezone."""
+
+    code = models.SlugField(max_length=64, unique=True)
+    name = models.CharField(max_length=255)
+    timezone = models.CharField(max_length=64, default="Asia/Vladivostok")
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("code",)
+
+    def clean(self) -> None:
+        super().clean()
+        try:
+            ZoneInfo(self.timezone)
+        except ZoneInfoNotFoundError as exc:
+            raise ValidationError(
+                {"timezone": f"Unknown IANA timezone: {self.timezone}"}
+            ) from exc
+
+    def __str__(self) -> str:
+        return f"{self.code} ({self.timezone})"
 
 
 class Workshop(models.Model):
@@ -26,7 +63,7 @@ class Workshop(models.Model):
 
 
 class Dish(models.Model):
-    """Catalog dish with integer kopeck pricing and markdown flags."""
+    """Catalog dish with integer kopeck pricing and markdown discount in bps."""
 
     sku_code = models.CharField(max_length=64, unique=True)
     name = models.CharField(max_length=255, unique=True)
@@ -34,7 +71,7 @@ class Dish(models.Model):
     price_kopecks = models.PositiveIntegerField(null=True, blank=True)
     cost_kopecks = models.PositiveIntegerField(null=True, blank=True)
     cost_is_estimated = models.BooleanField(default=False)
-    discountable = models.BooleanField(default=True)
+    markdown_discount_bps = models.PositiveSmallIntegerField(default=5000)
     popular = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -42,6 +79,16 @@ class Dish(models.Model):
 
     class Meta:
         ordering = ("sku_code",)
+        constraints = (
+            models.CheckConstraint(
+                condition=Q(markdown_discount_bps__lte=10000),
+                name="chk_dish_markdown_discount_bps_range",
+            ),
+        )
+
+    @property
+    def discountable(self) -> bool:
+        return self.markdown_discount_bps > 0
 
     def __str__(self) -> str:
         return f"{self.sku_code} {self.name}"
@@ -51,7 +98,7 @@ class DishRoute(models.Model):
     """Dated assignment of a dish to a workshop, 1C warehouse, and 1C code."""
 
     branch = models.ForeignKey(
-        "planning.Branch",
+        Branch,
         on_delete=models.PROTECT,
         related_name="dish_routes",
     )
@@ -83,6 +130,21 @@ class DishRoute(models.Model):
             models.UniqueConstraint(
                 fields=("branch", "dish", "effective_from"),
                 name="uniq_dish_route_branch_dish_from",
+            ),
+            ExclusionConstraint(
+                name="excl_dish_route_no_overlapping_dates",
+                expressions=(
+                    (F("branch"), RangeOperators.EQUAL),
+                    (F("dish"), RangeOperators.EQUAL),
+                    (
+                        DateRange(
+                            F("effective_from"),
+                            F("effective_to"),
+                            RangeBoundary(inclusive_upper=True),
+                        ),
+                        RangeOperators.OVERLAPS,
+                    ),
+                ),
             ),
         )
 

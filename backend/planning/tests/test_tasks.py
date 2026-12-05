@@ -8,7 +8,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
 
-from backend.planning.models import Branch
+from backend.catalog.models import Branch
 from backend.planning.tasks import prepare_daily_plans_for_all_branches
 
 

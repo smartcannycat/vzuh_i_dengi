@@ -53,6 +53,28 @@ class ValidationTests(unittest.TestCase):
                     evaluate_orders(request)
         self.reject(lambda r: r["dishes"][0].update(cost_kopecks=False), "cost_kopecks")
         self.reject(lambda r: r["dishes"][0].update(price_kopecks=-2), "price_kopecks")
+        self.reject(
+            lambda r: r["dishes"][0].update(markdown_discount_bps=-1),
+            "markdown_discount_bps",
+        )
+        self.reject(
+            lambda r: r["dishes"][0].update(markdown_discount_bps=10001),
+            "markdown_discount_bps",
+        )
+        self.reject(
+            lambda r: r["dishes"][0].update(markdown_discount_bps=True),
+            "markdown_discount_bps",
+        )
+        self.reject(
+            lambda r: r["dishes"][0].update(discountable=True, markdown_discount_bps=0),
+            "must be > 0",
+        )
+        self.reject(
+            lambda r: r["dishes"][0].update(
+                discountable=False, markdown_discount_bps=3000
+            ),
+            "must be 0",
+        )
 
     def test_schedule_and_expiry(self):
         self.reject(lambda r: r.update(opens_at="21:00"), "opens_at")
@@ -81,6 +103,10 @@ class ValidationTests(unittest.TestCase):
         self.reject(lambda r: r["dishes"][0].update(popular=1), "popular")
         self.reject(
             lambda r: r["dishes"][0].update(discountable="false"), "discountable"
+        )
+        self.reject(
+            lambda r: r["dishes"][0].update(availability_known="yes"),
+            "availability_known",
         )
         self.reject(
             lambda r: r["options"][0].update(quantities=[]), "expected an object"

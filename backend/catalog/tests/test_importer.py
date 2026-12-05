@@ -10,10 +10,9 @@ from django.core.management.base import CommandError
 from django.test import TestCase
 
 from backend.catalog.importer import import_pilot_catalog
-from backend.catalog.models import Dish, DishRoute, Workshop
+from backend.catalog.models import Branch, Dish, DishRoute, Workshop
 from backend.catalog.services import resolve_branch_routes
 from backend.orders import evaluate_orders
-from backend.planning.models import Branch
 
 
 class PilotCatalogImporterTests(TestCase):
@@ -32,6 +31,11 @@ class PilotCatalogImporterTests(TestCase):
         self.assertEqual(result.updated_dishes, 0)
         self.assertEqual(result.estimated_cost_count, 6)
         self.assertEqual(result.non_discountable_count, 8)
+        self.assertGreater(result.popular_count, 0)
+        self.assertEqual(
+            Dish.objects.filter(popular=True).count(), result.popular_count
+        )
+        self.assertTrue(Dish.objects.get(name="Филадельфия Классик").popular)
         self.assertEqual(result.routes_created, 77)
         self.assertEqual(result.routes_updated, 0)
 
@@ -50,16 +54,19 @@ class PilotCatalogImporterTests(TestCase):
             46,
         )
 
-        odd_discountable = Dish.objects.filter(discountable=True).exclude(
+        odd_discountable = Dish.objects.filter(markdown_discount_bps__gt=0).exclude(
             price_kopecks__isnull=True
         )
         odd_count = sum(1 for d in odd_discountable if d.price_kopecks % 2 == 1)
         self.assertEqual(odd_count, 25)
+        self.assertEqual(Dish.objects.filter(markdown_discount_bps=5000).count(), 69)
+        self.assertEqual(Dish.objects.filter(markdown_discount_bps=0).count(), 8)
 
         bento_fish = Dish.objects.get(name="Бенто Фиш")
         self.assertEqual(bento_fish.price_kopecks, 51429)
         self.assertEqual(bento_fish.cost_kopecks, 17570)
         self.assertFalse(bento_fish.cost_is_estimated)
+        self.assertEqual(bento_fish.markdown_discount_bps, 5000)
         self.assertTrue(bento_fish.discountable)
 
         estimated_names = set(
@@ -95,6 +102,25 @@ class PilotCatalogImporterTests(TestCase):
         self.assertEqual(Dish.objects.count(), 77)
         self.assertEqual(DishRoute.objects.count(), 77)
 
+    def test_reimport_with_newer_effective_date_closes_prior_routes_cleanly(
+        self,
+    ) -> None:
+        import_pilot_catalog(self.branch, effective_from=date(2024, 1, 1))
+        rollover = import_pilot_catalog(self.branch, effective_from=date(2025, 1, 1))
+
+        self.assertEqual(rollover.routes_created, 77)
+        self.assertEqual(DishRoute.objects.filter(branch=self.branch).count(), 154)
+        self.assertEqual(
+            DishRoute.objects.filter(
+                branch=self.branch, effective_to=date(2024, 12, 31)
+            ).count(),
+            77,
+        )
+        old_routes = resolve_branch_routes(self.branch, date(2024, 12, 31))
+        new_routes = resolve_branch_routes(self.branch, date(2025, 1, 1))
+        self.assertEqual(len(old_routes), 77)
+        self.assertEqual(len(new_routes), 77)
+
     def test_all_77_imported_dishes_evaluate_with_half_up_rounding(self) -> None:
         import_pilot_catalog(self.branch)
         delivery_date = date(2026, 12, 6)
@@ -110,6 +136,7 @@ class PilotCatalogImporterTests(TestCase):
                 "cost_kopecks": dish.cost_kopecks,
                 "popular": dish.sku_code == bento_fish.sku_code,
                 "discountable": dish.discountable,
+                "markdown_discount_bps": dish.markdown_discount_bps,
                 "expires_at": "22:00",
             }
             for dish in dishes

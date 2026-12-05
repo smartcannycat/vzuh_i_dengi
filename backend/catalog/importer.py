@@ -5,16 +5,15 @@ from __future__ import annotations
 import csv
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from statistics import median
 
 from django.db import transaction
+from django.db.models import Q
 
-from backend.planning.models import Branch
-
-from .models import Dish, DishRoute, Workshop
+from .models import Branch, Dish, DishRoute, Workshop
 
 DEFAULT_PILOT_CATALOG_PATH = (
     Path(__file__).resolve().parents[2] / "data" / "sku_catalog_v1.csv"
@@ -37,6 +36,8 @@ PILOT_WORKSHOPS: dict[str, dict[str, str]] = {
 MIN_TRUSTED_MARGIN_PCT = Decimal("45.0")
 CLAMPED_FLOOR_MARGIN_PCT = Decimal("55.0")
 CLAMPED_MARGIN_OFFSET = Decimal("10.0")
+PILOT_EVENING_MARKDOWN_BPS = 5000
+PILOT_POPULAR_MIN_SALES_QTY = 150
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,8 @@ class ParsedCatalogDish:
     price_kopecks: int
     cost_kopecks: int
     cost_is_estimated: bool
-    discountable: bool
+    markdown_discount_bps: int
+    popular: bool
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,7 @@ class CatalogImportResult:
     updated_dishes: int
     estimated_cost_count: int
     non_discountable_count: int
+    popular_count: int
     routes_created: int
     routes_updated: int
 
@@ -75,8 +78,12 @@ def _estimate_cost_kopecks(price_rub: Decimal, margin_pct: Decimal) -> int:
     return _rub_to_kopecks(cost_rub)
 
 
-def parse_pilot_catalog_csv(csv_path: Path) -> list[ParsedCatalogDish]:
-    """Parse pilot CSV with deterministic SKU codes and cost estimation flags."""
+def parse_pilot_catalog_csv(
+    csv_path: Path,
+    *,
+    popular_min_sales_qty: int = PILOT_POPULAR_MIN_SALES_QTY,
+) -> list[ParsedCatalogDish]:
+    """Parse pilot CSV with deterministic SKU codes, cost flags, and popular hits."""
     with csv_path.open("r", encoding="utf-8", newline="") as handle:
         raw_rows = list(csv.DictReader(handle))
 
@@ -118,6 +125,7 @@ def parse_pilot_catalog_csv(csv_path: Path) -> list[ParsedCatalogDish]:
         price_rub = Decimal(row["unit_price_rub"].strip())
         cost_raw = row["unit_cost_rub"].strip()
         margin_raw = row["margin_pct"].strip()
+        sales_qty = int(row.get("sales_qty", "0").strip() or "0")
         discount_flag = row["evening_discount_50"].strip()
         if discount_flag not in {"Да", "Нет"}:
             raise ValueError(
@@ -143,14 +151,17 @@ def parse_pilot_catalog_csv(csv_path: Path) -> list[ParsedCatalogDish]:
 
         parsed.append(
             ParsedCatalogDish(
-                sku_code=f"SKU_{index:03d}",
+                sku_code=row.get("sku_code", "").strip() or f"SKU_{index:03d}",
                 dept=dept,
                 subcat=subcat,
                 name=name,
                 price_kopecks=_rub_to_kopecks(price_rub),
                 cost_kopecks=cost_kopecks,
                 cost_is_estimated=cost_is_estimated,
-                discountable=discount_flag == "Да",
+                markdown_discount_bps=(
+                    PILOT_EVENING_MARKDOWN_BPS if discount_flag == "Да" else 0
+                ),
+                popular=sales_qty >= popular_min_sales_qty,
             )
         )
     return parsed
@@ -161,9 +172,12 @@ def import_pilot_catalog(
     *,
     csv_path: Path = DEFAULT_PILOT_CATALOG_PATH,
     effective_from: date = DEFAULT_EFFECTIVE_FROM,
+    popular_min_sales_qty: int = PILOT_POPULAR_MIN_SALES_QTY,
 ) -> CatalogImportResult:
-    """Idempotently import workshops, 77 dishes, and dated test 1C routes."""
-    parsed_dishes = parse_pilot_catalog_csv(csv_path)
+    """Idempotently import workshops, 77 dishes, and non-overlapping 1C routes."""
+    parsed_dishes = parse_pilot_catalog_csv(
+        csv_path, popular_min_sales_qty=popular_min_sales_qty
+    )
 
     created_dishes = 0
     updated_dishes = 0
@@ -192,25 +206,58 @@ def import_pilot_catalog(
             )
             workshops[dept_code] = workshop
 
+        existing_by_name = {dish.name: dish for dish in Dish.objects.all()}
         for item in parsed_dishes:
-            dish, dish_created = Dish.objects.update_or_create(
-                sku_code=item.sku_code,
-                defaults={
-                    "name": item.name,
-                    "subcat": item.subcat,
-                    "price_kopecks": item.price_kopecks,
-                    "cost_kopecks": item.cost_kopecks,
-                    "cost_is_estimated": item.cost_is_estimated,
-                    "discountable": item.discountable,
-                    "is_active": True,
-                },
-            )
-            if dish_created:
-                created_dishes += 1
-            else:
+            existing_dish = existing_by_name.get(item.name)
+            if existing_dish is not None:
+                # Preserve stable sku_code if dish already exists by name.
+                existing_dish.subcat = item.subcat
+                existing_dish.price_kopecks = item.price_kopecks
+                existing_dish.cost_kopecks = item.cost_kopecks
+                existing_dish.cost_is_estimated = item.cost_is_estimated
+                existing_dish.markdown_discount_bps = item.markdown_discount_bps
+                existing_dish.popular = item.popular
+                existing_dish.is_active = True
+                existing_dish.save(
+                    update_fields=[
+                        "subcat",
+                        "price_kopecks",
+                        "cost_kopecks",
+                        "cost_is_estimated",
+                        "markdown_discount_bps",
+                        "popular",
+                        "is_active",
+                        "updated_at",
+                    ]
+                )
+                dish = existing_dish
                 updated_dishes += 1
+            else:
+                dish = Dish.objects.create(
+                    sku_code=item.sku_code,
+                    name=item.name,
+                    subcat=item.subcat,
+                    price_kopecks=item.price_kopecks,
+                    cost_kopecks=item.cost_kopecks,
+                    cost_is_estimated=item.cost_is_estimated,
+                    markdown_discount_bps=item.markdown_discount_bps,
+                    popular=item.popular,
+                    is_active=True,
+                )
+                existing_by_name[dish.name] = dish
+                created_dishes += 1
 
             workshop = workshops[item.dept]
+            # Close prior open/overlapping routes ending on or after effective_from
+            # so PostgreSQL ExclusionConstraint never sees overlapping ranges.
+            DishRoute.objects.filter(
+                branch=branch,
+                dish=dish,
+                effective_from__lt=effective_from,
+            ).filter(
+                Q(effective_to__isnull=True) | Q(effective_to__gte=effective_from)
+            ).update(effective_to=effective_from - timedelta(days=1))
+
             _, route_created = DishRoute.objects.update_or_create(
                 branch=branch,
                 dish=dish,
@@ -218,7 +265,7 @@ def import_pilot_catalog(
                 defaults={
                     "workshop": workshop,
                     "warehouse_1c": workshop.default_warehouse_1c,
-                    "onec_nomenclature_code": f"1C-TEST-{item.sku_code}",
+                    "onec_nomenclature_code": f"1C-TEST-{dish.sku_code}",
                     "effective_to": None,
                 },
             )
@@ -232,7 +279,10 @@ def import_pilot_catalog(
         created_dishes=created_dishes,
         updated_dishes=updated_dishes,
         estimated_cost_count=sum(1 for d in parsed_dishes if d.cost_is_estimated),
-        non_discountable_count=sum(1 for d in parsed_dishes if not d.discountable),
+        non_discountable_count=sum(
+            1 for d in parsed_dishes if d.markdown_discount_bps == 0
+        ),
+        popular_count=sum(1 for d in parsed_dishes if d.popular),
         routes_created=routes_created,
         routes_updated=routes_updated,
     )

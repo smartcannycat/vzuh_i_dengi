@@ -8,14 +8,11 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
-from backend.catalog.models import Dish, DishRoute, Workshop
+from backend.catalog.models import Branch, Dish, DishRoute, Workshop
 from backend.catalog.services import (
-    AmbiguousDishRouteError,
     MissingDishRouteError,
-    resolve_branch_routes,
     resolve_dish_route,
 )
-from backend.planning.models import Branch
 
 
 class DatedDishRoutingTests(TestCase):
@@ -46,8 +43,19 @@ class DatedDishRoutingTests(TestCase):
             subcat="Роллы",
             price_kopecks=51429,
             cost_kopecks=17570,
-            discountable=True,
+            markdown_discount_bps=5000,
         )
+
+    def test_dish_rejects_discount_bps_above_10000(self) -> None:
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Dish.objects.create(
+                sku_code="SKU_BAD_DISC",
+                name="Слишком большая скидка",
+                subcat="Роллы",
+                price_kopecks=10000,
+                cost_kopecks=5000,
+                markdown_discount_bps=10001,
+            )
 
     def test_route_switches_cleanly_on_effective_date_including_third_workshop(
         self,
@@ -126,10 +134,6 @@ class DatedDishRoutingTests(TestCase):
         with self.assertRaises(ValidationError):
             overlapping.full_clean()
 
-        # Even if inserted bypassing clean(), the resolver must block ambiguous routes.
-        DishRoute.objects.bulk_create([overlapping])
-
-        with self.assertRaises(AmbiguousDishRouteError):
-            resolve_dish_route(self.branch, self.dish, date(2026, 6, 15))
-        with self.assertRaises(AmbiguousDishRouteError):
-            resolve_branch_routes(self.branch, date(2026, 6, 15))
+        # PostgreSQL ExclusionConstraint blocks overlapping ranges even on bulk_create.
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            DishRoute.objects.bulk_create([overlapping])

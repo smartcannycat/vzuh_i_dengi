@@ -9,7 +9,7 @@ format:
 	uv run --directory backend ruff format ../backend
 
 test:
-	python3 -m unittest discover -s backend/tests -v
+	uv run --project backend python -m unittest discover -s backend/tests -v
 
 test-pg:
 	docker compose exec -T api python -m django test backend.planning backend.catalog -v 2

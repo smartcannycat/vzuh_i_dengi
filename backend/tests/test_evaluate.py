@@ -3,7 +3,7 @@ import unittest
 from copy import deepcopy
 from decimal import Decimal
 
-from backend.orders import evaluate_orders
+from backend.orders import apply_discount_kopecks, evaluate_orders
 from backend.tests.example import example_request
 
 
@@ -301,3 +301,74 @@ class EvaluationTests(unittest.TestCase):
                 Decimal(option["total"][key]),
                 sum(Decimal(w[key]) for w in option["workshops"].values()),
             )
+
+    def test_apply_discount_kopecks_supports_arbitrary_percentages_in_bps(self):
+        # 50% (5000 bps) matches half-up kopeck rounding (price + 1) // 2
+        self.assertEqual(apply_discount_kopecks(51429, 5000), 25715)
+        self.assertEqual(apply_discount_kopecks(30000, 5000), 15000)
+        # 30% (3000 bps, e.g. dish of the day / TO GO step markdown)
+        self.assertEqual(apply_discount_kopecks(51429, 3000), 36000)
+        # 17.6% (1760 bps, e.g. Udon promo)
+        self.assertEqual(apply_discount_kopecks(34000, 1760), 28016)
+        # Boundary values: 0% and 100%
+        self.assertEqual(apply_discount_kopecks(51429, 0), 51429)
+        self.assertEqual(apply_discount_kopecks(51429, 10000), 0)
+        with self.assertRaises(ValueError):
+            apply_discount_kopecks(-1, 5000)
+        with self.assertRaises(ValueError):
+            apply_discount_kopecks(1000, 10001)
+
+    def test_custom_markdown_discount_bps_is_applied_in_evaluation(self):
+        # 30% evening markdown (3000 bps) on 300.00 RUB -> 210.00 RUB
+        self.request["dishes"][0]["markdown_discount_bps"] = 3000
+        for s in self.request["scenarios"]:
+            s["demand"]["roll"] = [0] * 11 + [2]
+        for o in self.request["options"]:
+            o["quantities"]["roll"] = 2
+
+        result = self.evaluate()
+        metrics = result["options"]["balance"]["dishes"]["roll"]["metrics"]
+        self.assertEqual(metrics["mean_discount_sales"], "2.00")
+        self.assertEqual(metrics["mean_revenue_rub"], "420.0000")
+
+    def test_unknown_availability_on_popular_dish_blocks_auto_recommendation(self):
+        self.request["dishes"][0]["availability_known"] = False
+        result = self.evaluate()
+
+        self.assertIsNone(result["recommended_id"])
+        self.assertEqual(result["reason_code"], "unknown_popular_risk")
+        self.assertIn("unknown_availability:roll", result["warnings"])
+        for option in result["options"].values():
+            self.assertFalse(option["eligible"])
+            self.assertTrue(option["requires_reason"])
+            self.assertEqual(option["unknown_risk_skus"], ["roll"])
+            self.assertIsNone(option["dishes"]["roll"]["shortage_count"])
+            self.assertIsNone(option["dishes"]["roll"]["shortage_rate"])
+            self.assertEqual(option["dishes"]["roll"]["shortages"], [])
+
+    def test_unknown_availability_on_non_popular_dish_keeps_recommendation(self):
+        self.request["dishes"][1]["availability_known"] = False
+        result = self.evaluate()
+
+        self.assertEqual(result["recommended_id"], "balance")
+        self.assertIn("unknown_availability:sandwich", result["warnings"])
+        balance = result["options"]["balance"]
+        self.assertTrue(balance["eligible"])
+        self.assertEqual(balance["unknown_risk_skus"], [])
+        self.assertIsNone(balance["dishes"]["sandwich"]["shortage_count"])
+        self.assertIsNone(balance["dishes"]["sandwich"]["shortage_rate"])
+
+    def test_unknown_popular_risk_not_masked_by_another_options_violation(self):
+        # roll has threshold violation only in lean; sandwich is popular with unknown
+        # availability across all options -> balance/stock blocked only by unknown risk.
+        self.request["dishes"][1]["popular"] = True
+        self.request["dishes"][1]["availability_known"] = False
+        result = self.evaluate()
+
+        self.assertIsNone(result["recommended_id"])
+        self.assertEqual(result["reason_code"], "unknown_popular_risk")
+        self.assertEqual(result["options"]["lean"]["violations"], {"roll": 3})
+        self.assertEqual(result["options"]["balance"]["violations"], {})
+        self.assertEqual(
+            result["options"]["balance"]["unknown_risk_skus"], ["sandwich"]
+        )

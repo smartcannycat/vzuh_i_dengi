@@ -11,8 +11,9 @@ ROOT_URLCONF = "backend.config.urls"
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
-    "backend.planning",
+    "django.contrib.postgres",
     "backend.catalog",
+    "backend.planning",
 ]
 TEMPLATES = [
     {"BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True}

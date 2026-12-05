@@ -9,9 +9,7 @@ from datetime import date
 
 from django.db.models import Q
 
-from backend.planning.models import Branch
-
-from .models import Dish, DishRoute
+from .models import Branch, Dish, DishRoute
 
 
 class CatalogRoutingError(ValueError):

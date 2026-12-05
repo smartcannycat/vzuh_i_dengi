@@ -9,7 +9,9 @@ from zoneinfo import ZoneInfo
 from django.db import IntegrityError, transaction
 from django.utils import timezone as django_timezone
 
-from .models import Branch, DailyPlan
+from backend.catalog.models import Branch
+
+from .models import DailyPlan
 
 
 def resolve_order_and_delivery_dates(

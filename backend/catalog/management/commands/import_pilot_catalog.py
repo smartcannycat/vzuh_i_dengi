@@ -12,7 +12,7 @@ from backend.catalog.importer import (
     DEFAULT_PILOT_CATALOG_PATH,
     import_pilot_catalog,
 )
-from backend.planning.models import Branch
+from backend.catalog.models import Branch
 
 
 class Command(BaseCommand):

@@ -14,6 +14,7 @@ DEFAULT_MARKDOWN_DISCOUNT_BPS = 5_000
 
 class _DishOptional(TypedDict, total=False):
     markdown_discount_bps: int
+    availability_known: bool
 
 
 class Dish(_DishOptional):
@@ -71,8 +72,8 @@ class DishResult(TypedDict):
     workshop: str
     popular: bool
     metrics: Metrics
-    shortage_count: int
-    shortage_rate: str
+    shortage_count: int | None
+    shortage_rate: str | None
     shortages: list[Shortage]
 
 
@@ -81,6 +82,7 @@ class OptionResult(TypedDict):
     workshops: dict[str, Metrics]
     total: Metrics
     violations: dict[str, int]
+    unknown_risk_skus: list[str]
     eligible: bool
     requires_reason: bool
     financials_available: bool
