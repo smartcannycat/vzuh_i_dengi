@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import pickle
 import re
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -84,12 +86,19 @@ class LocalArtifactStore:
         return loaded if isinstance(loaded, dict) else {}
 
     def save_bundle(self, bundle: TrainedArtifactBundle) -> Path:
-        """Write bundle pickle and human-readable metadata JSON."""
+        """Atomically write bundle pickle and human-readable metadata JSON."""
         self.artifacts_dir.mkdir(parents=True, exist_ok=True)
         pkl_path = self.artifact_path(bundle.model_version, ".pkl")
         meta_path = self.artifact_path(bundle.model_version, ".meta.json")
-        with pkl_path.open("wb") as handle:
-            pickle.dump(bundle, handle)
+        fd, tmp_pkl = tempfile.mkstemp(dir=self.artifacts_dir, suffix=".pkl.tmp")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                pickle.dump(bundle, handle)
+            os.replace(tmp_pkl, pkl_path)
+        except Exception:
+            if os.path.exists(tmp_pkl):
+                os.unlink(tmp_pkl)
+            raise
         meta = {
             "model_version": bundle.model_version,
             "cal_date": bundle.cal_date.isoformat(),
@@ -97,7 +106,15 @@ class LocalArtifactStore:
             "train_end": bundle.train_end.isoformat(),
             "metrics": bundle.metrics,
         }
-        meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        m_fd, tmp_meta = tempfile.mkstemp(dir=self.artifacts_dir, suffix=".meta.tmp")
+        try:
+            with os.fdopen(m_fd, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(meta, indent=2))
+            os.replace(tmp_meta, meta_path)
+        except Exception:
+            if os.path.exists(tmp_meta):
+                os.unlink(tmp_meta)
+            raise
         return pkl_path
 
     def load_bundle(self, model_version: str) -> TrainedArtifactBundle:

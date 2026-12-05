@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hmac
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -277,29 +278,48 @@ def create_app(settings: ServiceSettings | None = None):
     application.state.settings = container.settings
     application.state.container = container
 
+    _req_id_re = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
     @application.middleware("http")
     async def request_context_and_auth(request: Request, call_next: Any) -> Any:
         t0 = time.perf_counter()
-        req_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        raw_req_id = request.headers.get("X-Request-ID", "").strip()
+        req_id = raw_req_id if _req_id_re.match(raw_req_id) else str(uuid.uuid4())
         container.metrics.requests_total += 1
         token = container.settings.api_token
+        allow_unauth = container.settings.allow_unauthenticated
         if (
-            token is not None
-            and request.url.path.startswith("/api/v1/")
+            request.url.path.startswith("/api/v1/")
             and request.url.path != "/api/v1/demo/summary"
         ):
-            auth_hdr = request.headers.get("Authorization", "")
-            if not hmac.compare_digest(auth_hdr, f"Bearer {token}"):
+            if token is None and not allow_unauth:
                 container.metrics.errors_total += 1
                 resp = JSONResponse(
-                    status_code=401,
+                    status_code=503,
                     content={
-                        "error_code": "UNAUTHORIZED",
-                        "message": "Invalid or missing Bearer token",
+                        "error_code": "AUTH_NOT_CONFIGURED",
+                        "message": "ML_API_TOKEN is required for /api/v1/* endpoints",
                     },
                 )
                 resp.headers["X-Request-ID"] = req_id
+                resp.headers["X-Content-Type-Options"] = "nosniff"
+                resp.headers["X-Frame-Options"] = "DENY"
                 return resp
+            if token is not None:
+                auth_hdr = request.headers.get("Authorization", "")
+                if not hmac.compare_digest(auth_hdr, f"Bearer {token}"):
+                    container.metrics.errors_total += 1
+                    resp = JSONResponse(
+                        status_code=401,
+                        content={
+                            "error_code": "UNAUTHORIZED",
+                            "message": "Invalid or missing Bearer token",
+                        },
+                    )
+                    resp.headers["X-Request-ID"] = req_id
+                    resp.headers["X-Content-Type-Options"] = "nosniff"
+                    resp.headers["X-Frame-Options"] = "DENY"
+                    return resp
 
         response = await call_next(request)
         if response.status_code >= 400:
@@ -308,6 +328,8 @@ def create_app(settings: ServiceSettings | None = None):
             (time.perf_counter() - t0) * 1000.0, 2
         )
         response.headers["X-Request-ID"] = req_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
         return response
 
     @application.get(

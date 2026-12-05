@@ -53,7 +53,7 @@ class OrderCalculateRequest(BaseModel):
 class BatchRunRequest(BaseModel):
     source_dir: str | None = None
     branch_ids: list[str] = Field(
-        default_factory=lambda: ["tukhachevskogo-31"], min_length=1
+        default_factory=lambda: ["tukhachevskogo-31"], min_length=1, max_length=50
     )
     order_date: dt.date
     delivery_date: dt.date
@@ -68,6 +68,7 @@ class ScenariosGenerateRequest(BaseModel):
     delivery_date: dt.date
     workshop_ids: list[str] | None = None
     dish_routes: dict[str, str] | None = None
+    economics_override: dict[str, EconomicsOverrideItem] | None = None
     include_availability_known: bool | None = None
     backend_contract: Literal["v1_legacy", "v2_target"] | None = None
     model_version: str | None = None

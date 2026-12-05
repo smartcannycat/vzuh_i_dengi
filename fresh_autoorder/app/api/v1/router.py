@@ -42,10 +42,12 @@ def _resolve_source_dir(container: Any, raw_source: str | None) -> Path:
     resolved = candidate.resolve()
     if not resolved.is_relative_to(data_dir):
         raise InvalidConfigurationError(
-            f"source_dir must stay inside data_dir: {raw_source!r}",
-            details={"data_dir": str(data_dir)},
+            f"source_dir must stay inside data_dir: {raw_source!r}"
         )
     return resolved
+
+
+_MAX_DATASET_CACHE = 8
 
 
 async def _get_ingested(
@@ -56,7 +58,7 @@ async def _get_ingested(
     data_version: str | None = None,
     force_refresh: bool = False,
 ) -> Any:
-    """Cache loaded CanonicalDataset per (source_path, dish_routes)."""
+    """Cache loaded CanonicalDataset per (source_path, dish_routes) with LRU bound."""
     resolved = _resolve_source_dir(container, source_dir)
     routes_key = tuple(sorted((dish_routes or {}).items()))
     cache_key = (str(resolved), routes_key)
@@ -71,6 +73,8 @@ async def _get_ingested(
     )
     if force_refresh:
         container.order_service.clear_targets_cache()
+    if len(container.dataset_cache) >= _MAX_DATASET_CACHE:
+        container.dataset_cache.pop(next(iter(container.dataset_cache)))
     container.dataset_cache[cache_key] = outcome
     return outcome
 
@@ -199,7 +203,8 @@ def build_v1_router() -> APIRouter:
                     }
                 )
             except Exception as exc:
-                failures.append({"branch_id": bid, "error": str(exc)})
+                err_code = getattr(exc, "code", type(exc).__name__)
+                failures.append({"branch_id": bid, "error": str(err_code)})
         return {
             "batch_id": str(uuid.uuid4()),
             "status": "COMPLETED" if not failures else "PARTIAL_FAILURE",

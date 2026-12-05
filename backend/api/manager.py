@@ -200,6 +200,9 @@ def get_order_reconciliation(request: HttpRequest, order_id: str):
     return 200, order_report(order)
 
 
+MAX_RECONCILIATION_DAYS = 366
+
+
 @branches.get(
     "/{branch_id}/reconciliation",
     response={200: BranchReconciliationResponse, **ERRORS},
@@ -214,11 +217,16 @@ def get_branch_reconciliation(
 ):
     if not can_manage_branch(request.auth, branch_id):
         return rejection(OrderRejection("forbidden", "branch_access_denied"))
-    if date_from > date_to:
+    if date_from > date_to or (date_to - date_from).days >= MAX_RECONCILIATION_DAYS:
         return rejection(OrderRejection("invalid", "invalid_period"))
     comparison = None
     if compare_from is not None or compare_to is not None:
-        if compare_from is None or compare_to is None or compare_from > compare_to:
+        if (
+            compare_from is None
+            or compare_to is None
+            or compare_from > compare_to
+            or (compare_to - compare_from).days >= MAX_RECONCILIATION_DAYS
+        ):
             return rejection(OrderRejection("invalid", "invalid_comparison_period"))
         comparison = compare_from, compare_to
     report = branch_report(branch_id, (date_from, date_to), comparison)

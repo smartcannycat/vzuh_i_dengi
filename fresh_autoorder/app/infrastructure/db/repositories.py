@@ -298,7 +298,6 @@ class PostgresStateRepository:
                     .where(ModelRegistryMetaRow.status == "CHAMPION")
                     .values(status="ARCHIVED")
                 )
-                self._champion_version = model_version
             existing = await session.get(ModelRegistryMetaRow, model_version)
             if existing is None:
                 session.add(
@@ -322,6 +321,8 @@ class PostgresStateRepository:
                 if status == "CHAMPION":
                     existing.promoted_at = now
             await session.commit()
+            if status == "CHAMPION":
+                self._champion_version = model_version
 
     async def save_profile_wh(self, rows: Sequence[dict[str, Any]]) -> None:
         from app.infrastructure.db.models import HourlyProfileWhRow

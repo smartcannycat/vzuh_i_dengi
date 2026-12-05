@@ -25,6 +25,7 @@ class ServiceSettings:
     postgres_user: str
     postgres_password: str
     api_token: str | None = None
+    allow_unauthenticated: bool = False
     backend_contract: str = "v1_legacy"
     use_postgres: bool = False
 
@@ -36,6 +37,8 @@ class ServiceSettings:
             contract = "v1_legacy"
         raw_pg = os.environ.get("ML_USE_POSTGRES", "false").strip().lower()
         use_pg = raw_pg in {"1", "true", "yes"}
+        raw_unauth = os.environ.get("ML_ALLOW_UNAUTHENTICATED", "false").strip().lower()
+        allow_unauth = raw_unauth in {"1", "true", "yes"}
         raw_tok = os.environ.get("ML_API_TOKEN", "").strip()
         return cls(
             config_dir=Path(
@@ -62,6 +65,7 @@ class ServiceSettings:
             postgres_user=os.environ.get("ML_POSTGRES_USER", "fresh_autoorder"),
             postgres_password=os.environ.get("ML_POSTGRES_PASSWORD", ""),
             api_token=raw_tok or None,
+            allow_unauthenticated=allow_unauth,
             backend_contract=contract,
             use_postgres=use_pg,
         )

@@ -36,7 +36,7 @@ class SessionInfo(Schema):
 @router.get("/session", response=SessionInfo)
 def session(request: HttpRequest) -> SessionInfo:
     get_token(request)
-    if not request.user.is_authenticated:
+    if not request.user.is_authenticated or not request.user.is_active:
         return SessionInfo(username=None, role=None, branches=[])
     role = account_role(request.user)
     branches = []

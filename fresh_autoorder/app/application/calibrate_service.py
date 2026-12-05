@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import datetime as dt
 from typing import Any
 
@@ -129,11 +130,12 @@ class CalibrationService:
         stratify_by: str = "workshop_id",
     ) -> TrainedArtifactBundle:
         """Recalibrate CQR on valid days strictly after bundle.train_end."""
+        working = copy.deepcopy(bundle)
         cqr_rows = await asyncio.to_thread(
             self._refresh_cpu,
             dataset,
             dq_report,
-            bundle,
+            working,
             cal_end_date=cal_end_date,
             window_days=window_days,
             stratify_by=stratify_by,
@@ -141,7 +143,7 @@ class CalibrationService:
         if cqr_rows and self.state_repo is not None:
             await self.state_repo.save_cqr_state(
                 cal_date=cal_end_date,
-                model_version=bundle.model_version,
+                model_version=working.model_version,
                 rows=cqr_rows,
             )
-        return bundle
+        return working

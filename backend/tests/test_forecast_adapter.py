@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 import urllib.error
+import urllib.request
 from datetime import date
 from io import BytesIO
 from unittest.mock import patch
@@ -12,7 +13,9 @@ from unittest.mock import patch
 from backend.adapters.forecast import (
     ForecastAdapterError,
     fetch_branch_forecast,
+    fetch_branch_scenarios,
     validate_forecast_payload,
+    validate_scenarios_payload,
 )
 
 
@@ -21,8 +24,8 @@ class _FakeResponse:
         self.status = status
         self._buf = BytesIO(json.dumps(body).encode("utf-8"))
 
-    def read(self) -> bytes:
-        return self._buf.read()
+    def read(self, amt: int | None = None) -> bytes:
+        return self._buf.read() if amt is None else self._buf.read(amt)
 
     def __enter__(self) -> _FakeResponse:
         return self
@@ -108,18 +111,18 @@ class ForecastAdapterTests(unittest.TestCase):
             )
         self.assertEqual(ctx.exception.code, "data_version_mismatch")
 
-    def test_fetch_returns_none_when_unconfigured_or_unavailable(self) -> None:
+    def test_rejects_non_http_service_url_and_handles_outage(self) -> None:
         forecast, issue = fetch_branch_forecast(
             branch_id="tukhachevskogo-31",
             delivery_date=date(2026, 12, 1),
             known_skus={"SKU_001"},
-            base_url="",
+            base_url="file:///etc/passwd",
         )
         self.assertIsNone(forecast)
-        self.assertIsNone(issue)
+        self.assertEqual(issue, "external_forecast_rejected:invalid_service_url")
 
         with patch(
-            "urllib.request.urlopen",
+            "urllib.request.OpenerDirector.open",
             side_effect=urllib.error.URLError("connection refused"),
         ):
             forecast, issue = fetch_branch_forecast(
@@ -131,43 +134,66 @@ class ForecastAdapterTests(unittest.TestCase):
         self.assertIsNone(forecast)
         self.assertEqual(issue, "external_forecast_unavailable")
 
-    def test_fetch_sends_bearer_token_and_validates_response(self) -> None:
+    def test_fetch_scenarios_validates_20_scenarios_and_3_milp_options(self) -> None:
         captured: dict[str, object] = {}
+        payload = {
+            "branch_id": "tukhachevskogo-31",
+            "delivery_date": "2026-12-01",
+            "data_version": "vzuh-synth-base",
+            "interval_starts": ["10:00", "21:00"],
+            "dishes": [{"sku": "SKU_001", "availability_known": False}],
+            "options": [
+                {"id": "lean", "quantities": {"SKU_001": 4, "UNKNOWN": 9}},
+                {"id": "balance", "quantities": {"SKU_001": 6}},
+                {"id": "stock", "quantities": {"SKU_001": 8}},
+            ],
+            "scenarios": [
+                {"id": f"s{i:02d}", "demand": {"SKU_001": [2, 1], "UNKNOWN": [5, 0]}}
+                for i in range(1, 21)
+            ],
+        }
 
-        def fake_urlopen(req: urllib.request.Request, timeout: float = 5.0):
+        def fake_open(self_opener, req: urllib.request.Request, timeout: float = 15.0):
             captured["url"] = req.full_url
             captured["auth"] = req.get_header("Authorization")
-            return _FakeResponse(
-                200,
-                {
-                    "branch_id": "tukhachevskogo-31",
-                    "delivery_date": "2026-12-01",
-                    "data_version": "vzuh-synth-base",
-                    "forecast_version": "qgrid-lgbm-v2",
-                    "items": [
-                        {
-                            "sku_id": "SKU_001",
-                            "expected_demand_units": 4.0,
-                            "availability_known": True,
-                        }
-                    ],
-                    "warnings": [],
-                },
-            )
+            captured["body"] = json.loads(req.data.decode("utf-8")) if req.data else {}
+            return _FakeResponse(200, payload)
 
-        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
-            forecast, issue = fetch_branch_forecast(
+        with patch("urllib.request.OpenerDirector.open", new=fake_open):
+            plan, issue = fetch_branch_scenarios(
                 branch_id="tukhachevskogo-31",
                 delivery_date=date(2026, 12, 1),
                 known_skus={"SKU_001"},
+                economics_override={
+                    "SKU_001": {"price_kopecks": 50000, "cost_kopecks": 15000}
+                },
                 base_url="http://ml-autoorder:8001",
                 api_token="secret-token",
             )
         self.assertIsNone(issue)
-        self.assertIsNotNone(forecast)
-        assert forecast is not None
+        self.assertIsNotNone(plan)
+        assert plan is not None
         self.assertEqual(
-            captured["url"], "http://ml-autoorder:8001/api/v1/forecast/predict"
+            captured["url"], "http://ml-autoorder:8001/api/v1/scenarios/generate"
         )
         self.assertEqual(captured["auth"], "Bearer secret-token")
-        self.assertEqual(forecast.expected_demand_by_sku, {"SKU_001": 4.0})
+        self.assertEqual(captured["body"]["backend_contract"], "v2_target")
+        self.assertEqual(len(plan.demand_by_scenario), 20)
+        self.assertEqual(plan.options_by_id["balance"], {"SKU_001": 6})
+        self.assertEqual(plan.availability_known_by_sku, {"SKU_001": False})
+
+    def test_validate_scenarios_rejects_wrong_count(self) -> None:
+        with self.assertRaises(ForecastAdapterError) as ctx:
+            validate_scenarios_payload(
+                {
+                    "branch_id": "tukhachevskogo-31",
+                    "delivery_date": "2026-12-01",
+                    "data_version": "v1",
+                    "interval_starts": ["10:00", "21:00"],
+                    "scenarios": [],
+                },
+                expected_branch_id="tukhachevskogo-31",
+                expected_delivery_date=date(2026, 12, 1),
+                known_skus={"SKU_001"},
+            )
+        self.assertEqual(ctx.exception.code, "invalid_scenario_count")

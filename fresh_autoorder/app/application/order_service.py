@@ -639,6 +639,7 @@ class ForecastOrderService:
             dq_report=dq_report,
             workshop_ids=request_data.get("workshop_ids"),
             dish_routes=request_data.get("dish_routes"),
+            economics_override=request_data.get("economics_override"),
         )
         fmap = {f.sku_id: f for f in feats}
         skus_with_avail = [
