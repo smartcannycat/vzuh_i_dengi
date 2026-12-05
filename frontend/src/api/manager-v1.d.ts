@@ -119,6 +119,58 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/admin/branches': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Получить активные филиалы */
+    get: operations['listAssignableBranches']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/admin/managers': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Получить менеджеров и назначения */
+    get: operations['listManagers']
+    put?: never
+    /** Выдать аккаунт менеджера */
+    post: operations['issueManager']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/admin/managers/{manager_id}/branches': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Заменить назначения менеджера */
+    put: operations['assignManagerBranches']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -405,6 +457,8 @@ export interface components {
     SessionInfo: {
       /** Username */
       username: string | null
+      /** Role */
+      role: ('administrator' | 'manager') | null
       /** Branches */
       branches: components['schemas']['BranchInfo'][]
     }
@@ -494,6 +548,32 @@ export interface components {
       /** Quantity */
       quantity: number
       assessment: components['schemas']['ItemAssessment']
+    }
+    /** CreateManagerRequest */
+    CreateManagerRequest: {
+      /** Username */
+      username: string
+      /**
+       * Password
+       * Format: password
+       */
+      password: string
+      /** Branch Ids */
+      branch_ids: string[]
+    }
+    /** AssignBranchesRequest */
+    AssignBranchesRequest: {
+      /** Branch Ids */
+      branch_ids: string[]
+    }
+    /** ManagerAccount */
+    ManagerAccount: {
+      /** Manager Id */
+      manager_id: number
+      /** Username */
+      username: string
+      /** Branch Ids */
+      branch_ids: string[]
     }
   }
   responses: never
@@ -949,6 +1029,232 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['HttpError']
+        }
+      }
+    }
+  }
+  listAssignableBranches: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BranchInfo'][]
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Требуется роль администратора или действительный токен CSRF */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+    }
+  }
+  listManagers: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ManagerAccount'][]
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Требуется роль администратора или действительный токен CSRF */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+    }
+  }
+  issueManager: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description Токен из cookie csrftoken. */
+        'X-CSRFToken': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateManagerRequest']
+      }
+    }
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ManagerAccount']
+        }
+      }
+      /** @description Невалидный JSON */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Требуется роль администратора или действительный токен CSRF */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Логин занят */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Невалидные данные */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json':
+            | components['schemas']['HttpError']
+            | components['schemas']['ValidationError']
+        }
+      }
+    }
+  }
+  assignManagerBranches: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description Токен из cookie csrftoken. */
+        'X-CSRFToken': string
+      }
+      path: {
+        manager_id: number
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AssignBranchesRequest']
+      }
+    }
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ManagerAccount']
+        }
+      }
+      /** @description Невалидный JSON */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Требуется роль администратора или действительный токен CSRF */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Менеджер не найден */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Невалидные данные */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json':
+            | components['schemas']['HttpError']
+            | components['schemas']['ValidationError']
         }
       }
     }

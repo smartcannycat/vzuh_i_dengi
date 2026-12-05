@@ -204,6 +204,15 @@ class ManagerFlowTests(TestCase):
         self.assertEqual(self.client.get(PLAN).status_code, 403)
         self.assertEqual(self.edit({self.sku: 8}).status_code, 403)
 
+    def test_disabled_branch_blocks_direct_order_access(self):
+        Branch.objects.filter(code="demo").update(is_active=False)
+        self.assertEqual(self.client.get(SESSION).json()["branches"], [])
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.edit({self.sku: 8}).status_code, 403)
+        self.assertEqual(
+            self.write("post", self.url + "/confirm", {"version": 1}).status_code, 403
+        )
+
     def test_unknown_and_elevated_are_independent(self):
         with patch.dict(os.environ, DEMO_PASSWORD=self.password):
             call_command(

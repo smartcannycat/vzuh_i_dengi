@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TransactionTestCase
 
+from backend.access import MANAGER, grant_role
 from backend.adapters.onec import OneCSimulator
 from backend.catalog.importer import import_pilot_catalog
 from backend.catalog.models import Branch, DishRoute
@@ -31,6 +32,7 @@ class CatalogPlanConfirmationTests(TransactionTestCase):
         self.manager = get_user_model().objects.create_user(
             username="catalog-plan-manager"
         )
+        grant_role(self.manager, MANAGER)
         BranchManager.objects.create(user=self.manager, branch_id=self.branch.code)
         self.catalog = {
             route.dish.sku_code: route

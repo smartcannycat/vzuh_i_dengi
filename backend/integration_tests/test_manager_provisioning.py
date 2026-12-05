@@ -28,7 +28,7 @@ class ManagerProvisioningTests(TestCase):
             args.extend(("--branch", branch))
         stdout = StringIO()
         with patch(
-            "backend.storage.management.commands.create_manager.getpass",
+            "backend.storage.management.password.getpass",
             side_effect=(self.password, self.password)
             if passwords is None
             else passwords,

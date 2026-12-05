@@ -12,6 +12,7 @@ from django.core.management import call_command
 from django.db import IntegrityError, connection, connections
 from django.test import Client, TransactionTestCase
 
+from backend.access import MANAGER, grant_role
 from backend.adapters.onec import OneCSimulator
 from backend.jobs.queue import LEASE, RETRY_DELAY, process_next
 from backend.service.confirmation import OrderRejection, confirm_order, replace_draft
@@ -34,6 +35,7 @@ class ConfirmationTests(TransactionTestCase):
             patch("django.utils.timezone.now", return_value=self.now)
         )
         self.manager = get_user_model().objects.create_user(username="branch-manager")
+        grant_role(self.manager, MANAGER)
         BranchManager.objects.create(user=self.manager, branch_id=plan.branch_id)
         self.routing = DeliveryRouting.objects.create(
             branch_id=plan.branch_id,
@@ -158,6 +160,7 @@ class ConfirmationTests(TransactionTestCase):
             403,
         )
         other = get_user_model().objects.create_user(username="other-manager")
+        grant_role(other, MANAGER)
         BranchManager.objects.create(user=other, branch_id="OTHER")
         self.client.force_login(other)
         self.assertEqual(self.client.get(self.url).status_code, 403)
