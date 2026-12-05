@@ -144,7 +144,29 @@ class DailyCalculationTests(TestCase):
         self.assertEqual(plan["order"]["delivery_date"], "2027-02-01")
         self.assertEqual(len(plan["dishes"]), 77)
         self.assertEqual(plan["scenario_count"], 20)
-        self.assertEqual(plan["order"]["quantities"][self.early_sku], 0)
+        items = {item["sku"]: item for item in plan["order"]["items"]}
+        self.assertEqual(len(plan["order"]["items"]), 77)
+        self.assertEqual(
+            {sku: item["quantity"] for sku, item in items.items()},
+            plan["order"]["quantities"],
+        )
+        for dish in self.dishes:
+            item = items[dish.sku_code]
+            self.assertEqual(item["category"], dish.subcat)
+            self.assertEqual(item["price_kopecks"], dish.price_kopecks)
+            self.assertEqual(item["cost_kopecks"], dish.cost_kopecks)
+            self.assertEqual(
+                item["option_quantity"],
+                plan["options"][plan["option_id"]]["quantities"][dish.sku_code],
+            )
+            self.assertEqual(
+                item["recommended_quantity"],
+                plan["options"][plan["recommended_id"]]["quantities"][dish.sku_code],
+            )
+
+        original_item = items[self.early_sku]
+        self.assertEqual(original_item["quantity"], 0)
+        self.assertEqual(original_item["expires_at"], "20:30")
         order_url = f"/api/v1/orders/{plan['order']['order_id']}"
         edited_response = self.client.patch(
             order_url,
@@ -162,9 +184,28 @@ class DailyCalculationTests(TestCase):
         self.assertEqual(edited["order"]["quantities"][self.early_sku], 1)
         self.assertEqual(edited["options"], plan["options"])
         self.assertEqual(edited["before"], plan["assessment"])
+        self.assertEqual(
+            edited["before_items"],
+            {
+                self.early_sku: {
+                    "quantity": 0,
+                    "assessment": original_item["assessment"],
+                }
+            },
+        )
+        revised_item = next(
+            item for item in edited["order"]["items"] if item["sku"] == self.early_sku
+        )
+        self.assertEqual(revised_item["quantity"], 1)
+        self.assertEqual(revised_item["option_quantity"], 0)
+        self.assertEqual(revised_item["recommended_quantity"], 0)
+        self.assertEqual(revised_item["assessment"]["mean_waste_units"], "1.00")
         self.assertFalse(TransferJob.objects.exists())
 
         DailySalesFact.objects.filter(branch=self.branch).update(qty_full_price=20_000)
+        Dish.objects.filter(sku_code=self.early_sku).update(
+            subcat="Новая категория", price_kopecks=10_000_000
+        )
         again = prepare_daily_plans_for_all_branches(
             AS_OF.isoformat(), self.branch.code
         )
@@ -181,6 +222,10 @@ class DailyCalculationTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(confirm.status_code, 202, confirm.content[:400])
+        self.assertEqual(confirm.json()["items"], edited["order"]["items"])
+        self.assertEqual(
+            self.client.get(order_url).json()["items"], edited["order"]["items"]
+        )
         with TemporaryDirectory() as directory:
             simulator = OneCSimulator(Path(directory) / "onec.sqlite")
             self.assertTrue(process_next(simulator))

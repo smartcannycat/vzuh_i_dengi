@@ -7,8 +7,9 @@ from ninja import Router, Schema
 from ninja.security import django_auth
 from pydantic import ConfigDict, Field
 
+from backend.api.items import OrderItem, order_items
 from backend.service.confirmation import OrderRejection, confirm_order, read_order
-from backend.storage.models import Order
+from backend.storage.models import DraftCalculation, Order
 
 router = Router(auth=django_auth)
 
@@ -38,6 +39,7 @@ class OrderResponse(Schema):
     delivery_date: date
     timezone: str
     quantities: dict[str, int]
+    items: list[OrderItem]
     status: Literal["draft", "confirmed"]
     confirmed_at: datetime | None
     submissions: list[SubmissionResponse]
@@ -58,7 +60,9 @@ ERRORS = {
 HTTP_STATUS = {"forbidden": 403, "not_found": 404, "conflict": 409, "invalid": 422}
 
 
-def order_response(order: Order) -> OrderResponse:
+def order_response(order: Order, calc: DraftCalculation | None = None) -> OrderResponse:
+    if calc is None:
+        calc = getattr(order, "calculation", None)
     confirmed = order.confirmed_at is not None
     return OrderResponse(
         order_id=order.pk,
@@ -69,6 +73,7 @@ def order_response(order: Order) -> OrderResponse:
         delivery_date=order.delivery_date,
         timezone=order.timezone,
         quantities=order.quantities,
+        items=order_items(order, calc),
         status="confirmed" if confirmed else "draft",
         confirmed_at=order.confirmed_at,
         submissions=[

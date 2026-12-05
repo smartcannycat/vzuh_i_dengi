@@ -163,6 +163,7 @@ def _calculate(plan: DailyPlan) -> tuple[dict[str, Any], Request]:
                 {
                     "sku": route.dish.sku_code,
                     "name": route.dish.name,
+                    "category": route.dish.subcat,
                     "workshop_id": route.workshop.code,
                     "popular": route.dish.popular,
                     "cost_is_estimated": route.dish.cost_is_estimated,

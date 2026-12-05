@@ -2,15 +2,15 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Вжух и Суши · заказ филиала",
-    "version": "1.0.0-dev",
-    "description": "Методы стенда feat/manager-api. Схема запущенного сервера доступна в /api/openapi.json."
+    "version": "1.1.0-dev",
+    "description": "API менеджера с подробным составом заказа. Схема запущенного сервера доступна в /api/openapi.json."
   },
   "paths": {
     "/api/v1/branches/{branch_id}/plan": {
       "get": {
         "operationId": "getPlan",
         "summary": "Получить план филиала",
-        "description": "Текущий местный день, поставка завтра. Чтение не создаёт заказ. До готовности расчёта — 409 plan_not_ready. При успехе сервер устанавливает csrftoken.",
+        "description": "Текущий местный день, поставка завтра. Чтение не создаёт заказ. До готовности расчёта — 409 plan_not_ready. При успехе сервер устанавливает csrftoken. Подробный состав находится в order.items.",
         "x-status": "implemented",
         "tags": [
           "Реализовано"
@@ -126,7 +126,7 @@
       "get": {
         "operationId": "getOrder",
         "summary": "Проверить заказ и заявки",
-        "description": "Чтение по постоянному идентификатору, в том числе после смены даты. Устанавливает csrftoken.",
+        "description": "Чтение по постоянному идентификатору, в том числе после смены даты. Устанавливает csrftoken. Поле items содержит строки сохранённой редакции.",
         "x-status": "implemented",
         "tags": [
           "Реализовано"
@@ -233,7 +233,7 @@
       "patch": {
         "operationId": "patchOrder",
         "summary": "Сохранить правку черновика",
-        "description": "В прежнем варианте меняются только перечисленные SKU. При смене варианта основой служит его исходный состав. Явный ноль сохраняется. before и assessment — оценки до и после.",
+        "description": "В прежнем варианте меняются только перечисленные SKU. При смене варианта основой служит его исходный состав. Явный ноль сохраняется. before и assessment — оценки до и после. В order.items — новый состав, в before_items — прежние оценки и порции изменившихся блюд.",
         "x-status": "implemented",
         "tags": [
           "Реализовано"
@@ -403,7 +403,7 @@
       "post": {
         "operationId": "confirmOrder",
         "summary": "Подтвердить редакцию заказа",
-        "description": "Первое подтверждение закрывает правки, сохраняет заявки по непустым цехам. Повтор для той же версии сохраняет прежние заявки и причины. Для разных рисков нужны отдельные обоснования.",
+        "description": "Первое подтверждение закрывает правки, сохраняет заявки по непустым цехам. Повтор для той же версии сохраняет прежние заявки и причины. Для разных рисков нужны отдельные обоснования. Поле items содержит строки сохранённой редакции.",
         "x-status": "implemented",
         "tags": [
           "Реализовано"
@@ -793,6 +793,13 @@
             "title": "Quantities",
             "type": "object"
           },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
           "status": {
             "enum": [
               "draft",
@@ -830,6 +837,7 @@
           "delivery_date",
           "timezone",
           "quantities",
+          "items",
           "status",
           "confirmed_at",
           "submissions"
@@ -1415,6 +1423,13 @@
           },
           "before": {
             "$ref": "#/components/schemas/Assessment"
+          },
+          "before_items": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PreviousItem"
+            },
+            "title": "Before Items",
+            "type": "object"
           }
         },
         "required": [
@@ -1436,7 +1451,8 @@
           "assessment",
           "warnings",
           "explanation",
-          "before"
+          "before",
+          "before_items"
         ],
         "title": "PatchResponse",
         "type": "object"
@@ -1596,6 +1612,338 @@
         ],
         "title": "BranchInfo",
         "type": "object"
+      },
+      "ItemAssessment": {
+        "properties": {
+          "mean_full_price_sales": {
+            "pattern": "^[0-9]+\\.[0-9]{2}$",
+            "title": "Mean Full Price Sales",
+            "type": "string"
+          },
+          "mean_discount_sales": {
+            "pattern": "^[0-9]+\\.[0-9]{2}$",
+            "title": "Mean Discount Sales",
+            "type": "string"
+          },
+          "mean_waste_units": {
+            "pattern": "^[0-9]+\\.[0-9]{2}$",
+            "title": "Mean Waste Units",
+            "type": "string"
+          },
+          "mean_revenue_rub": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+\\.[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Revenue Rub"
+          },
+          "batch_cost_rub": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+\\.[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Cost Rub"
+          },
+          "mean_waste_cost_rub": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+\\.[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Waste Cost Rub"
+          },
+          "mean_margin_rub": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+\\.[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Margin Rub"
+          },
+          "shortage_count": {
+            "anyOf": [
+              {
+                "maximum": 20,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortage Count"
+          },
+          "shortage_rate": {
+            "anyOf": [
+              {
+                "pattern": "^(0\\.[0-9]{2}|1\\.00)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortage Rate"
+          },
+          "risk_status": {
+            "enum": [
+              "within_limit",
+              "above_limit",
+              "unknown",
+              "not_popular"
+            ],
+            "title": "Risk Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mean_full_price_sales",
+          "mean_discount_sales",
+          "mean_waste_units",
+          "mean_revenue_rub",
+          "batch_cost_rub",
+          "mean_waste_cost_rub",
+          "mean_margin_rub",
+          "shortage_count",
+          "shortage_rate",
+          "risk_status"
+        ],
+        "title": "ItemAssessment",
+        "type": "object"
+      },
+      "OrderItem": {
+        "properties": {
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "workshop_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workshop Id"
+          },
+          "workshop_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workshop Name"
+          },
+          "popular": {
+            "title": "Popular",
+            "type": "boolean"
+          },
+          "quantity": {
+            "minimum": 0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "option_quantity": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Quantity"
+          },
+          "recommended_quantity": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Quantity"
+          },
+          "price_kopecks": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Kopecks"
+          },
+          "cost_kopecks": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Kopecks"
+          },
+          "cost_is_estimated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Is Estimated"
+          },
+          "markdown_discount_bps": {
+            "anyOf": [
+              {
+                "maximum": 10000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Markdown Discount Bps"
+          },
+          "markdown_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Markdown At"
+          },
+          "markdown_price_kopecks": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Markdown Price Kopecks"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemAssessment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "category",
+          "workshop_id",
+          "workshop_name",
+          "popular",
+          "quantity",
+          "option_quantity",
+          "recommended_quantity",
+          "price_kopecks",
+          "cost_kopecks",
+          "cost_is_estimated",
+          "markdown_discount_bps",
+          "markdown_at",
+          "markdown_price_kopecks",
+          "expires_at",
+          "assessment"
+        ],
+        "title": "OrderItem",
+        "type": "object"
+      },
+      "PreviousItem": {
+        "properties": {
+          "quantity": {
+            "minimum": 0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/ItemAssessment"
+          }
+        },
+        "required": [
+          "quantity",
+          "assessment"
+        ],
+        "title": "PreviousItem",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -1635,7 +1983,69 @@
             },
             "status": "draft",
             "confirmed_at": null,
-            "submissions": []
+            "submissions": [],
+            "items": [
+              {
+                "sku": "roll",
+                "name": "Ролл",
+                "category": "Роллы",
+                "workshop_id": "TO_GO",
+                "workshop_name": "Цех роллов",
+                "popular": true,
+                "quantity": 9,
+                "option_quantity": 9,
+                "recommended_quantity": 9,
+                "price_kopecks": 30000,
+                "cost_kopecks": 18000,
+                "cost_is_estimated": false,
+                "markdown_discount_bps": 5000,
+                "markdown_at": "21:00",
+                "markdown_price_kopecks": 15000,
+                "expires_at": "22:00",
+                "assessment": {
+                  "mean_full_price_sales": "8.15",
+                  "mean_discount_sales": "0.85",
+                  "mean_waste_units": "0.00",
+                  "mean_revenue_rub": "2572.5000",
+                  "batch_cost_rub": "1620.0000",
+                  "mean_waste_cost_rub": "0.0000",
+                  "mean_margin_rub": "952.5000",
+                  "shortage_count": 2,
+                  "shortage_rate": "0.10",
+                  "risk_status": "within_limit"
+                }
+              },
+              {
+                "sku": "sandwich",
+                "name": "Сэндвич",
+                "category": "Сэндвичи",
+                "workshop_id": "FACTORY",
+                "workshop_name": "Фабрика",
+                "popular": false,
+                "quantity": 4,
+                "option_quantity": 4,
+                "recommended_quantity": 4,
+                "price_kopecks": 20000,
+                "cost_kopecks": 8000,
+                "cost_is_estimated": false,
+                "markdown_discount_bps": 0,
+                "markdown_at": null,
+                "markdown_price_kopecks": null,
+                "expires_at": "22:00",
+                "assessment": {
+                  "mean_full_price_sales": "4.00",
+                  "mean_discount_sales": "0.00",
+                  "mean_waste_units": "0.00",
+                  "mean_revenue_rub": "800.0000",
+                  "batch_cost_rub": "320.0000",
+                  "mean_waste_cost_rub": "0.0000",
+                  "mean_margin_rub": "480.0000",
+                  "shortage_count": 0,
+                  "shortage_rate": "0.00",
+                  "risk_status": "not_popular"
+                }
+              }
+            ]
           },
           "branch_name": "Тухачевского, 31 (демо)",
           "as_of": "2026-12-05T08:00:00+10:00",
@@ -1775,7 +2185,69 @@
             },
             "status": "draft",
             "confirmed_at": null,
-            "submissions": []
+            "submissions": [],
+            "items": [
+              {
+                "sku": "roll",
+                "name": "Ролл",
+                "category": "Роллы",
+                "workshop_id": "TO_GO",
+                "workshop_name": "Цех роллов",
+                "popular": true,
+                "quantity": 8,
+                "option_quantity": 9,
+                "recommended_quantity": 9,
+                "price_kopecks": 30000,
+                "cost_kopecks": 18000,
+                "cost_is_estimated": false,
+                "markdown_discount_bps": 5000,
+                "markdown_at": "21:00",
+                "markdown_price_kopecks": 15000,
+                "expires_at": "22:00",
+                "assessment": {
+                  "mean_full_price_sales": "8.00",
+                  "mean_discount_sales": "0.00",
+                  "mean_waste_units": "0.00",
+                  "mean_revenue_rub": "2400.0000",
+                  "batch_cost_rub": "1440.0000",
+                  "mean_waste_cost_rub": "0.0000",
+                  "mean_margin_rub": "960.0000",
+                  "shortage_count": 3,
+                  "shortage_rate": "0.15",
+                  "risk_status": "above_limit"
+                }
+              },
+              {
+                "sku": "sandwich",
+                "name": "Сэндвич",
+                "category": "Сэндвичи",
+                "workshop_id": "FACTORY",
+                "workshop_name": "Фабрика",
+                "popular": false,
+                "quantity": 4,
+                "option_quantity": 4,
+                "recommended_quantity": 4,
+                "price_kopecks": 20000,
+                "cost_kopecks": 8000,
+                "cost_is_estimated": false,
+                "markdown_discount_bps": 0,
+                "markdown_at": null,
+                "markdown_price_kopecks": null,
+                "expires_at": "22:00",
+                "assessment": {
+                  "mean_full_price_sales": "4.00",
+                  "mean_discount_sales": "0.00",
+                  "mean_waste_units": "0.00",
+                  "mean_revenue_rub": "800.0000",
+                  "batch_cost_rub": "320.0000",
+                  "mean_waste_cost_rub": "0.0000",
+                  "mean_margin_rub": "480.0000",
+                  "shortage_count": 0,
+                  "shortage_rate": "0.00",
+                  "risk_status": "not_popular"
+                }
+              }
+            ]
           },
           "branch_name": "Тухачевского, 31 (демо)",
           "as_of": "2026-12-05T08:00:00+10:00",
@@ -1880,6 +2352,23 @@
             },
             "requires_reason": false,
             "requires_unknown_risk_reason": false
+          },
+          "before_items": {
+            "roll": {
+              "assessment": {
+                "mean_full_price_sales": "8.15",
+                "mean_discount_sales": "0.85",
+                "mean_waste_units": "0.00",
+                "mean_revenue_rub": "2572.5000",
+                "batch_cost_rub": "1620.0000",
+                "mean_waste_cost_rub": "0.0000",
+                "mean_margin_rub": "952.5000",
+                "shortage_count": 2,
+                "shortage_rate": "0.10",
+                "risk_status": "within_limit"
+              },
+              "quantity": 9
+            }
           }
         }
       },
@@ -1898,7 +2387,69 @@
           },
           "status": "draft",
           "confirmed_at": null,
-          "submissions": []
+          "submissions": [],
+          "items": [
+            {
+              "sku": "roll",
+              "name": "Ролл",
+              "category": "Роллы",
+              "workshop_id": "TO_GO",
+              "workshop_name": "Цех роллов",
+              "popular": true,
+              "quantity": 8,
+              "option_quantity": 9,
+              "recommended_quantity": 9,
+              "price_kopecks": 30000,
+              "cost_kopecks": 18000,
+              "cost_is_estimated": false,
+              "markdown_discount_bps": 5000,
+              "markdown_at": "21:00",
+              "markdown_price_kopecks": 15000,
+              "expires_at": "22:00",
+              "assessment": {
+                "mean_full_price_sales": "8.00",
+                "mean_discount_sales": "0.00",
+                "mean_waste_units": "0.00",
+                "mean_revenue_rub": "2400.0000",
+                "batch_cost_rub": "1440.0000",
+                "mean_waste_cost_rub": "0.0000",
+                "mean_margin_rub": "960.0000",
+                "shortage_count": 3,
+                "shortage_rate": "0.15",
+                "risk_status": "above_limit"
+              }
+            },
+            {
+              "sku": "sandwich",
+              "name": "Сэндвич",
+              "category": "Сэндвичи",
+              "workshop_id": "FACTORY",
+              "workshop_name": "Фабрика",
+              "popular": false,
+              "quantity": 4,
+              "option_quantity": 4,
+              "recommended_quantity": 4,
+              "price_kopecks": 20000,
+              "cost_kopecks": 8000,
+              "cost_is_estimated": false,
+              "markdown_discount_bps": 0,
+              "markdown_at": null,
+              "markdown_price_kopecks": null,
+              "expires_at": "22:00",
+              "assessment": {
+                "mean_full_price_sales": "4.00",
+                "mean_discount_sales": "0.00",
+                "mean_waste_units": "0.00",
+                "mean_revenue_rub": "800.0000",
+                "batch_cost_rub": "320.0000",
+                "mean_waste_cost_rub": "0.0000",
+                "mean_margin_rub": "480.0000",
+                "shortage_count": 0,
+                "shortage_rate": "0.00",
+                "risk_status": "not_popular"
+              }
+            }
+          ]
         }
       },
       "confirm": {
@@ -1939,6 +2490,68 @@
               "document_number": null,
               "error_code": null
             }
+          ],
+          "items": [
+            {
+              "sku": "roll",
+              "name": "Ролл",
+              "category": "Роллы",
+              "workshop_id": "TO_GO",
+              "workshop_name": "Цех роллов",
+              "popular": true,
+              "quantity": 8,
+              "option_quantity": 9,
+              "recommended_quantity": 9,
+              "price_kopecks": 30000,
+              "cost_kopecks": 18000,
+              "cost_is_estimated": false,
+              "markdown_discount_bps": 5000,
+              "markdown_at": "21:00",
+              "markdown_price_kopecks": 15000,
+              "expires_at": "22:00",
+              "assessment": {
+                "mean_full_price_sales": "8.00",
+                "mean_discount_sales": "0.00",
+                "mean_waste_units": "0.00",
+                "mean_revenue_rub": "2400.0000",
+                "batch_cost_rub": "1440.0000",
+                "mean_waste_cost_rub": "0.0000",
+                "mean_margin_rub": "960.0000",
+                "shortage_count": 3,
+                "shortage_rate": "0.15",
+                "risk_status": "above_limit"
+              }
+            },
+            {
+              "sku": "sandwich",
+              "name": "Сэндвич",
+              "category": "Сэндвичи",
+              "workshop_id": "FACTORY",
+              "workshop_name": "Фабрика",
+              "popular": false,
+              "quantity": 4,
+              "option_quantity": 4,
+              "recommended_quantity": 4,
+              "price_kopecks": 20000,
+              "cost_kopecks": 8000,
+              "cost_is_estimated": false,
+              "markdown_discount_bps": 0,
+              "markdown_at": null,
+              "markdown_price_kopecks": null,
+              "expires_at": "22:00",
+              "assessment": {
+                "mean_full_price_sales": "4.00",
+                "mean_discount_sales": "0.00",
+                "mean_waste_units": "0.00",
+                "mean_revenue_rub": "800.0000",
+                "batch_cost_rub": "320.0000",
+                "mean_waste_cost_rub": "0.0000",
+                "mean_margin_rub": "480.0000",
+                "shortage_count": 0,
+                "shortage_rate": "0.00",
+                "risk_status": "not_popular"
+              }
+            }
           ]
         }
       },
@@ -1973,6 +2586,68 @@
               "document_ref": "DEMO-DOC-000002",
               "document_number": "DEMO-000002",
               "error_code": null
+            }
+          ],
+          "items": [
+            {
+              "sku": "roll",
+              "name": "Ролл",
+              "category": "Роллы",
+              "workshop_id": "TO_GO",
+              "workshop_name": "Цех роллов",
+              "popular": true,
+              "quantity": 8,
+              "option_quantity": 9,
+              "recommended_quantity": 9,
+              "price_kopecks": 30000,
+              "cost_kopecks": 18000,
+              "cost_is_estimated": false,
+              "markdown_discount_bps": 5000,
+              "markdown_at": "21:00",
+              "markdown_price_kopecks": 15000,
+              "expires_at": "22:00",
+              "assessment": {
+                "mean_full_price_sales": "8.00",
+                "mean_discount_sales": "0.00",
+                "mean_waste_units": "0.00",
+                "mean_revenue_rub": "2400.0000",
+                "batch_cost_rub": "1440.0000",
+                "mean_waste_cost_rub": "0.0000",
+                "mean_margin_rub": "960.0000",
+                "shortage_count": 3,
+                "shortage_rate": "0.15",
+                "risk_status": "above_limit"
+              }
+            },
+            {
+              "sku": "sandwich",
+              "name": "Сэндвич",
+              "category": "Сэндвичи",
+              "workshop_id": "FACTORY",
+              "workshop_name": "Фабрика",
+              "popular": false,
+              "quantity": 4,
+              "option_quantity": 4,
+              "recommended_quantity": 4,
+              "price_kopecks": 20000,
+              "cost_kopecks": 8000,
+              "cost_is_estimated": false,
+              "markdown_discount_bps": 0,
+              "markdown_at": null,
+              "markdown_price_kopecks": null,
+              "expires_at": "22:00",
+              "assessment": {
+                "mean_full_price_sales": "4.00",
+                "mean_discount_sales": "0.00",
+                "mean_waste_units": "0.00",
+                "mean_revenue_rub": "800.0000",
+                "batch_cost_rub": "320.0000",
+                "mean_waste_cost_rub": "0.0000",
+                "mean_margin_rub": "480.0000",
+                "shortage_count": 0,
+                "shortage_rate": "0.00",
+                "risk_status": "not_popular"
+              }
             }
           ]
         }

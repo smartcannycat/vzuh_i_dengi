@@ -93,6 +93,7 @@ def _display_catalog(calculation: PlanCalculation) -> dict:
             {
                 "sku": dish["sku"],
                 "name": labels[dish["sku"]].name,
+                "category": labels[dish["sku"]].subcat,
                 "workshop_id": dish["workshop"],
                 "popular": dish["popular"],
                 "cost_is_estimated": routes[dish["sku"]]["cost_is_estimated"],

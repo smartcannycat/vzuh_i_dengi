@@ -50,6 +50,7 @@ def demo_input(plan: DailyPlan, unknown: bool) -> tuple[Request, dict]:
             {
                 "sku": sku,
                 "name": dish.name,
+                "category": dish.subcat,
                 "workshop_id": workshop.code,
                 "popular": dish.popular,
                 "cost_is_estimated": dish.cost_is_estimated,
