@@ -1,0 +1,1854 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Вжух и Суши · заказ филиала",
+    "version": "1.0.0-draft",
+    "description": "Доступность указана для каждой операции в x-status. implemented — в ветке feat/onec-simulator. proposed — для разработки. В запущенном сервере доступные операции перечислены в /api/openapi.json."
+  },
+  "paths": {
+    "/api/v1/branches/{branch_id}/plan": {
+      "get": {
+        "operationId": "getPlan",
+        "summary": "Получить план филиала",
+        "description": "Текущий местный день, поставка завтра. Чтение не создаёт заказ. До готовности расчёта — 409 plan_not_ready. При успехе сервер устанавливает csrftoken.",
+        "x-status": "proposed",
+        "tags": [
+          "Проект"
+        ],
+        "parameters": [
+          {
+            "name": "branch_id",
+            "required": true,
+            "example": "demo",
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Три варианта и текущая редакция",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                },
+                "examples": {
+                  "plan": {
+                    "$ref": "#/components/examples/plan"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет доступа к филиалу",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                },
+                "examples": {
+                  "denied": {
+                    "$ref": "#/components/examples/denied"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Филиал не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                },
+                "examples": {
+                  "missingBranch": {
+                    "$ref": "#/components/examples/missingBranch"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                },
+                "examples": {
+                  "notReady": {
+                    "$ref": "#/components/examples/notReady"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/orders/{order_id}": {
+      "get": {
+        "operationId": "getOrder",
+        "summary": "Проверить заказ и заявки",
+        "description": "Чтение по постоянному идентификатору, в том числе после смены даты. Устанавливает csrftoken.",
+        "x-status": "implemented",
+        "tags": [
+          "Реализовано"
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "required": true,
+            "example": "00000000-0000-4000-8000-000000000001",
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Текущая редакция",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                },
+                "examples": {
+                  "draft": {
+                    "$ref": "#/components/examples/draft"
+                  },
+                  "partial": {
+                    "$ref": "#/components/examples/partial"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет доступа к филиалу",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                },
+                "examples": {
+                  "denied": {
+                    "$ref": "#/components/examples/denied"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Заказ не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchOrder",
+        "summary": "Сохранить правку черновика",
+        "description": "В прежнем варианте меняются только перечисленные SKU. При смене варианта основой служит его исходный состав. Явный ноль сохраняется. before и assessment — оценки до и после.",
+        "x-status": "proposed",
+        "tags": [
+          "Проект"
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "required": true,
+            "example": "00000000-0000-4000-8000-000000000001",
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Токен из cookie csrftoken."
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": [],
+            "CsrfCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchRequest"
+              },
+              "examples": {
+                "edit": {
+                  "$ref": "#/components/examples/edit"
+                },
+                "switch": {
+                  "$ref": "#/components/examples/switch"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Новая редакция и исходные варианты",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatchResponse"
+                },
+                "examples": {
+                  "edited": {
+                    "$ref": "#/components/examples/edited"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Невалидный JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Отказ в доступе к филиалу или ошибка CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HttpError"
+                    }
+                  ]
+                },
+                "examples": {
+                  "denied": {
+                    "$ref": "#/components/examples/denied"
+                  },
+                  "csrf": {
+                    "$ref": "#/components/examples/csrf"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Заказ не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                },
+                "examples": {
+                  "stale": {
+                    "$ref": "#/components/examples/stale"
+                  },
+                  "locked": {
+                    "$ref": "#/components/examples/locked"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                },
+                "examples": {
+                  "unknownSku": {
+                    "$ref": "#/components/examples/unknownSku"
+                  },
+                  "empty": {
+                    "$ref": "#/components/examples/empty"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/orders/{order_id}/confirm": {
+      "post": {
+        "operationId": "confirmOrder",
+        "summary": "Подтвердить редакцию заказа",
+        "description": "Первое подтверждение закрывает правки, сохраняет заявки по непустым цехам. Повтор для той же версии сохраняет прежние заявки и причины. Для разных рисков нужны отдельные обоснования.",
+        "x-status": "implemented",
+        "tags": [
+          "Реализовано"
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "required": true,
+            "example": "00000000-0000-4000-8000-000000000001",
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Токен из cookie csrftoken."
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": [],
+            "CsrfCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmRequest"
+              },
+              "examples": {
+                "confirm": {
+                  "$ref": "#/components/examples/confirm"
+                },
+                "repeat": {
+                  "$ref": "#/components/examples/repeat"
+                },
+                "bothReasons": {
+                  "$ref": "#/components/examples/bothReasons"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Повтор. Идентификаторы прежние, статусы актуальные",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                },
+                "examples": {
+                  "partial": {
+                    "$ref": "#/components/examples/partial"
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Принято в очередь",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                },
+                "examples": {
+                  "queued": {
+                    "$ref": "#/components/examples/queued"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Невалидный JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Отказ в доступе к филиалу или ошибка CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HttpError"
+                    }
+                  ]
+                },
+                "examples": {
+                  "denied": {
+                    "$ref": "#/components/examples/denied"
+                  },
+                  "csrf": {
+                    "$ref": "#/components/examples/csrf"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Заказ не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                },
+                "examples": {
+                  "stale": {
+                    "$ref": "#/components/examples/stale"
+                  },
+                  "closed": {
+                    "$ref": "#/components/examples/closed"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                },
+                "examples": {
+                  "reasonRequired": {
+                    "$ref": "#/components/examples/reasonRequired"
+                  },
+                  "unknownRequired": {
+                    "$ref": "#/components/examples/unknownRequired"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "OrderResponse": {
+        "properties": {
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "branch_id": {
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "calculation_id": {
+            "title": "Calculation Id",
+            "type": "string"
+          },
+          "order_date": {
+            "format": "date",
+            "title": "Order Date",
+            "type": "string"
+          },
+          "delivery_date": {
+            "format": "date",
+            "title": "Delivery Date",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "quantities": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Quantities",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "submissions": {
+            "items": {
+              "$ref": "#/components/schemas/SubmissionResponse"
+            },
+            "title": "Submissions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_id",
+          "branch_id",
+          "version",
+          "calculation_id",
+          "order_date",
+          "delivery_date",
+          "timezone",
+          "quantities",
+          "status",
+          "confirmed_at",
+          "submissions"
+        ],
+        "title": "OrderResponse",
+        "type": "object"
+      },
+      "SubmissionResponse": {
+        "properties": {
+          "submission_id": {
+            "title": "Submission Id",
+            "type": "string"
+          },
+          "workshop_id": {
+            "title": "Workshop Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "sending",
+              "registered",
+              "unknown",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "document_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Ref"
+          },
+          "document_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Number"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          }
+        },
+        "required": [
+          "submission_id",
+          "workshop_id",
+          "status",
+          "document_ref",
+          "document_number",
+          "error_code"
+        ],
+        "title": "SubmissionResponse",
+        "type": "object"
+      },
+      "RejectionResponse": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "skus": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skus",
+            "type": "array"
+          },
+          "workshop_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workshop Id"
+          }
+        },
+        "required": [
+          "code",
+          "skus",
+          "workshop_id"
+        ],
+        "title": "RejectionResponse",
+        "type": "object"
+      },
+      "ConfirmRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "unknown_risk_reason": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Unknown Risk Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "ConfirmRequest",
+        "type": "object"
+      },
+      "Assessment": {
+        "properties": {
+          "mean_revenue_rub": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+\\.[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Revenue Rub"
+          },
+          "mean_margin_rub": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+\\.[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Margin Rub"
+          },
+          "mean_waste_cost_rub": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+\\.[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Waste Cost Rub"
+          },
+          "shortages": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "maximum": 20,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Shortages",
+            "type": "object"
+          },
+          "requires_reason": {
+            "title": "Requires Reason",
+            "type": "boolean"
+          },
+          "requires_unknown_risk_reason": {
+            "title": "Requires Unknown Risk Reason",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mean_revenue_rub",
+          "mean_margin_rub",
+          "mean_waste_cost_rub",
+          "shortages",
+          "requires_reason",
+          "requires_unknown_risk_reason"
+        ],
+        "title": "Assessment",
+        "type": "object"
+      },
+      "DishInfo": {
+        "properties": {
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "workshop_id": {
+            "title": "Workshop Id",
+            "type": "string"
+          },
+          "popular": {
+            "title": "Popular",
+            "type": "boolean"
+          },
+          "cost_is_estimated": {
+            "title": "Cost Is Estimated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "workshop_id",
+          "popular",
+          "cost_is_estimated"
+        ],
+        "title": "DishInfo",
+        "type": "object"
+      },
+      "Options": {
+        "properties": {
+          "lean": {
+            "$ref": "#/components/schemas/OrderOption"
+          },
+          "balance": {
+            "$ref": "#/components/schemas/OrderOption"
+          },
+          "stock": {
+            "$ref": "#/components/schemas/OrderOption"
+          }
+        },
+        "required": [
+          "lean",
+          "balance",
+          "stock"
+        ],
+        "title": "Options",
+        "type": "object"
+      },
+      "OrderOption": {
+        "properties": {
+          "quantities": {
+            "additionalProperties": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": "Quantities",
+            "type": "object"
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/Assessment"
+          }
+        },
+        "required": [
+          "quantities",
+          "assessment"
+        ],
+        "title": "OrderOption",
+        "type": "object"
+      },
+      "SubmissionWindow": {
+        "properties": {
+          "opens_at": {
+            "format": "date-time",
+            "title": "Opens At",
+            "type": "string"
+          },
+          "closes_at": {
+            "format": "date-time",
+            "title": "Closes At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "opens_at",
+          "closes_at"
+        ],
+        "title": "SubmissionWindow",
+        "type": "object"
+      },
+      "PlanResponse": {
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/OrderResponse"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "data_version": {
+            "title": "Data Version",
+            "type": "string"
+          },
+          "rules_version": {
+            "title": "Rules Version",
+            "type": "string"
+          },
+          "scenario_count": {
+            "maximum": 20,
+            "minimum": 20,
+            "title": "Scenario Count",
+            "type": "integer"
+          },
+          "max_shortages": {
+            "maximum": 2,
+            "minimum": 2,
+            "title": "Max Shortages",
+            "type": "integer"
+          },
+          "dishes": {
+            "items": {
+              "$ref": "#/components/schemas/DishInfo"
+            },
+            "title": "Dishes",
+            "type": "array"
+          },
+          "workshops": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Workshops",
+            "type": "object"
+          },
+          "submission_windows": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SubmissionWindow"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Submission Windows",
+            "type": "object"
+          },
+          "options": {
+            "$ref": "#/components/schemas/Options"
+          },
+          "recommended_id": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lean",
+                  "balance",
+                  "stock"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Id"
+          },
+          "equivalent_ids": {
+            "items": {
+              "enum": [
+                "lean",
+                "balance",
+                "stock"
+              ],
+              "type": "string"
+            },
+            "title": "Equivalent Ids",
+            "type": "array"
+          },
+          "reason_code": {
+            "enum": [
+              "highest_margin",
+              "lower_waste_cost",
+              "equivalent_options",
+              "no_popular_dishes",
+              "no_eligible_option",
+              "unknown_popular_risk",
+              "missing_financial_data"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "option_id": {
+            "enum": [
+              "lean",
+              "balance",
+              "stock"
+            ],
+            "title": "Option Id",
+            "type": "string"
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/Assessment"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order",
+          "branch_name",
+          "as_of",
+          "data_version",
+          "rules_version",
+          "scenario_count",
+          "max_shortages",
+          "dishes",
+          "workshops",
+          "submission_windows",
+          "options",
+          "recommended_id",
+          "equivalent_ids",
+          "reason_code",
+          "option_id",
+          "assessment",
+          "warnings",
+          "explanation"
+        ],
+        "title": "PlanResponse",
+        "type": "object"
+      },
+      "PatchResponse": {
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/OrderResponse"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "data_version": {
+            "title": "Data Version",
+            "type": "string"
+          },
+          "rules_version": {
+            "title": "Rules Version",
+            "type": "string"
+          },
+          "scenario_count": {
+            "maximum": 20,
+            "minimum": 20,
+            "title": "Scenario Count",
+            "type": "integer"
+          },
+          "max_shortages": {
+            "maximum": 2,
+            "minimum": 2,
+            "title": "Max Shortages",
+            "type": "integer"
+          },
+          "dishes": {
+            "items": {
+              "$ref": "#/components/schemas/DishInfo"
+            },
+            "title": "Dishes",
+            "type": "array"
+          },
+          "workshops": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Workshops",
+            "type": "object"
+          },
+          "submission_windows": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SubmissionWindow"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Submission Windows",
+            "type": "object"
+          },
+          "options": {
+            "$ref": "#/components/schemas/Options"
+          },
+          "recommended_id": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lean",
+                  "balance",
+                  "stock"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Id"
+          },
+          "equivalent_ids": {
+            "items": {
+              "enum": [
+                "lean",
+                "balance",
+                "stock"
+              ],
+              "type": "string"
+            },
+            "title": "Equivalent Ids",
+            "type": "array"
+          },
+          "reason_code": {
+            "enum": [
+              "highest_margin",
+              "lower_waste_cost",
+              "equivalent_options",
+              "no_popular_dishes",
+              "no_eligible_option",
+              "unknown_popular_risk",
+              "missing_financial_data"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "option_id": {
+            "enum": [
+              "lean",
+              "balance",
+              "stock"
+            ],
+            "title": "Option Id",
+            "type": "string"
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/Assessment"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "before": {
+            "$ref": "#/components/schemas/Assessment"
+          }
+        },
+        "required": [
+          "order",
+          "branch_name",
+          "as_of",
+          "data_version",
+          "rules_version",
+          "scenario_count",
+          "max_shortages",
+          "dishes",
+          "workshops",
+          "submission_windows",
+          "options",
+          "recommended_id",
+          "equivalent_ids",
+          "reason_code",
+          "option_id",
+          "assessment",
+          "warnings",
+          "explanation",
+          "before"
+        ],
+        "title": "PatchResponse",
+        "type": "object"
+      },
+      "PatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "option_id": {
+            "enum": [
+              "lean",
+              "balance",
+              "stock"
+            ],
+            "title": "Option Id",
+            "type": "string"
+          },
+          "quantities": {
+            "additionalProperties": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": "Quantities",
+            "type": "object"
+          }
+        },
+        "required": [
+          "version",
+          "option_id",
+          "quantities"
+        ],
+        "title": "PatchRequest",
+        "type": "object"
+      },
+      "HttpError": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "ValidationError": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "loc",
+                "msg",
+                "type"
+              ],
+              "properties": {
+                "loc": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
+                  }
+                },
+                "msg": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "SessionAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "sessionid"
+      },
+      "CsrfCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "csrftoken"
+      }
+    },
+    "examples": {
+      "plan": {
+        "value": {
+          "data_version": "demo-v1",
+          "rules_version": "single-batch-v1",
+          "scenario_count": 20,
+          "max_shortages": 2,
+          "recommended_id": "balance",
+          "equivalent_ids": [],
+          "reason_code": "highest_margin",
+          "warnings": [],
+          "order": {
+            "order_id": "00000000-0000-4000-8000-000000000001",
+            "branch_id": "demo",
+            "version": 1,
+            "calculation_id": "00000000-0000-4000-8000-000000000101",
+            "order_date": "2026-12-05",
+            "delivery_date": "2026-12-06",
+            "timezone": "Asia/Vladivostok",
+            "quantities": {
+              "roll": 9,
+              "sandwich": 4
+            },
+            "status": "draft",
+            "confirmed_at": null,
+            "submissions": []
+          },
+          "branch_name": "Тухачевского, 31 (демо)",
+          "as_of": "2026-12-05T08:00:00+10:00",
+          "dishes": [
+            {
+              "sku": "roll",
+              "name": "Ролл",
+              "workshop_id": "TO_GO",
+              "popular": true,
+              "cost_is_estimated": false
+            },
+            {
+              "sku": "sandwich",
+              "name": "Сэндвич",
+              "workshop_id": "FACTORY",
+              "popular": false,
+              "cost_is_estimated": false
+            }
+          ],
+          "workshops": {
+            "FACTORY": "Фабрика",
+            "TO_GO": "Цех роллов"
+          },
+          "submission_windows": {
+            "FACTORY": {
+              "opens_at": "2026-12-05T08:00:00+10:00",
+              "closes_at": "2026-12-05T13:00:00+10:00"
+            },
+            "TO_GO": {
+              "opens_at": "2026-12-05T08:00:00+10:00",
+              "closes_at": "2026-12-05T14:00:00+10:00"
+            }
+          },
+          "options": {
+            "balance": {
+              "quantities": {
+                "roll": 9,
+                "sandwich": 4
+              },
+              "assessment": {
+                "mean_revenue_rub": "3372.5000",
+                "mean_margin_rub": "1432.5000",
+                "mean_waste_cost_rub": "0.0000",
+                "shortages": {
+                  "roll": 2
+                },
+                "requires_reason": false,
+                "requires_unknown_risk_reason": false
+              }
+            },
+            "lean": {
+              "quantities": {
+                "roll": 8,
+                "sandwich": 4
+              },
+              "assessment": {
+                "mean_revenue_rub": "3200.0000",
+                "mean_margin_rub": "1440.0000",
+                "mean_waste_cost_rub": "0.0000",
+                "shortages": {
+                  "roll": 3
+                },
+                "requires_reason": true,
+                "requires_unknown_risk_reason": false
+              }
+            },
+            "stock": {
+              "quantities": {
+                "roll": 10,
+                "sandwich": 4
+              },
+              "assessment": {
+                "mean_revenue_rub": "3410.0000",
+                "mean_margin_rub": "1290.0000",
+                "mean_waste_cost_rub": "153.0000",
+                "shortages": {
+                  "roll": 0
+                },
+                "requires_reason": false,
+                "requires_unknown_risk_reason": false
+              }
+            }
+          },
+          "option_id": "balance",
+          "assessment": {
+            "mean_revenue_rub": "3372.5000",
+            "mean_margin_rub": "1432.5000",
+            "mean_waste_cost_rub": "0.0000",
+            "shortages": {
+              "roll": 2
+            },
+            "requires_reason": false,
+            "requires_unknown_risk_reason": false
+          },
+          "explanation": "У «Баланса» самая высокая средняя маржа среди вариантов с допустимым риском."
+        }
+      },
+      "edit": {
+        "value": {
+          "version": 1,
+          "option_id": "balance",
+          "quantities": {
+            "roll": 8
+          }
+        }
+      },
+      "switch": {
+        "value": {
+          "version": 1,
+          "option_id": "stock",
+          "quantities": {}
+        }
+      },
+      "edited": {
+        "value": {
+          "data_version": "demo-v1",
+          "rules_version": "single-batch-v1",
+          "scenario_count": 20,
+          "max_shortages": 2,
+          "recommended_id": "balance",
+          "equivalent_ids": [],
+          "reason_code": "highest_margin",
+          "warnings": [
+            "Для подтверждения укажите причину повышенного риска по роллам."
+          ],
+          "order": {
+            "order_id": "00000000-0000-4000-8000-000000000001",
+            "branch_id": "demo",
+            "version": 2,
+            "calculation_id": "00000000-0000-4000-8000-000000000101",
+            "order_date": "2026-12-05",
+            "delivery_date": "2026-12-06",
+            "timezone": "Asia/Vladivostok",
+            "quantities": {
+              "roll": 8,
+              "sandwich": 4
+            },
+            "status": "draft",
+            "confirmed_at": null,
+            "submissions": []
+          },
+          "branch_name": "Тухачевского, 31 (демо)",
+          "as_of": "2026-12-05T08:00:00+10:00",
+          "dishes": [
+            {
+              "sku": "roll",
+              "name": "Ролл",
+              "workshop_id": "TO_GO",
+              "popular": true,
+              "cost_is_estimated": false
+            },
+            {
+              "sku": "sandwich",
+              "name": "Сэндвич",
+              "workshop_id": "FACTORY",
+              "popular": false,
+              "cost_is_estimated": false
+            }
+          ],
+          "workshops": {
+            "FACTORY": "Фабрика",
+            "TO_GO": "Цех роллов"
+          },
+          "submission_windows": {
+            "FACTORY": {
+              "opens_at": "2026-12-05T08:00:00+10:00",
+              "closes_at": "2026-12-05T13:00:00+10:00"
+            },
+            "TO_GO": {
+              "opens_at": "2026-12-05T08:00:00+10:00",
+              "closes_at": "2026-12-05T14:00:00+10:00"
+            }
+          },
+          "options": {
+            "balance": {
+              "quantities": {
+                "roll": 9,
+                "sandwich": 4
+              },
+              "assessment": {
+                "mean_revenue_rub": "3372.5000",
+                "mean_margin_rub": "1432.5000",
+                "mean_waste_cost_rub": "0.0000",
+                "shortages": {
+                  "roll": 2
+                },
+                "requires_reason": false,
+                "requires_unknown_risk_reason": false
+              }
+            },
+            "lean": {
+              "quantities": {
+                "roll": 8,
+                "sandwich": 4
+              },
+              "assessment": {
+                "mean_revenue_rub": "3200.0000",
+                "mean_margin_rub": "1440.0000",
+                "mean_waste_cost_rub": "0.0000",
+                "shortages": {
+                  "roll": 3
+                },
+                "requires_reason": true,
+                "requires_unknown_risk_reason": false
+              }
+            },
+            "stock": {
+              "quantities": {
+                "roll": 10,
+                "sandwich": 4
+              },
+              "assessment": {
+                "mean_revenue_rub": "3410.0000",
+                "mean_margin_rub": "1290.0000",
+                "mean_waste_cost_rub": "153.0000",
+                "shortages": {
+                  "roll": 0
+                },
+                "requires_reason": false,
+                "requires_unknown_risk_reason": false
+              }
+            }
+          },
+          "option_id": "balance",
+          "assessment": {
+            "mean_revenue_rub": "3200.0000",
+            "mean_margin_rub": "1440.0000",
+            "mean_waste_cost_rub": "0.0000",
+            "shortages": {
+              "roll": 3
+            },
+            "requires_reason": true,
+            "requires_unknown_risk_reason": false
+          },
+          "explanation": "После правки роллов не хватает в 3 из 20 сценариев вместо 2. Средняя выручка уменьшается на 172,50 ₽. Стоимость списаний остаётся нулевой.",
+          "before": {
+            "mean_revenue_rub": "3372.5000",
+            "mean_margin_rub": "1432.5000",
+            "mean_waste_cost_rub": "0.0000",
+            "shortages": {
+              "roll": 2
+            },
+            "requires_reason": false,
+            "requires_unknown_risk_reason": false
+          }
+        }
+      },
+      "draft": {
+        "value": {
+          "order_id": "00000000-0000-4000-8000-000000000001",
+          "branch_id": "demo",
+          "version": 2,
+          "calculation_id": "00000000-0000-4000-8000-000000000101",
+          "order_date": "2026-12-05",
+          "delivery_date": "2026-12-06",
+          "timezone": "Asia/Vladivostok",
+          "quantities": {
+            "roll": 8,
+            "sandwich": 4
+          },
+          "status": "draft",
+          "confirmed_at": null,
+          "submissions": []
+        }
+      },
+      "confirm": {
+        "value": {
+          "version": 2,
+          "reason": "Часть гостей ожидаем после уценки."
+        }
+      },
+      "queued": {
+        "value": {
+          "order_id": "00000000-0000-4000-8000-000000000001",
+          "branch_id": "demo",
+          "version": 2,
+          "calculation_id": "00000000-0000-4000-8000-000000000101",
+          "order_date": "2026-12-05",
+          "delivery_date": "2026-12-06",
+          "timezone": "Asia/Vladivostok",
+          "quantities": {
+            "roll": 8,
+            "sandwich": 4
+          },
+          "status": "confirmed",
+          "confirmed_at": "2026-12-05T01:00:00Z",
+          "submissions": [
+            {
+              "submission_id": "4927c3e2-ed86-580c-8898-15c8121eeec8",
+              "workshop_id": "FACTORY",
+              "status": "queued",
+              "document_ref": null,
+              "document_number": null,
+              "error_code": null
+            },
+            {
+              "submission_id": "673fb8f4-fe1f-57c0-8c92-fb076e0378c7",
+              "workshop_id": "TO_GO",
+              "status": "queued",
+              "document_ref": null,
+              "document_number": null,
+              "error_code": null
+            }
+          ]
+        }
+      },
+      "partial": {
+        "value": {
+          "order_id": "00000000-0000-4000-8000-000000000001",
+          "branch_id": "demo",
+          "version": 2,
+          "calculation_id": "00000000-0000-4000-8000-000000000101",
+          "order_date": "2026-12-05",
+          "delivery_date": "2026-12-06",
+          "timezone": "Asia/Vladivostok",
+          "quantities": {
+            "roll": 8,
+            "sandwich": 4
+          },
+          "status": "confirmed",
+          "confirmed_at": "2026-12-05T01:00:00Z",
+          "submissions": [
+            {
+              "submission_id": "4927c3e2-ed86-580c-8898-15c8121eeec8",
+              "workshop_id": "FACTORY",
+              "status": "unknown",
+              "document_ref": null,
+              "document_number": null,
+              "error_code": "lookup_unavailable"
+            },
+            {
+              "submission_id": "673fb8f4-fe1f-57c0-8c92-fb076e0378c7",
+              "workshop_id": "TO_GO",
+              "status": "registered",
+              "document_ref": "DEMO-DOC-000002",
+              "document_number": "DEMO-000002",
+              "error_code": null
+            }
+          ]
+        }
+      },
+      "repeat": {
+        "value": {
+          "version": 2
+        }
+      },
+      "bothReasons": {
+        "value": {
+          "version": 2,
+          "reason": "Сокращаем запас роллов.",
+          "unknown_risk_reason": "Нет истории наличия сэндвичей."
+        }
+      },
+      "bothRisks": {
+        "value": {
+          "mean_revenue_rub": "3200.0000",
+          "mean_margin_rub": null,
+          "mean_waste_cost_rub": "0.0000",
+          "shortages": {
+            "roll": 3,
+            "sandwich": null
+          },
+          "requires_reason": true,
+          "requires_unknown_risk_reason": true
+        }
+      },
+      "stale": {
+        "value": {
+          "code": "stale_version",
+          "skus": [],
+          "workshop_id": null
+        }
+      },
+      "reasonRequired": {
+        "value": {
+          "code": "risk_reason_required",
+          "skus": [
+            "roll"
+          ],
+          "workshop_id": null
+        }
+      },
+      "unknownRequired": {
+        "value": {
+          "code": "unknown_risk_reason_required",
+          "skus": [
+            "sandwich"
+          ],
+          "workshop_id": null
+        }
+      },
+      "closed": {
+        "value": {
+          "code": "window_closed",
+          "skus": [],
+          "workshop_id": "FACTORY"
+        }
+      },
+      "denied": {
+        "value": {
+          "code": "branch_access_denied",
+          "skus": [],
+          "workshop_id": null
+        }
+      },
+      "locked": {
+        "value": {
+          "code": "order_confirmed",
+          "skus": [],
+          "workshop_id": null
+        }
+      },
+      "notReady": {
+        "value": {
+          "code": "plan_not_ready",
+          "skus": [],
+          "workshop_id": null
+        }
+      },
+      "csrf": {
+        "value": {
+          "detail": "CSRF check Failed"
+        }
+      },
+      "missingBranch": {
+        "value": {
+          "code": "branch_not_found",
+          "skus": [],
+          "workshop_id": null
+        }
+      },
+      "unknownSku": {
+        "value": {
+          "code": "unknown_sku",
+          "skus": [
+            "demo-unknown"
+          ],
+          "workshop_id": null
+        }
+      },
+      "empty": {
+        "value": {
+          "code": "empty_order",
+          "skus": [],
+          "workshop_id": null
+        }
+      }
+    }
+  },
+  "servers": []
+}
