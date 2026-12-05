@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { number, signed, itemCount } from '../../orders/format'
-import { formattedDate, recommendationOutcome, units } from '../presentation'
+import { formattedDate, observedUnits, recommendationOutcome, units } from '../presentation'
 import type { AnalyticsRecommendations } from '../types'
 
 const props = defineProps<{
@@ -17,12 +17,16 @@ const legend = [
 const rows = computed(() =>
   props.report.items.map((item) => ({ item, outcome: recommendationOutcome(item) })),
 )
+const full = computed(() => props.report.scope !== undefined)
+function difference(ordered: number, base: number | null | undefined) {
+  return base == null ? '—' : signed(ordered - base)
+}
 </script>
 
 <template>
-  <section v-if="!report.changed_positions" class="panel empty">
+  <section v-if="!full && !report.items.length" class="panel empty">
     <h2>Нет правок количества за выбранный период</h2>
-    <p>Здесь появляются правки из подтверждённых заявок выбранной точки.</p>
+    <p>Подтверждённых заявок за период · {{ number(report.confirmed_orders) }}</p>
     <a class="btn" href="#order">К заявкам</a>
   </section>
   <section v-else class="panel recommendation-review" aria-labelledby="recommendation-title">
@@ -33,6 +37,15 @@ const rows = computed(() =>
           {{ itemCount(report.changed_positions) }} · Правки в
           {{ number(report.changed_orders) }} из
           {{ number(report.confirmed_orders) }} подтверждённых заявок
+        </p>
+        <p v-if="full" class="panel-desc">
+          Позиций · {{ number(report.confirmed_positions) }} · Сравнимых с выбранным вариантом ·
+          {{ number(report.manual_comparable_positions) }}
+        </p>
+        <p v-if="full" class="panel-desc">
+          Отклонения от модели · {{ number(report.model_changed_positions) }} из
+          {{ number(report.model_comparable_positions) }} сравнимых позиций ·
+          {{ number(report.model_changed_orders) }} заявок
         </p>
       </div>
       <div class="recommendation-legend" role="group" aria-label="Легенда светофора">
@@ -46,7 +59,9 @@ const rows = computed(() =>
         >
       </div>
     </header>
+    <p v-if="!report.items.length" class="panel-desc">В этой выборке нет позиций.</p>
     <div
+      v-else
       class="recommendation-table"
       tabindex="0"
       role="group"
@@ -57,9 +72,11 @@ const rows = computed(() =>
           <tr>
             <th scope="col">Дата поставки</th>
             <th scope="col">Товар</th>
-            <th scope="col">Рекомендация, шт.</th>
+            <th scope="col">{{ full ? 'Выбранный вариант, шт.' : 'Исходное количество, шт.' }}</th>
+            <th v-if="full" scope="col">Модель, шт.</th>
             <th scope="col">Заказано, шт.</th>
-            <th scope="col">Разница, шт.</th>
+            <th scope="col">{{ full ? 'К варианту, шт.' : 'Разница, шт.' }}</th>
+            <th v-if="full" scope="col">К модели, шт.</th>
             <th scope="col">Результат поставки</th>
           </tr>
         </thead>
@@ -71,15 +88,38 @@ const rows = computed(() =>
               }}</time>
             </td>
             <th scope="row">{{ item.name }}</th>
-            <td>{{ number(item.recommended_units) }}</td>
+            <td>{{ number(full ? item.selected_option_units : item.recommended_units) }}</td>
+            <td v-if="full">{{ number(item.model_recommended_units) }}</td>
             <td>{{ number(item.ordered_units) }}</td>
-            <td>{{ signed(item.ordered_units - item.recommended_units) }}</td>
             <td>
               {{
-                item.result?.sold_units == null
-                  ? 'Нет данных'
-                  : 'Продано ' + units(item.result.sold_units)
+                difference(
+                  item.ordered_units,
+                  full ? item.selected_option_units : item.recommended_units,
+                )
               }}
+            </td>
+            <td v-if="full">{{ difference(item.ordered_units, item.model_recommended_units) }}</td>
+            <td>
+              <template v-if="full">
+                <small v-if="item.fulfillment"
+                  >Отгружено {{ observedUnits(item.fulfillment.shipped) }} · Принято
+                  {{ observedUnits(item.fulfillment.received) }} · Недопоставка
+                  {{ units(item.fulfillment.shortfall_units) }}</small
+                >
+                <small v-if="item.delivery_result"
+                  >Продано {{ observedUnits(item.delivery_result.sold) }} · Списано
+                  {{ observedUnits(item.delivery_result.written) }}</small
+                >
+                <small v-else>Нет наблюдений реализации.</small>
+              </template>
+              <template v-else>
+                {{
+                  item.result?.sold_units == null
+                    ? 'Нет данных'
+                    : 'Продано ' + units(item.result.sold_units)
+                }}
+              </template>
               <small v-if="outcome" class="recommendation-outcome"
                 ><span
                   class="traffic-light"
@@ -88,7 +128,18 @@ const rows = computed(() =>
                 ></span
                 >{{ outcome.text }}</small
               >
-              <small v-if="item.result && item.result.covered_days < item.result.expected_days"
+              <small
+                v-if="
+                  item.delivery_result?.expected_days != null &&
+                  item.delivery_result.covered_days < item.delivery_result.expected_days
+                "
+                >Данные за {{ number(item.delivery_result.covered_days) }} из
+                {{ number(item.delivery_result.expected_days) }} дн.</small
+              >
+              <small
+                v-else-if="
+                  !full && item.result && item.result.covered_days < item.result.expected_days
+                "
                 >Данные за {{ number(item.result.covered_days) }} из
                 {{ number(item.result.expected_days) }} дн.</small
               >

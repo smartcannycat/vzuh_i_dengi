@@ -4,17 +4,26 @@ import { money } from '../../orders/format'
 import {
   formattedDate,
   periodLabel,
+  periodDays,
   profit,
   reportNote,
   units,
+  availabilityFacts,
+  fulfillmentFacts,
+  salesMixFacts,
   type ProductOrigin,
 } from '../presentation'
-import type { AnalyticsProductDetail } from '../types'
+import type { AnalyticsApi, AnalyticsProductDetail } from '../types'
 import AnalyticsFacts from './AnalyticsFacts.vue'
 import AnalyticsNotice from './AnalyticsNotice.vue'
 import SalesChart from './SalesChart.vue'
+import ProductDeliveries from './ProductDeliveries.vue'
 
-const props = defineProps<{ detail: AnalyticsProductDetail; origin: ProductOrigin }>()
+const props = defineProps<{
+  detail: AnalyticsProductDetail
+  origin: ProductOrigin
+  getDeliveries?: AnalyticsApi['getDeliveries']
+}>()
 defineEmits<{ back: [] }>()
 const financials = computed(() => props.detail.financials)
 const sales = computed(() => {
@@ -45,7 +54,7 @@ const sales = computed(() => {
       ]"
     />
     <section v-if="detail.history.covered_days">
-      <h3>Продажи по дням, шт.</h3>
+      <h3>Продажи за период, шт.</h3>
       <SalesChart :period="detail.period" :series="detail.history" />
     </section>
   </template>
@@ -54,7 +63,44 @@ const sales = computed(() => {
     <SalesChart :period="detail.period" :series="detail.history" />
     <p v-if="detail.data_mode === 'demo'" class="panel-desc">Демо-история</p>
   </template>
-  <section v-if="detail.delivery">
+  <details v-if="detail.daily_sales?.length">
+    <summary>Продажи по дням</summary>
+    <AnalyticsFacts
+      :rows="
+        detail.daily_sales.map((day) => ({
+          label: formattedDate(day.date, 'numeric'),
+          value: units(day.sold_units, 1) + (day.coverage === 'partial' ? ' · частично' : ''),
+        }))
+      "
+    />
+    <p v-if="detail.daily_sales.length < periodDays(detail.period)" class="panel-desc">
+      По остальным датам нет наблюдений.
+    </p>
+  </details>
+  <AnalyticsFacts v-if="detail.sales_mix" :rows="salesMixFacts(detail.sales_mix)" />
+  <AnalyticsFacts v-if="detail.availability" :rows="availabilityFacts(detail.availability)" />
+  <AnalyticsFacts
+    v-if="detail.written_units !== undefined && !financials"
+    :rows="[
+      { label: 'Списано', value: units(detail.written_units) },
+      { label: 'Из них порча', value: units(detail.spoiled_units ?? null) },
+    ]"
+  />
+  <AnalyticsFacts
+    v-if="detail.writeoff_cost_rub !== undefined"
+    :rows="[{ label: 'Стоимость списаний', value: money(detail.writeoff_cost_rub, 2) }]"
+  />
+  <section v-if="detail.fulfillment">
+    <h3>Поставки за период</h3>
+    <AnalyticsFacts :rows="fulfillmentFacts(detail.fulfillment)" />
+    <ProductDeliveries
+      v-if="getDeliveries"
+      :key="detail.sku"
+      :detail="detail"
+      :read="getDeliveries"
+    />
+  </section>
+  <section v-else-if="detail.delivery">
     <h3>Поставка {{ formattedDate(detail.delivery.date, 'day') }}</h3>
     <AnalyticsFacts
       :rows="[

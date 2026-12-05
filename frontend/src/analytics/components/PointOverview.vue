@@ -2,58 +2,86 @@
 import { computed } from 'vue'
 import { money, number } from '../../orders/format'
 import OrderIcon from '../../orders/components/OrderIcon.vue'
-import { profit, profitScope, units } from '../presentation'
+import {
+  availabilityFacts,
+  fulfillmentFacts,
+  profit,
+  profitScope,
+  salesMixFacts,
+  units,
+} from '../presentation'
 import type { AnalyticsOverview, LeaderMetric } from '../types'
 import AnalyticsNotice from './AnalyticsNotice.vue'
+import AnalyticsFacts from './AnalyticsFacts.vue'
 import PointSales from './PointSales.vue'
 import SalesLeaders from './SalesLeaders.vue'
 
 const props = defineProps<{ report: AnalyticsOverview }>()
 const metric = defineModel<LeaderMetric>({ required: true })
+const leaderMetric = computed({
+  get: () => (props.report.financials ? metric.value : ('sold' as const)),
+  set: (value: LeaderMetric) => {
+    metric.value = value
+  },
+})
 const emit = defineEmits<{ causes: []; spoilage: []; product: [sku: string, name: string] }>()
-const signal = computed(() => props.report.financials?.spoilage_signal)
+const writeoffs = computed(() => props.report.writeoffs ?? props.report.financials)
+const signal = computed(() => writeoffs.value?.spoilage_signal)
 const scope = computed(() => (props.report.financials ? profitScope(props.report.financials) : ''))
-const stats = computed(() => {
+const stats = computed<{ label: string; value: string; note: string; causes?: boolean }[]>(() => {
   const info = props.report.financials
-  if (!info) return []
+  const metrics = info
+    ? [
+        { label: 'Выручка', value: money(info.revenue_rub), note: 'После скидок' },
+        {
+          label: 'Продано дороже 99 ₽',
+          value: units(info.sold_above_99_units),
+          note: info.sold_units === null ? '' : 'Всего ' + units(info.sold_units),
+        },
+        {
+          label: 'Чеки',
+          value: number(info.receipts),
+          note:
+            info.average_check_rub === null
+              ? ''
+              : 'Средний чек ' + money(info.average_check_rub, 2),
+        },
+        {
+          label: 'Валовая прибыль',
+          value: profit(info.profit_rub, info.profit_estimated),
+          note: info.profit_rub === null ? 'Нужна себестоимость продаж' : scope.value,
+        },
+        {
+          label: 'Скидки',
+          value: money(info.discount_rub),
+          note:
+            info.discount_percent === null
+              ? ''
+              : number(info.discount_percent, 1) + '% от суммы до скидок',
+        },
+      ]
+    : []
   return [
-    { label: 'Выручка', value: money(info.revenue_rub), note: 'После скидок' },
-    {
-      label: 'Продано дороже 99 ₽',
-      value: units(info.sold_above_99_units),
-      note: info.sold_units === null ? '' : 'Всего ' + units(info.sold_units),
-    },
-    {
-      label: 'Чеки',
-      value: number(info.receipts),
-      note:
-        info.average_check_rub === null ? '' : 'Средний чек ' + money(info.average_check_rub, 2),
-    },
-    {
-      label: 'Валовая прибыль',
-      value: profit(info.profit_rub, info.profit_estimated),
-      note: info.profit_rub === null ? 'Нужна себестоимость продаж' : scope.value,
-    },
-    {
-      label: 'Скидки',
-      value: money(info.discount_rub),
-      note:
-        info.discount_percent === null
-          ? ''
-          : number(info.discount_percent, 1) + '% от суммы до скидок',
-    },
-    {
-      label: 'Стоимость списаний',
-      value: money(info.writeoff_cost_rub),
-      note: units(info.written_units),
-      causes: true,
-    },
+    ...metrics,
+    ...(writeoffs.value
+      ? [
+          {
+            label: 'Стоимость списаний',
+            value: money(writeoffs.value.writeoff_cost_rub),
+            note: units(writeoffs.value.written_units),
+            causes: true,
+          },
+        ]
+      : []),
   ]
 })
 </script>
 
 <template>
-  <template v-if="report.financials">
+  <AnalyticsNotice v-if="!report.financials"
+    >Финансовых данных за выбранный период нет.</AnalyticsNotice
+  >
+  <template v-if="stats.length">
     <div class="kpi-grid" tabindex="0" role="group" aria-label="Показатели точки">
       <div v-for="stat in stats" :key="stat.label" class="panel kpi">
         <small>{{ stat.label }}</small><strong>{{ stat.value }}</strong>
@@ -89,18 +117,28 @@ const stats = computed(() => {
         </button>
       </div>
     </section>
-    <div class="analysis-grid point-analysis">
-      <PointSales :report="report" />
-      <SalesLeaders
-        v-model="metric"
-        :leaders="report.leaders"
-        :scope="scope"
-        @product="(sku, name) => emit('product', sku, name)"
-      />
-    </div>
   </template>
-  <template v-else>
-    <AnalyticsNotice>Финансовых данных за выбранный период нет.</AnalyticsNotice>
+  <div class="analysis-grid point-analysis">
     <PointSales :report="report" />
-  </template>
+    <SalesLeaders
+      v-if="report.financials || report.leaders.sold.length"
+      v-model="leaderMetric"
+      :sold-only="!report.financials"
+      :leaders="report.leaders"
+      :scope="scope"
+      @product="(sku, name) => emit('product', sku, name)"
+    />
+  </div>
+  <section
+    v-if="report.sales_mix || report.fulfillment || report.popular_availability"
+    class="panel chart-panel"
+  >
+    <h2>Продажи, поставки и наличие</h2>
+    <AnalyticsFacts v-if="report.sales_mix" :rows="salesMixFacts(report.sales_mix)" />
+    <AnalyticsFacts v-if="report.fulfillment" :rows="fulfillmentFacts(report.fulfillment)" />
+    <div v-if="report.popular_availability">
+      <h3>Наличие ходовых товаров</h3>
+      <AnalyticsFacts :rows="availabilityFacts(report.popular_availability)" />
+    </div>
+  </section>
 </template>

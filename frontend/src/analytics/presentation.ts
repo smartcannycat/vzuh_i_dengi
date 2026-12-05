@@ -4,6 +4,12 @@ import type {
   AnalyticsProduct,
   OverviewFinancials,
   RecommendationRow,
+  Availability,
+  DeliveryResult,
+  Fulfillment,
+  ObservedUnits,
+  SalesMix,
+  WriteoffCategory,
 } from './types'
 
 export type ProductMetric =
@@ -118,6 +124,7 @@ export function sortedProducts(items: AnalyticsProduct[], sort: ProductSort) {
 }
 
 export function recommendationOutcome(row: RecommendationRow) {
+  if (row.delivery_result !== undefined) return deliveryOutcome(row.delivery_result)
   const result = row.result
   if (!result) return null
   const losses: string[] = []
@@ -135,10 +142,84 @@ export function recommendationOutcome(row: RecommendationRow) {
     result.sold_units !== row.ordered_units
   )
     return null
-  const extra = result.sold_units - row.recommended_units
+  const extra = result.sold_units - (row.recommended_units ?? row.ordered_units)
   return {
     tone: 'green',
     text:
       extra > 0 ? 'На ' + units(extra) + ' больше рекомендации' : 'Вся партия продана к закрытию',
   }
+}
+
+export const writeoffLabels: Record<WriteoffCategory, string> = {
+  surplus: 'Излишки',
+  damage: 'Брак',
+  marketing: 'Маркетинг',
+  staff_meals: 'Питание сотрудников',
+  other: 'Прочие',
+  unclassified: 'Без категории',
+}
+
+export function observedUnits(value: ObservedUnits) {
+  return units(value.units) + (value.coverage === 'partial' ? ' · частично' : '')
+}
+
+export function fulfillmentFacts(value: Fulfillment) {
+  const statuses = {
+    unknown: 'Нет данных',
+    open: 'Продолжается',
+    closed: 'Закрыта',
+    not_applicable: 'Не требуется',
+  }
+  return [
+    { label: 'Заказано', value: observedUnits(value.ordered) },
+    { label: 'Отгружено', value: observedUnits(value.shipped) },
+    { label: 'Принято', value: observedUnits(value.received) },
+    { label: 'Недопоставка', value: units(value.shortfall_units) },
+    ...(value.reconciliation_status
+      ? [{ label: 'Сверка приёмки', value: statuses[value.reconciliation_status] }]
+      : []),
+  ]
+}
+
+export function availabilityFacts(value: Availability) {
+  return [
+    { label: 'Дни с дефицитом', value: number(value.stockout_days) },
+    {
+      label: 'Часы отсутствия',
+      value:
+        value.unavailable_minutes === null
+          ? 'Нет данных'
+          : number(value.unavailable_minutes / 60, 2) +
+            ' ч' +
+            (value.coverage === 'partial' ? ' · частично' : ''),
+    },
+    {
+      label: 'Наблюдение наличия',
+      value:
+        value.observed_minutes === null || value.expected_minutes === null
+          ? 'Нет данных'
+          : number(value.observed_minutes / 60, 2) +
+            ' из ' +
+            number(value.expected_minutes / 60, 2) +
+            ' ч',
+    },
+  ]
+}
+
+export function salesMixFacts(value: SalesMix) {
+  return [
+    { label: 'По обычной цене', value: units(value.full_price_units) },
+    { label: 'По акции', value: units(value.promo_units) },
+    { label: 'По вечерней цене', value: units(value.markdown_units) },
+    { label: 'Возвращено', value: units(value.returned_units) },
+    { label: 'Продано за вычетом возвратов', value: units(value.net_sold_units) },
+  ]
+}
+
+export function deliveryOutcome(result: DeliveryResult | null) {
+  if (result?.outcome === 'sold_through')
+    return { tone: 'green', text: 'Продана вся принятая партия' }
+  if (result?.outcome === 'stockout_or_writeoff')
+    return { tone: 'red', text: 'Дефицит или списание' }
+  return null
 }

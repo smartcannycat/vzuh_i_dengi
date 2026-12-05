@@ -7,10 +7,17 @@ import {
   reportNote,
   searchText,
   units,
+  writeoffLabels,
   type CatalogMetric,
   type DialogView,
 } from '../presentation'
-import type { AnalyticsOverview, AnalyticsProductDetail, AnalyticsProducts } from '../types'
+import {
+  writeoffCategories,
+  type AnalyticsApi,
+  type AnalyticsOverview,
+  type AnalyticsProductDetail,
+  type AnalyticsProducts,
+} from '../types'
 import AnalyticsFacts from './AnalyticsFacts.vue'
 import AnalyticsFeedback from './AnalyticsFeedback.vue'
 import AnalyticsModal from './AnalyticsModal.vue'
@@ -24,6 +31,7 @@ const props = defineProps<{
   productsError: string
   detail: AnalyticsProductDetail | null
   detailError: string
+  getDeliveries?: AnalyticsApi['getDeliveries']
 }>()
 const emit = defineEmits<{
   close: []
@@ -32,24 +40,33 @@ const emit = defineEmits<{
   retryProducts: []
   retryDetail: [sku: string]
 }>()
-const financials = computed(() => props.overview?.financials)
-const signal = computed(() => financials.value?.spoilage_signal)
+const writeoffReport = computed(() => props.overview?.writeoffs ?? props.overview?.financials)
+const signal = computed(() => writeoffReport.value?.spoilage_signal)
 const note = computed(() => {
-  if (!props.overview || !financials.value) return ''
-  return reportNote(
-    financials.value.covered_days,
-    props.overview.period,
-    props.overview.data_mode === 'demo',
-  )
+  if (!props.overview) return ''
+  const covered =
+    props.overview.writeoffs?.coverage.written_units.covered_days ??
+    props.overview.financials?.covered_days
+  if (covered === undefined) return ''
+  return reportNote(covered, props.overview.period, props.overview.data_mode === 'demo')
 })
 const causes = computed(() =>
-  [...(financials.value?.causes ?? [])]
+  [...(writeoffReport.value?.causes ?? [])]
     .sort((a, b) => (b.units ?? -Infinity) - (a.units ?? -Infinity))
     .map((cause) => ({
       label: cause.name,
       value: units(cause.units) + ' · ' + money(cause.cost_rub, 2),
     })),
 )
+const writeoffs = computed(() => {
+  const totals = writeoffReport.value?.writeoffs_by_category
+  return totals
+    ? writeoffCategories.map((category) => ({
+        label: writeoffLabels[category],
+        value: units(totals[category].units) + ' · ' + money(totals[category].cost_rub, 2),
+      }))
+    : []
+})
 const metric = ref<CatalogMetric>('revenue_rub')
 const query = ref('')
 watch(
@@ -98,13 +115,17 @@ function backToCatalog() {
     :search-focus="view.kind === 'catalog'"
     @close="emit('close')"
   >
-    <template v-if="view.kind === 'causes' && financials">
+    <template v-if="view.kind === 'causes' && writeoffReport">
       <AnalyticsNotice>{{ note }}</AnalyticsNotice>
       <AnalyticsFacts v-if="causes.length" :rows="causes" />
       <p v-else class="panel-desc">Нет данных о причинах списаний.</p>
+      <template v-if="writeoffs.length">
+        <h3>Списания по категориям</h3>
+        <AnalyticsFacts :rows="writeoffs" />
+      </template>
       <AnalyticsNotice
-        >Итого за период: {{ units(financials.written_units) }} на
-        {{ money(financials.writeoff_cost_rub, 2) }}.</AnalyticsNotice
+        >Итого за период: {{ units(writeoffReport.written_units) }} на
+        {{ money(writeoffReport.writeoff_cost_rub, 2) }}.</AnalyticsNotice
       >
     </template>
     <template v-else-if="view.kind === 'spoilage' && signal">
@@ -156,7 +177,13 @@ function backToCatalog() {
       </div>
     </template>
     <template v-else-if="view.kind === 'product'">
-      <ProductDetail v-if="detail" :detail="detail" :origin="view.origin" @back="backToCatalog" />
+      <ProductDetail
+        v-if="detail"
+        :detail="detail"
+        :origin="view.origin"
+        :get-deliveries="getDeliveries"
+        @back="backToCatalog"
+      />
       <template v-else>
         <AnalyticsFeedback
           :error="detailError"

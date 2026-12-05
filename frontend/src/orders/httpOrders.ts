@@ -7,6 +7,7 @@ import type {
 } from '../api/order-screen'
 import type {
   Metrics,
+  OrderDateList,
   OrderLine,
   OrderPlan,
   OrderState,
@@ -68,6 +69,49 @@ export function createHttpOrders(request = createHttp()): OrdersApi {
 
   return {
     getPlan,
+    async getOrderDates(branchId, selection, cursor) {
+      const query = new URLSearchParams(selection)
+      if (cursor) query.set('cursor', cursor)
+      const body = object(
+        await read(
+          '/api/v1/branches/' +
+            encodeURIComponent(branchId) +
+            '/orders' +
+            (query.size ? '?' + query : ''),
+        ),
+      )
+      const period = object(body.period)
+      const resolved = { from: date(period.from), to: date(period.to) }
+      const items = list(body.items, (value): OrderDateList['items'][number] => {
+        const row = object(value)
+        const status = row.status
+        if (status !== 'draft' && status !== 'confirmed') invalid()
+        return {
+          order_id: text(row.order_id),
+          version: positive(integer(row.version)),
+          order_date: date(row.order_date),
+          delivery_date: date(row.delivery_date),
+          status,
+        }
+      })
+      const next = nullable(body.next_cursor, text)
+      if (
+        body.branch_id !== branchId ||
+        resolved.from > resolved.to ||
+        items.length > 100 ||
+        (selection && (selection.from !== resolved.from || selection.to !== resolved.to)) ||
+        items.some((row) => row.delivery_date < resolved.from || row.delivery_date > resolved.to) ||
+        (next !== null && (!items.length || next === cursor))
+      )
+        invalid()
+      return {
+        branch_id: branchId,
+        timezone: text(body.timezone),
+        period: resolved,
+        items,
+        next_cursor: next,
+      }
+    },
     async getOrderPlan(orderId) {
       let snapshotUnavailable = false
       if (hasOrderPlanRoute) {
@@ -138,20 +182,44 @@ export function createHttpOrders(request = createHttp()): OrdersApi {
       return (await getOrder(orderId)).state
     },
     async patchDraft(orderId, patch) {
-      const payload: Schemas['PatchRequest'] = {
+      const payload = {
         version: patch.version,
         option_id: optionId(patch.optionId),
         quantities: patch.quantities,
+        ...(patch.stockOverrides ? { stock_overrides: patch.stockOverrides } : {}),
       }
       const { body } = await request(orderPath(orderId), { method: 'PATCH', body: payload })
       const plan = readPlan(body, orderId, patch.version)
       if (
         plan.order.version <= patch.version ||
         plan.order.status !== 'draft' ||
-        plan.order.optionId !== patch.optionId
+        plan.order.optionId !== patch.optionId ||
+        (patch.stockOverrides &&
+          Object.entries(patch.stockOverrides).some(
+            ([sku, value]) =>
+              plan.order.lines.find((line) => line.sku === sku)?.stockOverride !== value,
+          ))
       )
         invalid()
       return plan
+    },
+    async saveDemandFactor(orderId, version, requestId, factor) {
+      const { body, status } = await request(orderPath(orderId) + '/demand-factors', {
+        method: 'POST',
+        body: {
+          version,
+          request_id: requestId,
+          kind: factor.kind,
+          name: factor.name,
+          sku: factor.sku,
+          start_date: factor.start,
+          end_date: factor.end,
+        },
+      })
+      const result = object(body)
+      const plan = readPlan(result.plan, orderId)
+      if ((status !== 200 && status !== 201) || plan.order.version < version) invalid()
+      return { factorId: text(result.factor_id), plan }
     },
     async confirm(orderId, version, reasons) {
       const payload: Schemas['ConfirmRequest'] = {
@@ -259,6 +327,12 @@ function readMetrics(value: unknown, expanded: boolean): Metrics {
     lostRevenue: expanded ? money(item.mean_lost_revenue_rub) : null,
     wasteCost: money(item.mean_waste_cost_rub),
     potentialRevenue: expanded ? money(item.mean_potential_revenue_rub) : null,
+    ...(Object.hasOwn(item, 'mean_gross_profit_rub')
+      ? { grossProfit: money(item.mean_gross_profit_rub) }
+      : {}),
+    ...(Object.hasOwn(item, 'profit_estimated')
+      ? { profitEstimated: boolean(item.profit_estimated) }
+      : {}),
   }
 }
 
@@ -413,6 +487,13 @@ function readFactor(value: unknown) {
     end: factor.end_date,
     sku: factor.sku,
     impact: factor.impact_units,
+    ...(Object.hasOwn(item, 'impact_units_by_sku')
+      ? {
+          impactBySku: nullable(item.impact_units_by_sku, (value) =>
+            record(value, (units) => nullable(units, decimal)),
+          ),
+        }
+      : {}),
   }
 }
 
@@ -423,20 +504,27 @@ function readPlan(value: unknown, orderId?: string, beforeVersion?: number): Ord
   const selectedId = optionId(item.option_id)
   const optionsById = object(item.options)
   const ids = ['lean', 'balance', 'stock'] as const
+  const limit = integer(item.max_shortages)
+  const scenarios = positive(integer(item.scenario_count))
   const options = ids.map((id) => {
     const option = object(optionsById[id])
+    const assessment = object(option.assessment)
     return {
       id,
       label: optionLabels[id],
       quantities: record(option.quantities, integer),
       metrics: readMetrics(option.assessment, expanded),
+      risk: {
+        scenarios,
+        limit,
+        shortages: record(assessment.shortages, (value) => nullable(value, integer)),
+      },
     }
   })
   const selected = options[ids.indexOf(selectedId)]
   const assessment = object(item.assessment)
   const estimates = expanded ? object(assessment.dish_estimates) : {}
   const shortages = object(assessment.shortages)
-  const limit = integer(item.max_shortages)
   const periods = expanded ? list(item.comparison_periods, readPeriod) : []
   if (expanded && (periods.length !== 3 || new Set(periods.map(({ days }) => days)).size !== 3))
     invalid()
@@ -456,6 +544,12 @@ function readPlan(value: unknown, orderId?: string, beforeVersion?: number): Ord
           category: nullable(dish.category, string),
           workshopId: text(dish.workshop_id),
           availableStock: nullable(dish.available_stock_units, integer),
+          ...(Object.hasOwn(dish, 'can_edit_stock')
+            ? { canEditStock: boolean(dish.can_edit_stock) }
+            : {}),
+          ...(Object.hasOwn(dish, 'stock_override_units')
+            ? { stockOverride: nullable(dish.stock_override_units, integer) }
+            : {}),
           demand: nullable(dish.demand_units_per_day, nonnegative),
           baselineDemand: Object.fromEntries(
             periods.map(({ days, demand_units_per_day }) => {
@@ -521,6 +615,7 @@ function readPlan(value: unknown, orderId?: string, beforeVersion?: number): Ord
     timezone: order.timezone,
     dataMode: dataMode === 'demo' || dataMode === 'live' ? dataMode : null,
     snapshotAvailable: true,
+    ...(Object.hasOwn(item, 'can_edit') ? { canEdit: boolean(item.can_edit) } : {}),
     deliveryTime: expanded ? nullable(item.delivery_time, time) : null,
     deliveryTimesByWorkshop: deliveryTimes,
     asOf: text(item.as_of),

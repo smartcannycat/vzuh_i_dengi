@@ -1,5 +1,10 @@
 import { expect, test } from 'bun:test'
+import { createServer } from 'vite'
+import { h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { createHttpAnalytics } from '../src/analytics/httpAnalytics'
+import { createHttp } from '../src/api/http'
+import { createReconciliationApi } from '../src/api/reconciliation'
 import type {
   AnalyticsContext,
   AnalyticsOverview,
@@ -109,6 +114,109 @@ function server(...responses: Response[]) {
   return { api, calls }
 }
 
+test('сверка использует торговые периоды сервера и сохраняет частичный известный ноль', async () => {
+  const period = {
+    date_from: context.period.from,
+    date_to: context.period.to,
+    working_days: 1,
+    unknown_days: 0,
+    metrics: {
+      received_units: { total: 0, complete: false, complete_days: 0, mean_per_working_day: null },
+    },
+    days: [],
+  }
+  const comparison = { ...period, date_from: '2026-01-30', date_to: '2026-01-30' }
+  const paths: string[] = []
+  const api = createReconciliationApi(
+    createHttp(async (url) => {
+      paths.push(String(url))
+      return Response.json({
+        branch_id: context.branch_id,
+        timezone: context.timezone,
+        period,
+        comparison,
+        changes: { received_units: { mean_delta: null, percent_delta: null } },
+      })
+    }),
+  )
+  const report = await api.getBranch(context.branch_id, period.date_from, period.date_to, {
+    from: comparison.date_from,
+    to: comparison.date_to,
+  })
+  expect(paths[0]).toBe(
+    '/api/v1/branches/%D1%84%2F1/reconciliation?date_from=2026-01-31&date_to=2026-01-31&compare_from=2026-01-30&compare_to=2026-01-30',
+  )
+  expect(report.period.metrics.received_units).toEqual({
+    total: 0,
+    complete: false,
+    complete_days: 0,
+    mean_per_working_day: null,
+  })
+})
+
+test('полный отчёт различает ручную правку, модель и результат фактически принятой партии', async () => {
+  const row = recommendations.items[0]
+  const fulfillment = {
+    ordered: { units: 8, coverage: 'complete' },
+    shipped: { units: 8, coverage: 'complete' },
+    received: { units: 7, coverage: 'complete' },
+    shortfall_units: 1,
+    reconciliation_status: 'closed',
+  }
+  const report = {
+    ...recommendations,
+    scope: 'model',
+    confirmed_positions: 1,
+    manual_comparable_positions: 1,
+    changed_orders: 0,
+    changed_positions: 0,
+    model_changed_orders: 1,
+    model_changed_positions: 1,
+    model_comparable_positions: 1,
+    items: [
+      {
+        ...row,
+        recommended_units: 8,
+        selected_option_units: 8,
+        model_recommended_units: 9,
+        ordered_units: 8,
+        fulfillment,
+      },
+    ],
+    next_cursor: null,
+  }
+  const history = {
+    ...context,
+    sku: row.sku,
+    next_cursor: null,
+    items: [
+      {
+        order_id: row.order_id,
+        order_version: 3,
+        delivery_date: row.delivery_date,
+        workshop_id: 'TO_GO',
+        fulfillment,
+        receipts: null,
+        delivery_result: null,
+      },
+    ],
+  }
+  const { api, calls } = server(
+    Response.json(report),
+    Response.json(history),
+    Response.json(report),
+  )
+  expect(
+    await api.getRecommendations(context.branch_id, context.period, undefined, 'model'),
+  ).toEqual(report)
+  expect(await api.getDeliveries!(context.branch_id, row.sku, context.period)).toEqual(history)
+  expect(calls[0].path).toContain('scope=model')
+  expect(calls[1].path).toContain('/products/sku%2F1/deliveries')
+  await expect(api.getRecommendations(context.branch_id, context.period)).rejects.toMatchObject({
+    code: 'invalid_response',
+  })
+})
+
 test('четыре ресурса возвращают готовые данные за период и кодируют идентификаторы', async () => {
   const last = { ...recommendations, next_cursor: null }
   const { api, calls } = server(
@@ -137,6 +245,51 @@ test('четыре ресурса возвращают готовые данны
       ({ options }) => options?.method === 'GET' && options.credentials === 'same-origin',
     ),
   ).toBe(true)
+})
+
+test('обзор сохраняет списания и рейтинг без финансов, сравнение независимо от наличия истории', async () => {
+  const vite = await createServer({
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    logLevel: 'error',
+  })
+  try {
+    const { default: PointOverview } = await vite.ssrLoadModule(
+      '/src/analytics/components/PointOverview.vue',
+    )
+    const observed = { covered_days: 1, complete_days: 1 }
+    const report: AnalyticsOverview = {
+      ...overview,
+      financials: null,
+      writeoffs: {
+        ...overview.financials!,
+        coverage: { written_units: observed, writeoff_cost_rub: observed },
+      },
+      leaders: { sold: [{ sku: 'roll', name: 'Ролл', sold_units: 0 }], revenue: [], profit: [] },
+    }
+    const { api } = server(Response.json(report))
+    const parsed = await api.getOverview(context.branch_id)
+    const html = await renderToString(h(PointOverview, { report: parsed, modelValue: 'revenue' }))
+    expect(html).toContain('Все списания')
+    expect(html).toContain('Ролл')
+    expect(html).toContain('по дневной истории')
+    expect(html).not.toContain('Нет дневных данных')
+
+    const empty = await renderToString(
+      h(PointOverview, {
+        report: {
+          ...report,
+          actual: forecast,
+          forecast_comparison: { comparable_days: 0, actual_units: null, forecast_units: null },
+        },
+        modelValue: 'revenue',
+      }),
+    )
+    expect(empty).toContain('Нет дневных данных')
+    expect(empty).toContain('Сопоставимых дней')
+  } finally {
+    await vite.close()
+  }
 })
 
 test('нули, отсутствующие суммы и отрицательная прибыль остаются различимыми', async () => {

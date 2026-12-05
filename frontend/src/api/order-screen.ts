@@ -7,6 +7,8 @@ export type ScreenDish = Schemas['DishInfo'] & {
   category: string | null
   demand_units_per_day: number | null
   available_stock_units: number | null
+  stock_override_units?: number | null
+  can_edit_stock?: boolean
   shelf_life_hours: number | null
 }
 
@@ -19,6 +21,8 @@ type DishEstimate = {
 export type ScreenAssessment = Schemas['Assessment'] & {
   mean_potential_revenue_rub: string | null
   mean_lost_revenue_rub: string | null
+  mean_gross_profit_rub?: string | null
+  profit_estimated?: boolean
   dish_estimates: Record<string, DishEstimate>
 }
 
@@ -38,10 +42,12 @@ export type ScreenDemandFactor = {
   start_date: string
   end_date: string
   impact_units: number | null
+  impact_units_by_sku?: Record<string, number | null> | null
 }
 
 type LastEdit = {
   before_version: number
+  before_calculation_id?: string
   before_assessment: ScreenAssessment
   before_warnings: string[]
 }
@@ -65,9 +71,11 @@ export type OrderScreenResponse = Omit<
   comparison_periods: ScreenComparisonPeriod[]
   demand_factors: ScreenDemandFactor[] | null
   last_edit: LastEdit | null
+  can_edit?: boolean
 }
 
 export type OrderScreenPatchResponse = OrderScreenResponse & {
   before: ScreenAssessment
+  before_items?: Schemas['PatchResponse']['before_items']
   last_edit: LastEdit
 }

@@ -6,7 +6,12 @@ const props = defineProps<{
   analytics: boolean
   demo: boolean
   demoData: boolean
+  workspace: boolean
+  username?: string | null
+  signingIn: boolean
+  signingOut: boolean
 }>()
+const emit = defineEmits<{ logout: [] }>()
 const AnalyticsModal = defineAsyncComponent(
   () => import('./analytics/components/AnalyticsModal.vue'),
 )
@@ -44,12 +49,14 @@ function changeRole(selected: string) {
 }
 
 function skip() {
-  document.getElementById(props.analytics ? 'main' : 'order')?.focus()
+  document.querySelector<HTMLElement>('main[tabindex="-1"]')?.focus()
 }
 </script>
 
 <template>
-  <a class="skip-link" :href="analytics ? '#main' : '#order'" @click.prevent="skip">К содержанию</a>
+  <a class="skip-link" :href="analytics || !workspace ? '#main' : '#order'" @click.prevent="skip">
+    К содержанию
+  </a>
   <header class="app-header">
     <div class="frame header-inner">
       <div class="identity">
@@ -63,7 +70,7 @@ function skip() {
         <span class="brand">Вжух и Суши</span>
         <span class="module">{{ demoData ? 'Автозаказ · Демо' : 'Автозаказ' }}</span>
       </div>
-      <nav class="app-nav" aria-label="Основная навигация">
+      <nav v-if="workspace" class="app-nav" aria-label="Основная навигация">
         <a href="#order" :aria-current="analytics ? undefined : 'page'">Заявка</a>
         <a href="#overview" :aria-current="analytics ? 'page' : undefined">Аналитика</a>
       </nav>
@@ -71,16 +78,30 @@ function skip() {
         <a v-if="!demo" class="text-button" :href="'/?mode=demo' + (analytics ? '#overview' : '')"
           >Открыть демо</a
         >
-        <component
-          :is="demo ? 'button' : 'span'"
+        <button
+          v-if="demo"
           class="role"
-          :type="demo ? 'button' : undefined"
-          :aria-haspopup="demo ? 'dialog' : undefined"
-          @click="choosingRole = demo"
+          type="button"
+          aria-haspopup="dialog"
+          @click="choosingRole = true"
         >
           <span class="role-icon" data-icon="user"><OrderIcon name="user" /></span>
           <span>{{ role }}</span>
-        </component>
+        </button>
+        <template v-else-if="username">
+          <span class="role">
+            <span class="role-icon" data-icon="user"><OrderIcon name="user" /></span>
+            <span class="app-point" :title="username">{{ username }}</span>
+          </span>
+          <button
+            type="button"
+            class="text-button"
+            :disabled="signingIn || signingOut"
+            @click="emit('logout')"
+          >
+            {{ signingOut ? 'Выходим…' : 'Выйти' }}
+          </button>
+        </template>
       </div>
     </div>
   </header>

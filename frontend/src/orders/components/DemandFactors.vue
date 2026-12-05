@@ -9,9 +9,13 @@ import OrderIcon from './OrderIcon.vue'
 const props = defineProps<{
   plan: OrderPlan
   disabled: boolean
-  addFactor?: (factor: NewFactor) => void
+  conflict: boolean
+  demo?: boolean
+  error?: string
+  addFactor?: (factor: NewFactor) => boolean | Promise<boolean>
 }>()
 const showing = ref(false)
+const saving = ref(false)
 const warning = ref('')
 const kind = ref<NewFactor['kind']>('event')
 const name = ref('')
@@ -38,23 +42,31 @@ function show() {
   showing.value = true
 }
 
-function save() {
+async function save() {
+  if (saving.value || props.disabled || !props.addFactor) return
   if (!name.value.trim()) {
     warning.value = 'Введите название фактора.'
     return
   }
+  saving.value = true
+  warning.value = ''
   try {
-    props.addFactor?.({
+    const saved = await props.addFactor({
       kind: kind.value,
       name: name.value,
       start: start.value,
       end: end.value,
       sku: kind.value !== 'event' ? sku.value || null : null,
     })
-    showing.value = false
+    if (saved) showing.value = false
+    else if (props.conflict)
+      warning.value = 'Проверьте фактор и отправьте его для актуальной версии заявки.'
+    else warning.value = props.error || 'Проверьте состояние заявки и повторите сохранение.'
   } catch (error) {
     if (!(error instanceof ApiError)) throw error
     warning.value = 'Проверьте название, период и выбранный товар.'
+  } finally {
+    saving.value = false
   }
 }
 
@@ -73,14 +85,14 @@ function isEvent(factor: DemandFactor) {
   return factor.kind !== 'calendar' && factor.kind !== 'weather' && factor.kind !== 'payday'
 }
 function factorLabel(factor: DemandFactor) {
-  if (props.addFactor && isEvent(factor) && factor.impact !== null) {
+  if (props.demo && isEvent(factor) && factor.impact !== null) {
     return factor.kind === 'event' ? 'Событие рядом' : 'Продвижение'
   }
   return labels[factor.kind]
 }
 function impactLabel(factor: DemandFactor) {
   if (factor.impact === null)
-    return isEvent(factor) && props.addFactor ? 'Вне расчёта поставки' : 'Нет оценки'
+    return isEvent(factor) && props.demo ? 'Вне расчёта поставки' : 'Нет оценки'
   return factor.impact ? signed(deviationForDisplay(factor.impact), 2) + ' шт.' : 'Без изменений'
 }
 function impactTone(value: number) {
@@ -131,11 +143,11 @@ function impactTone(value: number) {
       }}
     </p>
     <OrderModal
-      v-if="showing"
+      v-if="showing && !conflict && addFactor && plan.order.status === 'draft'"
       id="factor-dialog"
       hide-close
       title="Добавить фактор спроса"
-      @close="showing = false"
+      @close="!saving && (showing = false)"
     >
       <form id="factor-form" class="factor-form" @submit.prevent="save">
         <label class="factor-wide"
@@ -190,10 +202,23 @@ function impactTone(value: number) {
         </p>
       </form>
       <template #actions>
-        <button id="cancel-factor" type="button" class="button" @click="showing = false">
+        <button
+          id="cancel-factor"
+          type="button"
+          class="button"
+          :disabled="saving"
+          @click="showing = false"
+        >
           Отмена
         </button>
-        <button type="submit" class="button primary" form="factor-form">Добавить фактор</button>
+        <button
+          type="submit"
+          class="button primary"
+          form="factor-form"
+          :disabled="saving || disabled"
+        >
+          {{ saving ? 'Сохраняем…' : 'Добавить фактор' }}
+        </button>
       </template>
     </OrderModal>
   </aside>

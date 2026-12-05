@@ -2,6 +2,7 @@
 import { computed, onDeactivated, ref, watch } from 'vue'
 import { useAnalytics, type AnalyticsSection } from './useAnalytics'
 import type { AnalyticsApi, LeaderMetric } from './types'
+import { recommendationScopes } from './types'
 import type { CatalogMetric, DialogView, ProductOrigin, ProductSort } from './presentation'
 import AnalyticsDialogs from './components/AnalyticsDialogs.vue'
 import AnalyticsFeedback from './components/AnalyticsFeedback.vue'
@@ -9,6 +10,7 @@ import AnalyticsHeader from './components/AnalyticsHeader.vue'
 import PointOverview from './components/PointOverview.vue'
 import ProductTable from './components/ProductTable.vue'
 import RecommendationReport from './components/RecommendationReport.vue'
+import ReconciliationReport from './components/ReconciliationReport.vue'
 import './analytics.css'
 
 const props = defineProps<{
@@ -36,7 +38,11 @@ const {
   loadDetail,
   clearDetail,
   loadMore,
+  recommendationScope,
+  hasRecommendationScopes,
+  setRecommendationScope,
 } = useAnalytics(props)
+const scopes = { manual: 'Ручные правки', model: 'Отклонения от модели', all: 'Все позиции' }
 const branchName = ref('')
 const context = computed(() => overview.value ?? products.value ?? recommendations.value)
 watch(context, (value) => {
@@ -87,6 +93,22 @@ onDeactivated(closeDialog)
       :branch-name="branchName"
       @period="setPeriod"
     />
+    <div
+      v-if="section === 'recommendations' && hasRecommendationScopes"
+      class="segment"
+      role="group"
+      aria-label="Сравнение порций"
+    >
+      <button
+        v-for="scope in recommendationScopes"
+        :key="scope"
+        type="button"
+        :aria-pressed="recommendationScope === scope"
+        @click="setRecommendationScope(scope)"
+      >
+        {{ scopes[scope] }}
+      </button>
+    </div>
     <section v-if="!branchId" class="panel empty">
       <h2>Укажите филиал</h2>
       <p>Откройте ссылку аналитики с идентификатором филиала в параметре <code>branch</code>.</p>
@@ -120,12 +142,19 @@ onDeactivated(closeDialog)
       :more-error="moreError"
       @more="loadMore"
     />
+    <section
+      v-if="section === 'overview' && branchId && api.getDeliveries"
+      class="panel chart-panel"
+    >
+      <ReconciliationReport :key="branchId" :branch-id="branchId" :period="period" />
+    </section>
     <AnalyticsDialogs
       v-if="dialog"
       :view="dialog"
       :overview="overview"
       :products="products"
       :detail="detail"
+      :get-deliveries="api.getDeliveries"
       :products-error="productsError"
       :detail-error="detailError"
       @close="closeDialog"
