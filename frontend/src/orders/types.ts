@@ -134,7 +134,7 @@ export interface OrderDateList {
 }
 
 export interface OrdersApi {
-  getPlan(branchId: string, deliveryDate?: string): Promise<OrderPlan | null>
+  getPlan(branchId: string): Promise<OrderPlan | null>
   getOrderPlan(orderId: string): Promise<OrderPlan>
   getOrder(orderId: string): Promise<OrderState>
   patchDraft(orderId: string, patch: DraftPatch): Promise<OrderPlan>
@@ -150,18 +150,6 @@ export interface OrdersApi {
     requestId: string,
     factor: NewFactor,
   ): Promise<{ factorId: string; plan: OrderPlan }>
-}
-
-export interface DemoOrdersApi extends OrdersApi {
-  dates: string[]
-  addFactor(orderId: string, factor: NewFactor): DemandFactor[]
-  confirmedChanges(from: string, to: string): DemoConfirmedChanges[]
-}
-
-export interface DemoConfirmedChanges {
-  orderId: string
-  deliveryDate: string
-  changes: { sku: string; name: string; recommended: number; ordered: number }[]
 }
 
 export const reasonLabels: Record<ReasonKind, string> = {

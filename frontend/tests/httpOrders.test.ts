@@ -619,7 +619,7 @@ test('даты читаются по филиалу, а уточнённый н�
   )
   const dates = await api.getOrderDates!(snapshot.branch_id, range)
   const flow = useSupplyOrder(api, snapshot.branch_id)
-  await flow.load(undefined, dates.items[0].order_id)
+  await flow.load(dates.items[0].order_id)
   flow.setStock('roll', '0')
   await flow.recalculateStock()
   expect(flow.order.value?.calculationId).toBe('calc-2')
@@ -685,9 +685,10 @@ test('после входа по постоянной ссылке открыв�
   const credentials = { username: 'test-manager', password: 'test-password' }
   const signedIn = {
     username: credentials.username,
+    role: 'manager',
     branches: [{ branch_id: snapshot.branch_id, name: 'Филиал', timezone: 'Asia/Vladivostok' }],
   }
-  const signedOut = { username: null, branches: [] }
+  const signedOut = { username: null, role: null, branches: [] }
   const request = createHttp(
     async (url, init) => {
       paths.push(String(url))
@@ -736,9 +737,9 @@ test('после входа по постоянной ссылке открыв�
 
 test('первая авторизация сохраняет ссылку, смена менеджера очищает предыдущую заявку', () => {
   const link = 'http://localhost/?branch=first&order=123&lang=ru#overview'
-  const guest = { username: null, branches: [] }
-  const first = { username: 'first', branches: [] }
-  const second = { username: 'second', branches: [] }
+  const guest = { username: null, role: null, branches: [] }
+  const first = { username: 'first', role: 'manager' as const, branches: [] }
+  const second = { username: 'second', role: 'manager' as const, branches: [] }
   expect(sessionLocation(link, undefined, first).href).toBe(link)
   expect(sessionLocation(link, guest, first).href).toBe(link)
   expect(sessionLocation(link, first, first).href).toBe(link)
@@ -746,6 +747,14 @@ test('первая авторизация сохраняет ссылку, см�
   expect(afterLogout).toBe('http://localhost/?lang=ru#overview')
   expect(sessionLocation(afterLogout, guest, second).href).toBe(afterLogout)
   expect(sessionLocation(link, first, second).href).toBe(afterLogout)
+})
+
+test('сессия сохраняет роль администратора и отклоняет неизвестную роль', async () => {
+  const session = { username: 'operator', role: 'administrator', branches: [] }
+  const request = createHttp(async () => Response.json(session))
+  expect(await getSession(request)).toEqual(session)
+  session.role = 'unknown'
+  await expect(getSession(request)).rejects.toMatchObject({ code: 'invalid_response' })
 })
 
 test('выход завершён при истёкшей сессии, а ошибку сервера можно повторить', async () => {

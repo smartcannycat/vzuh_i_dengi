@@ -48,7 +48,6 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
   const checkingConfirmation = ref(false)
   const reasons = ref<ConfirmReasons>({})
   const review = ref(false)
-  let lastDeliveryDate: string | undefined
   let lastOrderId = orderId
   let factorRequest: { key: string; version: number; id: string } | undefined
   let pendingPatch: { before: OrderSnapshot; patch: DraftPatch; expected: Quantities } | null = null
@@ -166,11 +165,10 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     }
   }
 
-  async function load(deliveryDate = lastDeliveryDate, id = lastOrderId) {
+  async function load(id = lastOrderId) {
     if ((!branchId && !id) || busy.value) return
     await run(async () => {
-      const next = id ? await api.getOrderPlan(id) : await api.getPlan(branchId, deliveryDate)
-      lastDeliveryDate = deliveryDate
+      const next = id ? await api.getOrderPlan(id) : await api.getPlan(branchId)
       lastOrderId = id
       plan.value = next
       previousDraftVersion.value = null

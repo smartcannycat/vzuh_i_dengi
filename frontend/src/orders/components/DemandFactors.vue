@@ -10,7 +10,6 @@ const props = defineProps<{
   plan: OrderPlan
   disabled: boolean
   conflict: boolean
-  demo?: boolean
   error?: string
   addFactor?: (factor: NewFactor) => boolean | Promise<boolean>
 }>()
@@ -84,15 +83,8 @@ const examples: Record<NewFactor['kind'], string> = {
 function isEvent(factor: DemandFactor) {
   return factor.kind !== 'calendar' && factor.kind !== 'weather' && factor.kind !== 'payday'
 }
-function factorLabel(factor: DemandFactor) {
-  if (props.demo && isEvent(factor) && factor.impact !== null) {
-    return factor.kind === 'event' ? 'Событие рядом' : 'Продвижение'
-  }
-  return labels[factor.kind]
-}
 function impactLabel(factor: DemandFactor) {
-  if (factor.impact === null)
-    return isEvent(factor) && props.demo ? 'Вне расчёта поставки' : 'Нет оценки'
+  if (factor.impact === null) return 'Нет оценки'
   return factor.impact ? signed(deviationForDisplay(factor.impact), 2) + ' шт.' : 'Без изменений'
 }
 function impactTone(value: number) {
@@ -120,7 +112,7 @@ function impactTone(value: number) {
     <div v-if="plan.factors?.length" id="signals">
       <div v-for="factor in plan.factors" :key="factor.id" class="signal-line">
         <div class="signal-top">
-          <span>{{ factorLabel(factor) }}</span>
+          <span>{{ labels[factor.kind] }}</span>
           <span class="signal-impact"
             >{{ impactLabel(factor) }}
             <span

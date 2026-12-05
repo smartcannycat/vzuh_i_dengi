@@ -25,12 +25,6 @@ const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
   year: 'numeric',
   timeZone: 'UTC',
 })
-const dayInVladivostok = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Vladivostok',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
 
 export function number(value: number | bigint | null | undefined, digits: 0 | 1 | 2 = 0) {
   return value == null ? 'Нет данных' : numbers[digits].format(value)
@@ -98,19 +92,6 @@ export function itemCount(count: number) {
     other: 'позиций',
   }
   return number(count) + ' ' + forms[plurals.select(count)]
-}
-
-export function vladivostokDate(now: Date) {
-  const values = Object.fromEntries(
-    dayInVladivostok.formatToParts(now).map(({ type, value }) => [type, value]),
-  )
-  return [values.year, values.month, values.day].join('-')
-}
-
-export function offsetDate(iso: string, offset: number) {
-  const day = new Date(iso + 'T00:00:00Z')
-  day.setUTCDate(day.getUTCDate() + offset)
-  return day.toISOString().slice(0, 10)
 }
 
 export function quantityInput(raw: string): number | null {

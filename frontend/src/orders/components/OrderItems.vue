@@ -4,6 +4,7 @@ import { dateRange, number, orderLineWarning, quantityInput, signed } from '../f
 import { orderCategory } from '../categories'
 import OrderIcon from './OrderIcon.vue'
 import type { ComparisonPeriod, OrderLine, OrderPlan, Quantities } from '../types'
+import { workshopName } from '../workshops'
 
 const props = defineProps<{
   plan: OrderPlan
@@ -13,17 +14,16 @@ const props = defineProps<{
   recommendations?: Quantities
   optionQuantities?: Quantities
   locked: boolean
-  demo: boolean
 }>()
 const emit = defineEmits<{
   quantity: [sku: string, value: string]
   stock: [sku: string, value: string | null]
   recalculate: []
 }>()
-const category = defineModel<string>('category', { required: true })
 const periodDays = defineModel<ComparisonPeriod['days']>('periodDays', { required: true })
 const query = ref('')
-const workshop = ref('')
+const category = ref('')
+const workshop = ref<string | null>('')
 const onlyEdited = ref(false)
 const onlyReview = ref(false)
 const expanded = ref<string | null>(null)
@@ -33,7 +33,7 @@ const categories = computed(() =>
   [...new Set(lines.value.map(({ category }) => category ?? 'Без категории'))].sort(),
 )
 const workshops = computed(() =>
-  [...new Set(lines.value.flatMap(({ workshopId }) => (workshopId ? [workshopId] : [])))].sort(),
+  [...new Set(lines.value.map(({ workshopId }) => workshopId))].sort(),
 )
 const period = computed(() =>
   props.plan.comparisonPeriods.find(({ days }) => days === periodDays.value),
@@ -65,7 +65,7 @@ const filtered = computed(() => {
     const { sku, name, workshopId } = line
     return (
       (workshop.value === '' || workshop.value === workshopId) &&
-      (category.value === '' || category.value === orderCategory(line, props.demo)) &&
+      (category.value === '' || category.value === orderCategory(line)) &&
       (name.toLocaleLowerCase('ru').includes(needle) ||
         sku.toLocaleLowerCase('ru').includes(needle)) &&
       ((!onlyEdited.value && !onlyReview.value) ||
@@ -75,12 +75,8 @@ const filtered = computed(() => {
   })
 })
 
-const demoTabs = ['Роллы', 'Основная кухня', 'Десерты']
 const periodLabels = { 1: 'Последний день', 7: 'Среднее за неделю', 30: 'Среднее за месяц' }
 
-function workshopName(id: string) {
-  return Object.hasOwn(props.plan.workshops, id) ? props.plan.workshops[id] : id
-}
 function portions(quantities: Quantities | undefined, sku: string) {
   return quantities && Object.hasOwn(quantities, sku) ? quantities[sku] : null
 }
@@ -126,16 +122,21 @@ const emptyMessage = computed(() => {
 watch(category, (value) => {
   if (value) workshop.value = ''
 })
-function selectWorkshop(id: string) {
+function selectWorkshop(id: string | null) {
   category.value = ''
   workshop.value = id
+}
+async function filterWorkshop(id: string | null) {
+  selectWorkshop(id)
+  await nextTick()
+  document.getElementById('items-title')?.focus()
 }
 async function focusInvalid(sku: string) {
   clearFilters()
   await nextTick()
   document.getElementById('quantity-' + encodeURIComponent(sku))?.focus()
 }
-defineExpose({ focusInvalid })
+defineExpose({ filterWorkshop, focusInvalid })
 
 function clearFilters() {
   query.value = ''
@@ -163,39 +164,25 @@ function clearFilters() {
       </label>
     </div>
     <div class="sheet-toolbar">
-      <div class="views" role="group" :aria-label="demo ? 'Категория' : 'Цех'">
+      <div class="views" role="group" aria-label="Цех">
         <button
           type="button"
           class="view-button"
-          :aria-pressed="!workshop && !category"
+          :aria-pressed="workshop === '' && !category"
           @click="selectWorkshop('')"
         >
           Все позиции <span id="all-count">{{ number(lines.length) }}</span>
         </button>
-        <template v-if="demo">
-          <button
-            v-for="name in demoTabs"
-            :key="name"
-            type="button"
-            class="view-button"
-            :aria-pressed="category === name"
-            @click="category = name"
-          >
-            {{ name }}
-          </button>
-        </template>
-        <template v-else>
-          <button
-            v-for="id in workshops"
-            :key="id"
-            type="button"
-            class="view-button"
-            :aria-pressed="workshop === id"
-            @click="selectWorkshop(id)"
-          >
-            {{ workshopName(id) }}
-          </button>
-        </template>
+        <button
+          v-for="id in workshops"
+          :key="id ?? ''"
+          type="button"
+          class="view-button"
+          :aria-pressed="workshop === id"
+          @click="selectWorkshop(id)"
+        >
+          {{ workshopName(plan.workshops, id) }}
+        </button>
       </div>
     </div>
     <div class="basis-tools">
@@ -217,7 +204,7 @@ function clearFilters() {
           На проверку <span id="review-count">{{ number(warnings.size) }}</span>
         </button>
       </div>
-      <label v-if="!demo && categories.length" class="category-filter">
+      <label v-if="categories.length" class="category-filter">
         Категория
         <select v-model="category">
           <option value="">Все категории</option>
@@ -411,7 +398,10 @@ function clearFilters() {
                   </template>
                 </ul>
                 <p class="muted">
-                  Цех — {{ line.workshopId ? workshopName(line.workshopId) : 'нет данных' }}.
+                  Цех —
+                  {{
+                    line.workshopId ? workshopName(plan.workshops, line.workshopId) : 'нет данных'
+                  }}.
                 </p>
                 <button
                   v-if="

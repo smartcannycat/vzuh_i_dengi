@@ -9,37 +9,20 @@ import {
   roundedRubles,
   signed,
 } from '../format'
-import { demoCategories, orderCategory } from '../categories'
 import type { ComparisonPeriod, OrderPlan, Quantities } from '../types'
+import { workshopName, workshopTotals } from '../workshops'
 
 const props = defineProps<{
   plan: OrderPlan
   quantities: Quantities
   period?: ComparisonPeriod
   locked: boolean
-  demo: boolean
 }>()
-const emit = defineEmits<{ select: [id: string]; category: [category: string] }>()
+const emit = defineEmits<{ select: [id: string]; workshop: [id: string | null] }>()
 
-const totals = computed(() => {
-  const values = new Map<string, { quantity: number; base: number | null }>()
-  for (const line of props.plan.order.lines) {
-    const name = orderCategory(line, props.demo)
-    const base = props.period?.orderQuantities[line.sku] ?? null
-    const subtotal = values.get(name) ?? { quantity: 0, base: 0 }
-    const quantity = Object.hasOwn(props.quantities, line.sku) ? props.quantities[line.sku] : 0
-    values.set(name, {
-      quantity: subtotal.quantity + quantity,
-      base: base === null || subtotal.base === null ? null : subtotal.base + base,
-    })
-  }
-  if (!props.demo) return [...values]
-  const order = new Set([...demoCategories, ...values.keys()])
-  return [...order].flatMap((category) => {
-    const value = values.get(category)
-    return value ? [[category, value] as const] : []
-  })
-})
+const totals = computed(() =>
+  workshopTotals(props.plan.order.lines, props.quantities, props.period),
+)
 const sum = computed(() => totals.value.reduce((total, [, value]) => total + value.quantity, 0))
 const positions = computed(
   () => Object.values(props.quantities).filter((value) => value > 0).length,
@@ -176,26 +159,22 @@ function changeLabel(value: { quantity: number; base: number | null }) {
         }}
       </p>
     </section>
-    <section class="forecast-order" aria-labelledby="category-title">
-      <h2 id="category-title">К заказу по категориям</h2>
-      <div class="category-total">
-        <strong id="category-total">{{ number(sum) }} шт.</strong
+    <section class="forecast-order" aria-labelledby="workshop-title">
+      <h2 id="workshop-title">К заказу по цехам</h2>
+      <div class="workshop-total">
+        <strong id="workshop-total">{{ number(sum) }} шт.</strong
         ><span id="positions">{{ itemCount(positions) }}</span>
       </div>
-      <ul id="category-totals" class="category-totals">
-        <li v-for="[category, value] in totals" :key="category">
-          <component
-            :is="demo && category === 'Напитки' ? 'div' : 'button'"
-            class="category-total-row"
-            :type="demo && category === 'Напитки' ? undefined : 'button'"
-            @click="category !== 'Напитки' || !demo ? emit('category', category) : undefined"
-          >
-            <span>{{ category }}</span><strong>{{ number(value.quantity) }} шт.</strong
+      <ul id="workshop-totals" class="workshop-totals">
+        <li v-for="[id, value] in totals" :key="id ?? ''">
+          <button class="workshop-total-row" type="button" @click="emit('workshop', id)">
+            <span>{{ workshopName(plan.workshops, id) }}</span
+            ><strong>{{ number(value.quantity) }} шт.</strong
             ><small>{{ changeLabel(value) }}</small>
-          </component>
+          </button>
         </li>
       </ul>
-      <p v-if="period" id="category-basis" class="report-note">
+      <p v-if="period" id="workshop-basis" class="report-note">
         К базовому заказу · {{ dateRange(period.start, period.end) }}
       </p>
     </section>

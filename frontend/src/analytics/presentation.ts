@@ -86,11 +86,7 @@ export function profitScope(financials: OverviewFinancials) {
 
 export function reportNote(covered: number, period: AnalyticsPeriod, demo: boolean) {
   const coverage = number(covered) + ' из ' + number(periodDays(period)) + ' дн. периода.'
-  return demo
-    ? 'Оценка за ' +
-        coverage +
-        ' Демоданные о продажах распределены по дням, списания — равномерно.'
-    : 'Данные за ' + coverage
+  return (demo ? 'Демоданные за ' : 'Данные за ') + coverage
 }
 
 export function searchText(value: string) {

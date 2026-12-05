@@ -5,7 +5,7 @@ import { createHttpOrders } from './httpOrders'
 import { date, quantityInput } from './format'
 import { downloadOrder } from './exportOrder'
 import { useSupplyOrder } from './useSupplyOrder'
-import type { ComparisonPeriod, DemoOrdersApi, NewFactor, Quantities } from './types'
+import type { ComparisonPeriod, Quantities } from './types'
 import ForecastOptions from './components/ForecastOptions.vue'
 import OrderItems from './components/OrderItems.vue'
 import DemandFactors from './components/DemandFactors.vue'
@@ -17,9 +17,8 @@ import ManagerLogin from './components/ManagerLogin.vue'
 
 const props = defineProps<{
   branchId: string
+  canViewAnalytics: boolean
   orderId?: string
-  demo?: DemoOrdersApi
-  storageError?: boolean
   authenticate: typeof login
   username?: string | null
   signingOut?: boolean
@@ -63,12 +62,11 @@ const {
   confirm,
   refreshOrder,
   pollStatuses,
-} = useSupplyOrder(props.demo ?? api, props.branchId, props.orderId)
+} = useSupplyOrder(api, props.branchId, props.orderId)
 
-const isDemoData = computed(() => !!props.demo || plan.value?.dataMode === 'demo')
-const category = ref('')
+const isDemoData = computed(() => plan.value?.dataMode === 'demo')
 const periodDays = ref<ComparisonPeriod['days']>(7)
-const requested = ref<{ kind: 'option' | 'date' | 'order'; value: string } | null>(null)
+const requested = ref<{ kind: 'option' | 'order'; value: string } | null>(null)
 const locked = computed(() => busy.value || !!conflict.value || checkingConfirmation.value)
 const period = computed(() =>
   plan.value?.comparisonPeriods.find(({ days }) => days === periodDays.value),
@@ -106,7 +104,6 @@ watch(plan, (next, previous) => {
   if (!next) return
   emit('context', next.branchId, isDemoData.value)
   if (next.order.status === 'confirmed' && previous?.order.status === 'draft') emit('confirmed')
-  if (props.demo) return
   const url = new URL(location.href)
   url.searchParams.set('order', next.order.id)
   if (next.branchId) url.searchParams.set('branch', next.branchId)
@@ -115,7 +112,6 @@ watch(plan, (next, previous) => {
 
 watch(
   () =>
-    !props.demo &&
     !accessIssue.value &&
     order.value?.status === 'confirmed' &&
     order.value.submissions.some(
@@ -146,8 +142,7 @@ watch(
   { flush: 'post' },
 )
 
-watch(plan, (next, previous) => {
-  if (next?.deliveryDate !== previous?.deliveryDate) category.value = ''
+watch(plan, (next) => {
   if (next && !next.comparisonPeriods.some(({ days }) => days === periodDays.value)) {
     periodDays.value = next.comparisonPeriods[0]?.days ?? 7
   }
@@ -162,18 +157,10 @@ function changeOption(id: string) {
   }
 }
 
-function changeDate(event: Event) {
-  const select = event.target as HTMLSelectElement
-  const value = select.value
-  select.value = plan.value?.deliveryDate ?? ''
-  if (hasPending.value) requested.value = { kind: 'date', value }
-  else void load(value)
-}
-
 function changeOrder(id: string) {
   if (order.value?.id === id) return
   if (hasPending.value) requested.value = { kind: 'order', value: id }
-  else void load(undefined, id)
+  else void load(id)
 }
 
 async function applyChange(save = false) {
@@ -181,20 +168,7 @@ async function applyChange(save = false) {
   if (save && !(await saveBeforeNavigation())) return
   requested.value = null
   if (change?.kind === 'option') void switchOption(change.value)
-  if (change?.kind === 'date') void load(change.value)
-  if (change?.kind === 'order') void load(undefined, change.value)
-}
-
-function filterCategory(value: string) {
-  category.value = value
-  void nextTick(() => document.getElementById('items-title')?.focus())
-}
-
-function addFactor(factor: NewFactor) {
-  if (!props.demo) return addDemandFactor(factor)
-  if (!plan.value) return false
-  plan.value = { ...plan.value, factors: props.demo.addFactor(plan.value.order.id, factor) }
-  return true
+  if (change?.kind === 'order') void load(change.value)
 }
 </script>
 
@@ -215,25 +189,7 @@ function addFactor(factor: NewFactor) {
             ><span id="point">{{ plan.branchName }}</span></span
           >
           <span class="context-divider" aria-hidden="true"></span>
-          <label v-if="demo" class="date-control">
-            <span data-icon="calendar"><OrderIcon name="calendar" /></span>
-            <select
-              id="date"
-              aria-label="Дата и время поставки"
-              :value="plan.deliveryDate"
-              :disabled="locked"
-              @change="changeDate"
-            >
-              <option v-for="day in demo.dates" :key="day" :value="day">
-                {{ date(day)
-                }}{{
-                  day === plan.deliveryDate && plan.deliveryTime ? ' · к ' + plan.deliveryTime : ''
-                }}
-              </option>
-            </select>
-            <span data-icon="chevron-down"><OrderIcon name="chevron-down" /></span>
-          </label>
-          <div v-else class="date-control">
+          <div class="date-control">
             <span data-icon="calendar"><OrderIcon name="calendar" /></span>
             <time class="fixed-date" :datetime="plan.deliveryDate"
               >{{ date(plan.deliveryDate)
@@ -241,7 +197,7 @@ function addFactor(factor: NewFactor) {
             >
           </div>
           <OrderDates
-            v-if="!demo && plan.canEdit !== undefined && api.getOrderDates"
+            v-if="plan.canEdit !== undefined && api.getOrderDates"
             :branch-id="plan.branchId"
             :order-id="plan.order.id"
             :read="api.getOrderDates"
@@ -307,7 +263,7 @@ function addFactor(factor: NewFactor) {
         <strong>План поставки пока недоступен</strong>
         <button type="button" class="text-button" @click="load()">Обновить</button>
         <OrderDates
-          v-if="!demo && branchId && api.getOrderDates"
+          v-if="branchId && api.getOrderDates"
           :branch-id="branchId"
           :read="api.getOrderDates"
           :disabled="locked"
@@ -397,10 +353,9 @@ function addFactor(factor: NewFactor) {
         :plan="plan"
         :quantities="liveQuantities"
         :period="period"
-        :demo="!!demo"
         :locked="locked || plan.canEdit === false || order.status === 'confirmed'"
         @select="changeOption"
-        @category="filterCategory"
+        @workshop="items?.filterWorkshop($event)"
       />
       <div
         v-if="plan.snapshotAvailable || order.lines.length"
@@ -409,7 +364,6 @@ function addFactor(factor: NewFactor) {
         <OrderItems
           ref="items"
           :key="plan.deliveryDate"
-          v-model:category="category"
           v-model:period-days="periodDays"
           :plan="plan"
           :pending="plan.snapshotAvailable ? pending : {}"
@@ -418,7 +372,6 @@ function addFactor(factor: NewFactor) {
           :recommendations="recommended?.quantities"
           :option-quantities="selected?.quantities"
           :locked="locked || plan.canEdit === false || !selected"
-          :demo="!!demo"
           @quantity="setQuantity"
           @stock="setStock"
           @recalculate="recalculateStock"
@@ -429,25 +382,20 @@ function addFactor(factor: NewFactor) {
           :conflict="!!conflict"
           :plan="plan"
           :disabled="locked || plan.canEdit === false || order.status === 'confirmed'"
-          :demo="!!demo"
           :error="error"
-          :add-factor="demo || plan.canEdit === true ? addFactor : undefined"
+          :add-factor="plan.canEdit === true ? addDemandFactor : undefined"
         />
       </div>
-      <p v-if="storageError" id="storage-error" class="storage-note" role="status">
-        Сохранение в браузере недоступно. После подтверждения скачайте заявку в CSV.
-      </p>
       <OrderReview
         v-if="review"
         v-model:reasons="reasons"
         :plan="plan"
         :option="selected"
         :previous-draft-version="previousDraftVersion"
-        :demo="!!demo"
-        :storage-error="storageError"
         :busy="busy"
         :error="error"
         :checking-confirmation="checkingConfirmation"
+        :can-view-analytics="canViewAnalytics"
         @close="closeReview"
         @confirm="confirm"
         @refresh="refreshOrder"

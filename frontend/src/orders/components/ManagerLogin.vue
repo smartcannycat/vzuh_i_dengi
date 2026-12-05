@@ -4,7 +4,12 @@ import { ApiError } from '../../api/http'
 import type { login, SessionInfo } from '../../api/session'
 
 const props = withDefaults(
-  defineProps<{ authenticate: typeof login; disabled?: boolean; title?: string }>(),
+  defineProps<{
+    authenticate: typeof login
+    disabled?: boolean
+    standalone?: boolean
+    title?: string
+  }>(),
   { title: 'Войдите, чтобы открыть заявку' },
 )
 const emit = defineEmits<{ authenticated: [session: SessionInfo] }>()
@@ -37,8 +42,13 @@ async function submit() {
 </script>
 
 <template>
-  <section class="sheet overview-panel order-state" aria-labelledby="login-title">
-    <h2 id="login-title">{{ title }}</h2>
+  <section
+    class="sheet"
+    :class="standalone ? 'login-card' : 'overview-panel order-state'"
+    aria-labelledby="login-title"
+  >
+    <p v-if="standalone" class="login-brand">Вжух и Суши</p>
+    <component :is="standalone ? 'h1' : 'h2'" id="login-title">{{ title }}</component>
     <form class="manager-login" @submit.prevent="submit">
       <label>
         Логин
@@ -70,3 +80,22 @@ async function submit() {
     </form>
   </section>
 </template>
+
+<style scoped>
+.login-card {
+  padding: clamp(20px, 5vw, 32px);
+}
+.login-brand {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.login-card .manager-login {
+  gap: 16px;
+  max-width: none;
+  margin-top: 24px;
+}
+.login-card :is(input, .button) {
+  min-height: 44px;
+}
+</style>

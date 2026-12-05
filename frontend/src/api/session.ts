@@ -1,7 +1,7 @@
 import { ApiError, createHttp } from './http'
 import type { components } from './manager-v1'
 
-export type SessionInfo = Pick<components['schemas']['SessionInfo'], 'username' | 'branches'>
+export type SessionInfo = components['schemas']['SessionInfo']
 type BranchInfo = components['schemas']['BranchInfo']
 
 export function sessionLocation(
@@ -36,13 +36,15 @@ function parseSession(body: unknown): SessionInfo {
     body === null ||
     !('username' in body) ||
     (body.username !== null && typeof body.username !== 'string') ||
+    !('role' in body) ||
+    (body.role !== null && body.role !== 'manager' && body.role !== 'administrator') ||
     !('branches' in body) ||
     !Array.isArray(body.branches) ||
     !body.branches.every(isBranch)
   ) {
     throw new ApiError(200, 'invalid_response')
   }
-  return { username: body.username, branches: body.branches }
+  return { username: body.username, role: body.role, branches: body.branches }
 }
 
 export async function getSession(request = createHttp()): Promise<SessionInfo> {

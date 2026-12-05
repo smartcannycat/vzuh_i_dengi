@@ -15,7 +15,6 @@ import SupplyOrderPage from './orders/SupplyOrderPage.vue'
 import ManagerLogin from './orders/components/ManagerLogin.vue'
 import { ApiError } from './api/http'
 import { getSession, login, logout, sessionLocation, type SessionInfo } from './api/session'
-import type { DemoOrdersApi } from './orders/types'
 import type { AnalyticsApi } from './analytics/types'
 import type { AnalyticsSection } from './analytics/useAnalytics'
 import './base.css'
@@ -24,14 +23,11 @@ import './orders/supply.css'
 const AnalyticsPage = defineAsyncComponent(() => import('./analytics/AnalyticsPage.vue'))
 const params = new URLSearchParams(location.search)
 const isHealth = /^\/health\/?$/.test(location.pathname)
-const isDemo = params.get('mode') === 'demo'
-const branchId = ref(isDemo ? 'demo' : (params.get('branch')?.trim() ?? ''))
+const branchId = ref(params.get('branch')?.trim() ?? '')
 const orderId = ref(params.get('order') || undefined)
-const orderDemoData = ref(isDemo)
-const analyticsDemoData = ref(isDemo)
+const orderDemoData = ref(false)
+const analyticsDemoData = ref(false)
 const revision = ref(0)
-const storageError = ref(false)
-const demoOrders = shallowRef<DemoOrdersApi>()
 const analyticsApi = shallowRef<AnalyticsApi>()
 const startupError = ref(false)
 const session = shallowRef<SessionInfo>()
@@ -49,13 +45,15 @@ function currentSection(): AnalyticsSection | 'order' {
 
 const section = ref(currentSection())
 const inAnalytics = computed(() => section.value !== 'order')
-const hasWorkspace = computed(() => isDemo || !!session.value?.username)
+const hasWorkspace = computed(() => !!session.value?.username)
+const canViewAnalytics = computed(
+  () => hasWorkspace.value && session.value?.role === 'administrator',
+)
 const activeBranchId = computed(() => {
   const branches = session.value?.branches
   return branchId.value || (branches?.length === 1 ? branches[0].branch_id : '')
 })
 const needsBranch = computed(() => !activeBranchId.value && (inAnalytics.value || !orderId.value))
-const ordersReady = computed(() => !isDemo || !!demoOrders.value)
 let focusOnNavigation = false
 
 function updateSession(next: SessionInfo) {
@@ -68,6 +66,7 @@ function updateSession(next: SessionInfo) {
     analyticsDemoData.value = false
   }
   session.value = next
+  syncSection()
 }
 
 async function checkSession() {
@@ -103,7 +102,7 @@ async function signOut() {
   logoutError.value = ''
   try {
     await logout()
-    updateSession({ username: null, branches: [] })
+    updateSession({ username: null, role: null, branches: [] })
   } catch (cause) {
     if (!(cause instanceof ApiError)) throw cause
     logoutError.value = 'Не удалось выйти. Повторите попытку.'
@@ -119,43 +118,15 @@ function branchLink(branch: string) {
   return url.href
 }
 
-async function loadDemoOrders() {
-  const { createDemoOrders } = await import('./orders/demo/demoOrders')
-  const onStorageError = () => {
-    storageError.value = true
-  }
-  let storage: Storage | undefined
-  try {
-    storage = sessionStorage
-  } catch {
-    onStorageError()
-  }
-  demoOrders.value = createDemoOrders(storage, onStorageError)
-  return demoOrders.value
-}
-
-const demo = isDemo && !isHealth ? loadDemoOrders() : null
-demo?.catch(() => {
-  startupError.value = true
-})
-
 let loadingAnalytics = false
 watch(
-  [inAnalytics, hasWorkspace],
+  [inAnalytics, canViewAnalytics],
   async ([active, allowed]) => {
     if (!active || !allowed || isHealth || analyticsApi.value || loadingAnalytics) return
     loadingAnalytics = true
     try {
-      if (demo) {
-        const [{ createDemoAnalytics }, orders] = await Promise.all([
-          import('./analytics/demo/demoAnalytics'),
-          demo,
-        ])
-        analyticsApi.value = createDemoAnalytics(orders)
-      } else {
-        const { createHttpAnalytics } = await import('./analytics/httpAnalytics')
-        analyticsApi.value = createHttpAnalytics()
-      }
+      const { createHttpAnalytics } = await import('./analytics/httpAnalytics')
+      analyticsApi.value = createHttpAnalytics()
     } catch {
       startupError.value = true
     } finally {
@@ -174,8 +145,20 @@ function focusMain() {
   focusOnNavigation = false
 }
 
+function syncSection() {
+  const requested = currentSection()
+  if (hasWorkspace.value && !canViewAnalytics.value && requested !== 'order') {
+    const url = new URL(location.href)
+    url.hash = 'order'
+    history.replaceState(history.state, '', url)
+    section.value = 'order'
+    return
+  }
+  section.value = requested
+}
+
 function navigate() {
-  section.value = currentSection()
+  syncSection()
   focusOnNavigation = true
   void nextTick(focusMain)
 }
@@ -187,7 +170,7 @@ function orderContext(branch: string, hasDemoData: boolean) {
 
 onMounted(() => {
   window.addEventListener('hashchange', navigate)
-  if (!isDemo && !isHealth) void checkSession()
+  if (!isHealth) void checkSession()
 })
 onBeforeUnmount(() => window.removeEventListener('hashchange', navigate))
 </script>
@@ -196,32 +179,47 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', navigate))
   <HealthPage v-if="isHealth" />
   <template v-else>
     <AppHeader
+      v-if="hasWorkspace"
       :analytics="inAnalytics"
-      :demo="isDemo"
+      :can-view-analytics="canViewAnalytics"
       :demo-data="inAnalytics ? analyticsDemoData : orderDemoData"
-      :workspace="hasWorkspace"
+      :workspace="session?.role != null"
       :username="session?.username"
       :signing-out="signingOut"
       :signing-in="signingIn"
       @logout="signOut"
     />
-    <main v-if="!hasWorkspace" id="main" class="frame page-head session-page" tabindex="-1">
-      <ManagerLogin v-if="session" title="Вход в приложение" :authenticate="authenticate" />
+    <p v-if="logoutError" class="frame critical feedback" role="alert">{{ logoutError }}</p>
+    <main v-if="!hasWorkspace" id="main" class="login-page" tabindex="-1">
+      <ManagerLogin
+        v-if="session"
+        standalone
+        title="Вход в приложение"
+        :authenticate="authenticate"
+      />
       <section v-else-if="sessionError" class="sheet empty-state">
         <strong class="critical" role="alert">{{ sessionError }}</strong>
         <button type="button" class="text-button" @click="checkSession">Повторить</button>
       </section>
-      <p v-else role="status">Проверяем сессию…</p>
+      <p v-else class="login-status" role="status">Проверяем сессию…</p>
+    </main>
+    <main
+      v-else-if="session?.role === null"
+      id="main"
+      class="frame page-head session-page"
+      tabindex="-1"
+    >
+      <section class="sheet overview-panel order-state">
+        <p>Вашему аккаунту не назначена роль.</p>
+      </section>
     </main>
     <template v-else>
-      <p v-if="logoutError" class="frame critical feedback" role="alert">{{ logoutError }}</p>
       <KeepAlive :key="session?.username ?? undefined">
         <SupplyOrderPage
-          v-if="!needsBranch && section === 'order' && ordersReady"
+          v-if="!needsBranch && section === 'order'"
           :branch-id="activeBranchId"
+          :can-view-analytics="canViewAnalytics"
           :order-id="orderId"
-          :demo="demoOrders"
-          :storage-error="storageError"
           :authenticate="authenticate"
           :username="session?.username"
           :signing-out="signingOut"
@@ -253,7 +251,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', navigate))
         </section>
       </main>
       <main
-        v-else-if="(inAnalytics && !analyticsApi) || (!inAnalytics && !ordersReady)"
+        v-else-if="inAnalytics && !analyticsApi"
         id="main"
         class="frame page-head"
         role="status"
@@ -265,6 +263,16 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', navigate))
 </template>
 
 <style scoped>
+.login-page {
+  display: grid;
+  grid-template-columns: minmax(0, 480px);
+  place-content: center;
+  min-height: 100dvh;
+  padding: 24px 16px;
+}
+.login-status {
+  text-align: center;
+}
 .session-page {
   max-width: 432px;
 }

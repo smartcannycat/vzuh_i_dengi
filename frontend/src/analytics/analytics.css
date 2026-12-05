@@ -145,11 +145,6 @@
 .empty p { margin: 8px 0; }
 .notice { display: flex; align-items: start; gap: 8px; padding: 12px; background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 14px; }
 
-.choice-list { display: grid; gap: 8px; }
-.choice { display: flex; align-items: center; gap: 8px; text-align: left; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; }
-.choice:hover { background: var(--canvas); }
-.choice b { font-weight: 550; }
-.choice svg:last-child:not(:first-child) { margin-left: auto; }
 .facts { margin-block: 8px; }
 .facts > div { border-bottom: 1px solid var(--line); padding: 8px 0; font-size: 14px; }
 .facts dt { color: var(--muted); }

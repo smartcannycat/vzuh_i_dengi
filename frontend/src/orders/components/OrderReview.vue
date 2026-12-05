@@ -10,11 +10,10 @@ const props = defineProps<{
   plan: OrderPlan
   option?: OrderOption
   previousDraftVersion: number | null
-  demo: boolean
-  storageError?: boolean
   busy: boolean
   error: string
   checkingConfirmation: boolean
+  canViewAnalytics: boolean
 }>()
 const reasons = defineModel<Partial<Record<ReasonKind, string>>>('reasons', { required: true })
 const emit = defineEmits<{ close: []; confirm: []; refresh: []; download: [] }>()
@@ -200,19 +199,12 @@ const context = computed(
       <p v-else class="muted">Нет данных об отправке.</p>
     </section>
     <ReconciliationReport
-      v-if="confirmed && !demo"
+      v-if="confirmed && canViewAnalytics"
       :key="`${order.id}/${order.version}`"
       :branch-id="plan.branchId"
       :order="order"
       :workshops="plan.workshops"
     />
-    <p v-if="confirmed && demo" class="supply-delivery-note muted">
-      {{
-        storageError
-          ? 'Итог доступен только в этой вкладке. Скачайте CSV, чтобы сохранить заявку.'
-          : 'Итог сохранён в этом браузере. Для передачи отправителям скачайте CSV.'
-      }}
-    </p>
     <ul v-if="!confirmed && order.warnings.length" class="supply-review-section">
       <li v-for="(warning, index) in order.warnings" :key="index">{{ warning }}</li>
     </ul>

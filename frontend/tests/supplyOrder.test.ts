@@ -1,21 +1,151 @@
 import { expect, test } from 'bun:test'
 import { ApiError } from '../src/api/http'
-import { createDemoOrders } from '../src/orders/demo/demoOrders'
 import { orderCsv } from '../src/orders/exportOrder'
 import { deviationForDisplay, orderLineWarning } from '../src/orders/format'
+import type { OrderPlan, OrdersApi, ReasonKind } from '../src/orders/types'
 import { useSupplyOrder } from '../src/orders/useSupplyOrder'
+import { workshopName, workshopTotals } from '../src/orders/workshops'
 
-const january = new Date('2026-01-30T15:00:00Z')
-const firstSku = 'demo-001'
-const secondSku = 'demo-002'
+const branch = 'test-branch'
+const firstSku = 'sku-a'
+const secondSku = 'sku-b'
 
-function inMemoryStorage() {
-  const entries = new Map<string, string>()
+function planFixture(): OrderPlan {
+  const metrics = {
+    revenue: '100.0000',
+    margin: '50.0000',
+    lostRevenue: null,
+    wasteCost: null,
+    potentialRevenue: null,
+  }
+  const quantities = { [firstSku]: 9, [secondSku]: 4 }
   return {
-    getItem: (key: string) => entries.get(key) ?? null,
-    setItem: (key: string, value: string) => entries.set(key, value),
+    branchId: branch,
+    branchName: 'Точка',
+    orderDate: '2026-01-31',
+    deliveryDate: '2026-02-01',
+    deliveryTime: null,
+    deliveryTimesByWorkshop: { factory: '11:30' },
+    timezone: 'Asia/Vladivostok',
+    dataMode: 'live',
+    snapshotAvailable: true,
+    asOf: null,
+    workshops: { factory: 'Фабрика' },
+    options: [
+      { id: 'balance', label: 'Баланс', quantities, metrics },
+      { id: 'stock', label: 'Запас', quantities: { [firstSku]: 12, [secondSku]: 6 }, metrics },
+    ],
+    recommendedId: 'balance',
+    recommendationReason: null,
+    comparisonPeriods: [],
+    factors: null,
+    order: {
+      id: 'order-1',
+      version: 1,
+      calculationId: 'calculation-1',
+      status: 'draft',
+      optionId: 'balance',
+      quantities,
+      manualQuantities: {},
+      lines: [firstSku, secondSku].map((sku, index) => ({
+        sku,
+        name: ['Ролл', 'Сэндвич'][index],
+        category: null,
+        workshopId: 'factory',
+        availableStock: null,
+        demand: null,
+        baselineDemand: {},
+        shelfHours: null,
+        expectedShortage: null,
+        expectedWaste: null,
+        risk: null,
+        explanation: null,
+      })),
+      metrics,
+      previousMetrics: null,
+      previousWarnings: null,
+      warnings: [],
+      reasonKinds: [],
+      submissions: [],
+    },
   }
 }
+
+function stubOrders(reasonKinds: ReasonKind[] = []): OrdersApi {
+  let plan = planFixture()
+  plan.order.reasonKinds = reasonKinds
+  return {
+    async getPlan() {
+      return plan
+    },
+    async getOrderPlan() {
+      return plan
+    },
+    async getOrder() {
+      return plan.order
+    },
+    async patchDraft(_, patch) {
+      const current = plan.order
+      if (patch.version !== current.version) throw new ApiError(409, 'stale_version')
+      const option = plan.options.find(({ id }) => id === patch.optionId)!
+      const base = patch.optionId === current.optionId ? current.quantities : option.quantities
+      const quantities = { ...base, ...patch.quantities }
+      plan = {
+        ...plan,
+        order: {
+          ...current,
+          version: current.version + 1,
+          optionId: patch.optionId,
+          quantities,
+          manualQuantities: Object.fromEntries(
+            Object.entries(quantities).filter(
+              ([sku, quantity]) => quantity !== option.quantities[sku],
+            ),
+          ),
+        },
+      }
+      return plan
+    },
+    async confirm() {
+      plan = { ...plan, order: { ...plan.order, status: 'confirmed' } }
+      return plan.order
+    },
+  }
+}
+
+test('сводка объединяет порции по коду цеха и сравнивает только с известной базой', () => {
+  const workshops = { rolls: 'Кухня', factory: 'Кухня' }
+  const lines = [
+    { sku: 'roll', workshopId: 'rolls', category: 'Роллы' },
+    { sku: 'sauce', workshopId: 'rolls', category: 'Добавки' },
+    { sku: 'soup', workshopId: 'factory', category: 'Супы' },
+    { sku: 'drink', workshopId: 'drinks', category: 'Напитки' },
+    { sku: 'legacy', workshopId: null, category: null },
+  ]
+  const totals = workshopTotals(
+    lines,
+    { roll: 5, sauce: 0, soup: 8, drink: 0, legacy: 2 },
+    {
+      days: 7,
+      start: '2026-01-24',
+      end: '2026-01-30',
+      orderQuantities: { roll: 4.5, sauce: 0.5, soup: null, drink: 0 },
+    },
+  )
+
+  expect(totals).toEqual([
+    ['rolls', { quantity: 5, base: 5 }],
+    ['factory', { quantity: 8, base: null }],
+    ['drinks', { quantity: 0, base: 0 }],
+    [null, { quantity: 2, base: null }],
+  ])
+  expect(totals.map(([id]) => workshopName(workshops, id))).toEqual([
+    'Кухня',
+    'Кухня',
+    'drinks',
+    'Цех неизвестен',
+  ])
+})
 
 test('отклонения меньше 0,6 по модулю показаны как ноль', () => {
   expect(deviationForDisplay(0.59)).toBe(0)
@@ -36,184 +166,30 @@ test('предупреждения о дефиците и списании уч�
   expect(orderLineWarning({ ...line, risk: 'unknown' })).toBe('Риск дефицита неизвестен')
 })
 
-test('демо использует местную дату, 77 позиций и сохраняет состояние отдельно для каждой поставки', async () => {
-  const storage = inMemoryStorage()
-  const api = createDemoOrders(storage, undefined, january)
-  const plan = (await api.getPlan('demo'))!
-  expect(plan.orderDate).toBe('2026-01-31')
-  expect(plan.deliveryDate).toBe('2026-02-01')
-  expect(plan.order.lines.filter((line) => line.workshopId === 'TO_GO')).toHaveLength(31)
-  expect(plan.order.lines.filter((line) => line.workshopId === 'FACTORY')).toHaveLength(46)
-  expect(plan.order.lines[0].availableStock).toBe(0)
-  expect(plan.order.lines[1].availableStock).toBeNull()
-
-  const factors = api.addFactor(plan.order.id, {
-    kind: 'offer',
-    name: 'Обеденная акция',
-    start: api.dates[0],
-    end: api.dates[1],
-    sku: firstSku,
-  })
-  expect(factors.at(-1)).toMatchObject({ name: 'Обеденная акция', impact: null })
-  await api.patchDraft(plan.order.id, {
-    version: 1,
-    optionId: 'balance',
-    quantities: { [firstSku]: 0 },
-  })
-
-  const reloaded = createDemoOrders(storage, undefined, january)
-  expect((await reloaded.getPlan('demo'))?.order.quantities[firstSku]).toBe(0)
-  expect((await reloaded.getPlan('demo', api.dates[1]))?.factors?.at(-1)?.name).toBe(
-    'Обеденная акция',
+test('смена варианта передаёт пустой набор правок и использует порции из ответа', async () => {
+  const api = stubOrders()
+  const flow = useSupplyOrder(
+    {
+      ...api,
+      async patchDraft(id, patch) {
+        if (patch.optionId === 'stock') expect(patch.quantities).toEqual({})
+        return api.patchDraft(id, patch)
+      },
+    },
+    branch,
   )
-  expect((await reloaded.getPlan('demo', api.dates[2]))?.factors?.at(-1)?.name).toBe(
-    'Обеденная акция на блюдо',
-  )
-  expect(
-    (await reloaded.getPlan('demo', api.dates[1]))?.order.quantities[firstSku],
-  ).toBeGreaterThan(0)
-})
-
-test('демо различает остатки и базы, хранит дневной дефицит и точные суммы', async () => {
-  const api = createDemoOrders(undefined, undefined, january)
-  const plan = (await api.getPlan('demo'))!
-  const [, unknown, stock] = plan.order.lines
-  expect(unknown).toMatchObject({
-    availableStock: null,
-    expectedShortage: null,
-    expectedWaste: null,
-  })
-  expect(stock.availableStock).toBe(2)
-  expect(plan.comparisonPeriods).toHaveLength(3)
-  for (const period of plan.comparisonPeriods) {
-    expect(period.orderQuantities[unknown.sku]).toBeGreaterThan(0)
-    expect(period.orderQuantities[stock.sku]).toBeNull()
-    expect(period.orderQuantities['demo-004']).toBe(0)
-  }
-  const offer = plan.factors?.find(({ kind }) => kind === 'offer')
-  expect(offer).toMatchObject({ sku: 'demo-004', impact: 2 })
-  expect(offer!.start! < plan.deliveryDate && offer!.end! > plan.deliveryDate).toBe(true)
-
-  const { order } = await api.patchDraft(plan.order.id, {
-    version: 1,
-    optionId: 'balance',
-    quantities: { [firstSku]: 100 },
-  })
-  expect(order.lines[0].risk).toBe('within_threshold')
-  expect(order.lines[0].expectedShortage).toBeGreaterThan(0)
-  const { revenue, lostRevenue, potentialRevenue } = order.metrics!
-  for (const sum of [revenue, lostRevenue, potentialRevenue]) expect(sum).toMatch(/^\d+\.\d{4}$/)
-  expect(BigInt(revenue!.replace('.', '')) + BigInt(lostRevenue!.replace('.', ''))).toBe(
-    BigInt(potentialRevenue!.replace('.', '')),
-  )
-})
-
-test('демо показывает время цехов в CSV и возвращает статусы прежних заявок', async () => {
-  const storage = inMemoryStorage()
-  const api = createDemoOrders(storage, undefined, january)
-  const plans = await Promise.all(api.dates.map((date) => api.getPlan('demo', date)))
-  const split = plans.find((plan) => plan?.deliveryTimesByWorkshop.TO_GO === '09:00')!
-  const partial = plans.find((plan) => plan?.deliveryTimesByWorkshop.FACTORY === null)!
-  expect(split.deliveryTime).toBeNull()
-  expect(partial.deliveryTime).toBeNull()
-  expect(plans.some((plan) => plan?.deliveryTime === '10:00')).toBe(true)
-
-  const confirmed = await api.confirm(split.order.id, split.order.version, {
-    risk_unknown: 'Резерв',
-  })
-  expect(confirmed.submissions.map(({ status }) => status)).toEqual(['queued', 'queued'])
-  const refreshed = await api.getOrder(split.order.id)
-  expect(refreshed.submissions.map(({ id }) => id)).toEqual(
-    confirmed.submissions.map(({ id }) => id),
-  )
-  expect(
-    Object.fromEntries(refreshed.submissions.map((item) => [item.workshopId, item])),
-  ).toMatchObject({
-    TO_GO: { status: 'registered', documentNumber: 'ДЕМО-TO_GO' },
-    FACTORY: { status: 'unknown', errorCode: 'lookup_unavailable' },
-  })
-  expect((await api.confirm(split.order.id, split.order.version)).submissions).toEqual(
-    refreshed.submissions,
-  )
-  const saved = await createDemoOrders(storage, undefined, january).getOrderPlan(split.order.id)
-  expect(saved.order.submissions).toEqual(refreshed.submissions)
-  expect(orderCsv(saved)).toContain('"09:00";"Цех роллов"')
-  expect(orderCsv(saved)).toContain('"11:30";"Фабрика"')
-
-  const withoutFactory = Object.fromEntries(
-    partial.order.lines
-      .filter(({ workshopId }) => workshopId === 'FACTORY')
-      .map(({ sku }) => [sku, 0]),
-  )
-  const patched = await api.patchDraft(partial.order.id, {
-    version: partial.order.version,
-    optionId: partial.order.optionId!,
-    quantities: withoutFactory,
-  })
-  expect(patched.deliveryTime).toBe('10:00')
-})
-
-test('обновление демо переносит ручной ноль и сохраняет старый подтверждённый итог', async () => {
-  const storage = inMemoryStorage()
-  const api = createDemoOrders(storage, undefined, january)
-  const { order } = (await api.getPlan('demo'))!
-  const { order: edited } = await api.patchDraft(order.id, {
-    version: 1,
-    optionId: 'balance',
-    quantities: { [firstSku]: 0 },
-  })
-  const key = 'vzuh-supply-demo-v1:' + order.id
-  const previous = { ...edited, calculationId: order.id + '-calc' }
-  storage.setItem(key, JSON.stringify({ draft: previous }))
-
-  const migrated = await createDemoOrders(storage, undefined, january).getOrderPlan(order.id)
-  expect(migrated.order).toMatchObject({
-    version: edited.version + 1,
-    calculationId: edited.calculationId,
-    manualQuantities: { [firstSku]: 0 },
-    previousMetrics: null,
-    previousWarnings: null,
-  })
-  expect(migrated.order.quantities[firstSku]).toBe(0)
-
-  const archived = { ...previous, status: 'confirmed' }
-  storage.setItem(key, JSON.stringify({ draft: archived }))
-  const reopened = await createDemoOrders(storage, undefined, january).getOrderPlan(order.id)
-  expect(reopened.order).toEqual(archived)
-  expect(reopened.deliveryTimesByWorkshop).toEqual({ TO_GO: '10:00', FACTORY: '10:00' })
-})
-
-test('смена варианта сбрасывает предыдущие правки, оценки используют один расчёт', async () => {
-  const api = createDemoOrders(undefined, undefined, january)
-  const plan = (await api.getPlan('demo'))!
-  const original = plan.options.find((item) => item.id === 'balance')!
-  const { order: saved } = await api.patchDraft(plan.order.id, {
-    version: 1,
-    optionId: 'balance',
-    quantities: { [firstSku]: 0, [secondSku]: 2 },
-  })
-  expect(saved.calculationId).toBe(plan.order.calculationId)
-  expect(saved.quantities[firstSku]).toBe(0)
-  expect(saved.manualQuantities[firstSku]).toBe(0)
-  expect(saved.reasonKinds).toContain('risk_above_threshold')
-
-  const { order: changed } = await api.patchDraft(plan.order.id, {
-    version: 2,
-    optionId: 'stock',
-    quantities: { [secondSku]: 0 },
-  })
-  const stock = plan.options.find((item) => item.id === 'stock')!
-  expect(changed.quantities[firstSku]).toBe(stock.quantities[firstSku])
-  expect(changed.manualQuantities).toEqual({ [secondSku]: 0 })
-  expect(changed.previousMetrics).toEqual(saved.metrics)
-  expect((await api.getPlan('demo'))?.options.find((item) => item.id === 'balance')).toEqual(
-    original,
-  )
+  await flow.load()
+  flow.setQuantity(firstSku, '0')
+  await flow.openReview()
+  expect(flow.order.value?.manualQuantities).toEqual({ [firstSku]: 0 })
+  await flow.switchOption('stock')
+  expect(flow.order.value?.manualQuantities).toEqual({})
+  expect(flow.order.value?.quantities).toEqual({ [firstSku]: 12, [secondSku]: 6 })
 })
 
 test('конфликт сохраняет ноль и требует заново проверить актуальную версию', async () => {
-  const api = createDemoOrders(undefined, undefined, january)
-  const flow = useSupplyOrder(api, 'demo')
+  const api = stubOrders()
+  const flow = useSupplyOrder(api, branch)
   await flow.load()
   const before = flow.order.value!
   flow.setQuantity(firstSku, '0')
@@ -237,7 +213,7 @@ test('конфликт сохраняет ноль и требует занов�
 })
 
 test('закрытие редактирования той же версии перечитывает план и сохраняет ввод', async () => {
-  const base = createDemoOrders(undefined, undefined, january)
+  const base = stubOrders()
   let writes = 0
   let reads = 0
   const flow = useSupplyOrder(
@@ -252,7 +228,7 @@ test('закрытие редактирования той же версии п�
         return { ...(await base.getOrderPlan(id)), canEdit: false }
       },
     },
-    'demo',
+    branch,
   )
   await flow.load()
   flow.setQuantity(firstSku, '0')
@@ -270,12 +246,12 @@ test('закрытие редактирования той же версии п�
 })
 
 test('повтор фактора после разбора версии использует новый ключ и тот же ввод', async () => {
-  const base = createDemoOrders(undefined, undefined, january)
+  const base = stubOrders()
   const factor = {
     kind: 'event' as const,
     name: 'Ярмарка',
-    start: base.dates[0],
-    end: base.dates[0],
+    start: planFixture().deliveryDate,
+    end: planFixture().deliveryDate,
     sku: null,
   }
   const attempts: string[] = []
@@ -297,7 +273,7 @@ test('повтор фактора после разбора версии исп�
         return { factorId: 'festival', plan: await base.getOrderPlan(id) }
       },
     },
-    'demo',
+    branch,
   )
   await flow.load()
   expect(await flow.addDemandFactor(factor)).toBe(false)
@@ -309,7 +285,7 @@ test('повтор фактора после разбора версии исп�
 })
 
 test('недоступная версия при конфликте блокирует сохранение до повторного чтения', async () => {
-  const base = createDemoOrders(undefined, undefined, january)
+  const base = stubOrders()
   let unavailable = true
   const flow = useSupplyOrder(
     {
@@ -319,7 +295,7 @@ test('недоступная версия при конфликте блокир
         return base.getOrder(id)
       },
     },
-    'demo',
+    branch,
   )
   await flow.load()
   const before = flow.order.value!
@@ -338,9 +314,13 @@ test('недоступная версия при конфликте блокир
 })
 
 test('итог сохраняет подтверждённые порции без данных предыдущего расчёта', async () => {
-  const api = createDemoOrders(undefined, undefined, january)
-  const original = (await api.getPlan('demo'))!
-  const nextDay = (await api.getPlan('demo', api.dates[1]))!
+  const api = stubOrders()
+  const original = (await api.getPlan(branch))!
+  const nextDay = {
+    ...original,
+    deliveryDate: '2026-02-02',
+    order: { ...original.order, id: 'order-2' },
+  }
   const confirmed = {
     ...original.order,
     version: original.order.version + 1,
@@ -370,7 +350,7 @@ test('итог сохраняет подтверждённые порции бе
         throw new ApiError(409, 'version_conflict')
       },
     },
-    'demo',
+    branch,
   )
   await flow.load()
   await flow.openReview()
@@ -415,41 +395,39 @@ test('итог сохраняет подтверждённые порции бе
 })
 
 test('разные риски требуют отдельных причин, подтверждённая версия закрыта для правок и открывается после перезагрузки', async () => {
-  const storage = inMemoryStorage()
-  const api = createDemoOrders(storage, undefined, january)
-  const plans = await Promise.all(api.dates.map((date) => api.getPlan('demo', date)))
-  const plan = plans.find((item) => item?.recommendedId === null)!
-  expect(plan.recommendationReason).toBe('unknown_popular_risk')
-  const flow = useSupplyOrder(api, 'demo')
-  await flow.load(plan.deliveryDate)
-  await flow.switchOption('lean')
+  const api = stubOrders(['risk_above_threshold', 'risk_unknown'])
+  const calls: unknown[] = []
+  const flow = useSupplyOrder(
+    {
+      ...api,
+      confirm(id, version, reasons) {
+        calls.push(reasons)
+        return api.confirm(id, version, reasons)
+      },
+    },
+    branch,
+  )
+  await flow.load()
   await flow.openReview()
-  const revision = flow.order.value!
-  expect(revision.reasonKinds).toEqual(['risk_above_threshold', 'risk_unknown'])
-  await expect(
-    api.confirm(revision.id, revision.version, {
-      risk_above_threshold: 'Проверен остаток',
-    }),
-  ).rejects.toMatchObject({ status: 422 })
   flow.reasons.value.risk_above_threshold = 'Проверен остаток'
   await flow.confirm()
+  expect(calls).toHaveLength(0)
   expect(flow.order.value?.status).toBe('draft')
+
   flow.reasons.value.risk_unknown = 'Есть резерв'
   await flow.confirm()
+  expect(calls).toEqual([{ risk_above_threshold: 'Проверен остаток', risk_unknown: 'Есть резерв' }])
   expect(flow.order.value?.status).toBe('confirmed')
-  expect(flow.order.value?.submissions).toHaveLength(2)
-  expect((await api.confirm(revision.id, revision.version)).submissions).toEqual(
-    flow.order.value?.submissions,
-  )
-  await expect(
-    api.patchDraft(revision.id, { version: revision.version, optionId: 'lean', quantities: {} }),
-  ).rejects.toMatchObject({ status: 409 })
-  const reloaded = createDemoOrders(storage, undefined, january)
-  expect((await reloaded.getPlan('demo', plan.deliveryDate))?.order.status).toBe('confirmed')
+  flow.setQuantity(firstSku, '1')
+  expect(flow.pending.value).toEqual({})
+
+  const reloaded = useSupplyOrder(api, branch, flow.order.value?.id)
+  await reloaded.load()
+  expect(reloaded.order.value?.status).toBe('confirmed')
 })
 
 test('если ответ подтверждения потерян, черновик блокируется до ожидаемого GET и POST не повторяется', async () => {
-  const base = createDemoOrders(undefined, undefined, january)
+  const base = stubOrders()
   let calls = 0
   let available = false
   const flow = useSupplyOrder(
@@ -463,7 +441,7 @@ test('если ответ подтверждения потерян, черно�
       getOrder: (id) =>
         available ? base.getOrder(id) : Promise.reject(new ApiError(null, 'network')),
     },
-    'demo',
+    branch,
   )
   await flow.load()
   await flow.openReview()
@@ -479,7 +457,7 @@ test('если ответ подтверждения потерян, черно�
 })
 
 test('после потери ответа чтение той же версии черновика разрешает повторное подтверждение', async () => {
-  const base = createDemoOrders(undefined, undefined, january)
+  const base = stubOrders()
   let confirmations = 0
   let reads = 0
   const flow = useSupplyOrder(
@@ -495,7 +473,7 @@ test('после потери ответа чтение той же версии
         return base.getOrder(id)
       },
     },
-    'demo',
+    branch,
   )
   await flow.load()
   await flow.openReview()
@@ -519,8 +497,8 @@ test('после потери ответа чтение той же версии
 })
 
 test('CSV содержит только подтверждённые ненулевые порции и экранирует имена', async () => {
-  const api = createDemoOrders(undefined, undefined, january)
-  const plan = (await api.getPlan('demo'))!
+  const api = stubOrders()
+  const plan = (await api.getPlan(branch))!
   expect(orderCsv(plan)).toBeNull()
   const { order: draft } = await api.patchDraft(plan.order.id, {
     version: 1,
@@ -538,44 +516,33 @@ test('CSV содержит только подтверждённые ненул�
   expect(csv).toContain('"' + draft.lines[1].name + '";"1";"шт."')
 })
 
-test('риск 2 из 20 допустим, а пустая заявка после обнуления остаётся черновиком', async () => {
-  const api = createDemoOrders(undefined, undefined, january)
-  const plans = await Promise.all(api.dates.map((date) => api.getPlan('demo', date)))
-  const plan = plans.find((item) => item?.recommendedId !== null)!
-  const { order: lean } = await api.patchDraft(plan.order.id, {
-    version: 1,
-    optionId: 'lean',
-    quantities: {},
-  })
-  expect(lean.reasonKinds).toContain('risk_above_threshold')
-  const { order: balance } = await api.patchDraft(plan.order.id, {
-    version: 2,
-    optionId: 'balance',
-    quantities: {},
-  })
-  expect(balance.reasonKinds).toEqual([])
-
-  const flow = useSupplyOrder(api, 'demo')
-  await flow.load(plan.deliveryDate)
-  for (const { sku } of balance.lines) flow.setQuantity(sku, '0')
+test('пустая заявка после обнуления остаётся черновиком и не отправляется', async () => {
+  const api = stubOrders()
+  const flow = useSupplyOrder(
+    {
+      ...api,
+      async confirm() {
+        throw new Error('Пустая заявка не должна отправляться')
+      },
+    },
+    branch,
+  )
+  await flow.load()
+  flow.setQuantity(firstSku, '0')
+  flow.setQuantity(secondSku, '0')
   await flow.openReview()
   expect(flow.total.value).toBe(0)
   expect(flow.review.value).toBe(true)
   await flow.confirm()
   expect(flow.order.value?.status).toBe('draft')
-  const empty = flow.order.value!
-  await expect(api.confirm(empty.id, empty.version)).rejects.toMatchObject({
-    status: 422,
-    code: 'empty_order',
-  })
 })
 
 test('потерянный PATCH сверяет порции по ID и не отправляет повторный запрос', async () => {
-  const base = createDemoOrders(undefined, undefined, january)
+  const base = stubOrders()
   let writes = 0
   let snapshotReady = false
   let openedId = ''
-  const plan = (await base.getPlan('demo'))!
+  const plan = (await base.getPlan(branch))!
   const flow = useSupplyOrder(
     {
       ...base,
@@ -590,7 +557,7 @@ test('потерянный PATCH сверяет порции по ID и не о�
         throw new ApiError(null, 'network')
       },
     },
-    'demo',
+    branch,
   )
   await flow.load()
   flow.setQuantity(firstSku, '0')
