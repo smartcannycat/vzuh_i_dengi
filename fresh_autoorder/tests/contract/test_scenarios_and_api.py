@@ -251,6 +251,7 @@ class ScenariosAndServiceContractTests(unittest.TestCase):
                 postgres_db="test",
                 postgres_user="test",
                 postgres_password="",
+                allow_unauthenticated=True,
             )
             container = build_container(settings)
             self.assertEqual(container.state_repo.champion_version, ver)

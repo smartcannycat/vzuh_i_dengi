@@ -1,18 +1,45 @@
-"""Settings for the isolated development stack."""
+"""Settings for the backend service."""
 
 import os
 
 from celery.schedules import crontab
 
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_list(name: str, default: list[str]) -> list[str]:
+    raw = os.environ.get(name, "").replace(",", " ").split()
+    return raw if raw else default
+
+
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG = False
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "api", "[::1]"]
-CSRF_TRUSTED_ORIGINS = os.environ.get("CSRF_TRUSTED_ORIGINS", "").split()
+ALLOWED_HOSTS = _env_list(
+    "DJANGO_ALLOWED_HOSTS", ["localhost", "127.0.0.1", "api", "[::1]"]
+)
+CSRF_TRUSTED_ORIGINS = _env_list("CSRF_TRUSTED_ORIGINS", [])
+USE_HTTPS_PROXY = _env_bool("USE_HTTPS_PROXY", default=False)
+if USE_HTTPS_PROXY:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SECURE = _env_bool("SESSION_COOKIE_SECURE", default=USE_HTTPS_PROXY)
 SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SECURE = _env_bool("CSRF_COOKIE_SECURE", default=USE_HTTPS_PROXY)
 CSRF_COOKIE_SAMESITE = "Lax"
 SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+_hsts_raw = os.environ.get("SECURE_HSTS_SECONDS", "").strip()
+SECURE_HSTS_SECONDS = (
+    int(_hsts_raw) if _hsts_raw else (31536000 if USE_HTTPS_PROXY else 0)
+)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = USE_HTTPS_PROXY
 X_FRAME_OPTIONS = "DENY"
+ENABLE_API_DOCS = _env_bool("ENABLE_API_DOCS", default=True)
 ROOT_URLCONF = "backend.config.urls"
 INSTALLED_APPS = [
     "django.contrib.contenttypes",

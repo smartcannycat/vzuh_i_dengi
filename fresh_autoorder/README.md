@@ -20,14 +20,14 @@
 - **PostgreSQL 17 + Alembic:** хранение запусков `forecast_runs`, позиций `forecast_items`, состояний `cqr_calibration_state`, профилей `hourly_profile_wh`, метаданных `model_registry_meta`, журнала `dq_audit_log` и правок `feedback_override_log`.
 - **Playground и наблюдаемость:** интерактивный web Playground на `/`, Swagger `/docs`, `/health/live`, `/health/ready`, Prometheus `/metrics`, `X-Request-ID`, опциональный `Authorization: Bearer`.
 
-## Автономный запуск (Docker Compose + PostgreSQL 17)
+## Запуск (Docker Compose + PostgreSQL 17)
 
-Из корня репозитория `vzuh_i_dengi`:
+Из корня репозитория `vzuh_i_dengi` (ML-профиль корневого `compose.yaml`):
 
 ```sh
-cp fresh_autoorder/.env.example fresh_autoorder/.env
-docker compose -f fresh_autoorder/compose.yaml up --build -d
-docker compose -f fresh_autoorder/compose.yaml ps
+cp .env.example .env
+docker compose --profile ml up --build -d
+docker compose --profile ml ps
 ```
 
 При старте контейнера `ml-autoorder` (порт `:8001`) автоматически применяются миграции `alembic upgrade head` в `ml-db`, загружается Champion-модель из `artifacts/models/` и запускается Uvicorn.

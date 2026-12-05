@@ -434,7 +434,7 @@ class HighsMilpSolver:
             expected_nv_loss_rub="0.00",
             guardrail_flags={it.sku_id: "NORMAL" for it in items},
             shelf_allocated_vol=0.0,
-            mov_satisfied_by_workshop={ws: False for ws in mov_map},
+            mov_satisfied_by_workshop=dict.fromkeys(mov_map, False),
         )
 
     def _finalize_outcome(

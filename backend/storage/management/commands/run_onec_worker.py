@@ -1,9 +1,10 @@
 import logging
+import signal
+import threading
 from pathlib import Path
-from time import sleep
 
 from django.core.management.base import BaseCommand
-from django.db import OperationalError, close_old_connections
+from django.db import DatabaseError, InterfaceError, close_old_connections
 
 from backend.adapters.onec import OneCSimulator
 from backend.jobs.queue import process_next
@@ -22,17 +23,30 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         simulator = OneCSimulator(options["database_file"])
-        while True:
+        stop_event = threading.Event()
+        if (
+            not options["once"]
+            and threading.current_thread() is threading.main_thread()
+        ):
+
+            def _request_stop(signum, _frame):
+                logger.info("Received signal %s; stopping 1C transfer worker", signum)
+                stop_event.set()
+
+            signal.signal(signal.SIGTERM, _request_stop)
+            signal.signal(signal.SIGINT, _request_stop)
+
+        while not stop_event.is_set():
             close_old_connections()
             try:
                 processed = process_next(simulator, resend_if_missing=True)
-            except OperationalError:
+            except (DatabaseError, InterfaceError):
                 if options["once"]:
                     raise
                 logger.warning("Transfer queue database unavailable")
-                sleep(2)
+                stop_event.wait(2)
                 continue
             if not processed:
                 if options["once"]:
                     return
-                sleep(1)
+                stop_event.wait(1)
