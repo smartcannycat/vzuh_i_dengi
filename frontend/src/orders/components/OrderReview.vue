@@ -4,6 +4,7 @@ import { date, money, number } from '../format'
 import { reasonLabels, type OrderOption, type OrderPlan, type ReasonKind } from '../types'
 import OrderModal from './OrderModal.vue'
 import OrderIcon from './OrderIcon.vue'
+import ReconciliationReport from '../../analytics/components/ReconciliationReport.vue'
 
 const props = defineProps<{
   plan: OrderPlan
@@ -127,28 +128,33 @@ const context = computed(
         </li>
       </ul>
     </section>
-    <section
-      v-if="!confirmed && order.metrics && order.previousMetrics"
-      class="supply-review-section"
-    >
+    <section v-if="!confirmed && order.metrics" class="supply-review-section">
       <h3>Оценка заказа</h3>
       <dl class="supply-review-lines review-evaluation">
         <div>
           <dt>Финансовый результат</dt>
           <dd>
-            {{ money(order.previousMetrics.margin, 2) }} → {{ money(order.metrics.margin, 2) }}
+            <template v-if="order.previousMetrics"
+              >{{ money(order.previousMetrics.margin, 2) }} →
+            </template>
+            {{ money(order.metrics.margin, 2) }}
           </dd>
         </div>
         <div>
           <dt>Выручка</dt>
           <dd>
-            {{ money(order.previousMetrics.revenue, 2) }} → {{ money(order.metrics.revenue, 2) }}
+            <template v-if="order.previousMetrics"
+              >{{ money(order.previousMetrics.revenue, 2) }} →
+            </template>
+            {{ money(order.metrics.revenue, 2) }}
           </dd>
         </div>
         <div>
           <dt>Стоимость списаний</dt>
           <dd>
-            {{ money(order.previousMetrics.wasteCost, 2) }} →
+            <template v-if="order.previousMetrics"
+              >{{ money(order.previousMetrics.wasteCost, 2) }} →
+            </template>
             {{ money(order.metrics.wasteCost, 2) }}
           </dd>
         </div>
@@ -193,6 +199,13 @@ const context = computed(
       </ul>
       <p v-else class="muted">Нет данных об отправке.</p>
     </section>
+    <ReconciliationReport
+      v-if="confirmed && !demo"
+      :key="`${order.id}/${order.version}`"
+      :branch-id="plan.branchId"
+      :order="order"
+      :workshops="plan.workshops"
+    />
     <p v-if="confirmed && demo" class="supply-delivery-note muted">
       {{
         storageError

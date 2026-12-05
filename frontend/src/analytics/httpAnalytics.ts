@@ -5,13 +5,17 @@ import type {
   AnalyticsOverview,
   AnalyticsPeriod,
   AnalyticsProduct,
+  AnalyticsProductDeliveries,
   AnalyticsProductDetail,
   AnalyticsProducts,
   AnalyticsRecommendations,
   OverviewFinancials,
+  ObservedUnits,
   RecommendationRow,
+  RecommendationScope,
   SalesSeries,
 } from './types'
+import { recommendationScopes, writeoffCategories } from './types'
 
 type Check<T> = (value: unknown) => value is T
 
@@ -32,11 +36,22 @@ function nullable<T>(check: Check<T>): Check<T | null> {
   return (value): value is T | null => value === null || check(value)
 }
 
+function optional<T>(check: Check<T>): Check<T | undefined> {
+  return (value): value is T | undefined => value === undefined || check(value)
+}
+
+function oneOf<T extends string>(values: readonly T[]): Check<T> {
+  return (value): value is T => values.some((entry) => entry === value)
+}
+
 const text: Check<string> = (v): v is string => typeof v === 'string' && v.trim().length > 0
 const flag: Check<boolean> = (v): v is boolean => typeof v === 'boolean'
 const numeric: Check<number> = (v): v is number => typeof v === 'number' && Number.isFinite(v)
 const units: Check<number> = (v): v is number => numeric(v) && v >= 0
 const count: Check<number> = (v): v is number => units(v) && Number.isSafeInteger(v)
+const integer: Check<number> = (v): v is number => numeric(v) && Number.isSafeInteger(v)
+const dateTime: Check<string> = (v): v is string =>
+  typeof v === 'string' && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v))
 const percent: Check<number> = (v): v is number => units(v) && v <= 100
 const rubles: Check<string> = (v): v is string => typeof v === 'string' && /^-?\d+\.\d{4}$/.test(v)
 const date: Check<string> = (v): v is string => {
@@ -56,10 +71,78 @@ const context = {
 }
 const productId = { sku: text, name: text }
 const profit = { profit_rub: nullable(rubles), profit_estimated: flag }
+const scope = oneOf(recommendationScopes)
+const coverage = oneOf(['none', 'partial', 'complete'] as const)
+const dayCoverageShape = record({ covered_days: count, complete_days: count })
+const dayCoverage: typeof dayCoverageShape = (value): value is import('./types').DayCoverage =>
+  dayCoverageShape(value) && value.complete_days <= value.covered_days
+const dailySale = record({
+  date,
+  sold_units: units,
+  coverage: optional(oneOf(['partial', 'complete'] as const)),
+})
+const writeoff = {
+  units: nullable(units),
+  cost_rub: nullable(rubles),
+  coverage: optional(record({ units: dayCoverage, cost_rub: dayCoverage })),
+}
+const observed = record({ units: nullable(integer), coverage })
+const observedUnits: typeof observed = (v): v is ObservedUnits =>
+  observed(v) && (v.coverage === 'none') === (v.units === null)
+const fulfillment = record({
+  ordered: observedUnits,
+  shipped: observedUnits,
+  received: observedUnits,
+  shortfall_units: nullable(count),
+  reconciliation_status: optional(oneOf(['unknown', 'open', 'closed', 'not_applicable'] as const)),
+})
+const availability = record({
+  coverage: optional(coverage),
+  stockout_days: nullable(count),
+  unavailable_minutes: nullable(units),
+  observed_minutes: nullable(units),
+  expected_minutes: nullable(units),
+})
+const salesMix = record({
+  full_price_units: nullable(units),
+  promo_units: nullable(units),
+  markdown_units: nullable(units),
+  returned_units: nullable(units),
+  net_sold_units: nullable(numeric),
+  coverage: optional(
+    record({
+      full_price_units: dayCoverage,
+      promo_units: dayCoverage,
+      markdown_units: dayCoverage,
+      returned_units: dayCoverage,
+      net_sold_units: dayCoverage,
+    }),
+  ),
+})
+const deliveryResult = record({
+  window_from: nullable(dateTime),
+  window_to: nullable(dateTime),
+  expected_days: nullable(count),
+  covered_days: count,
+  sold: observedUnits,
+  written: observedUnits,
+  sold_out: nullable(flag),
+  availability,
+  outcome: nullable(oneOf(['sold_through', 'stockout_or_writeoff'] as const)),
+})
 const salesSeries = record<SalesSeries>({
   covered_days: count,
+  complete_days: optional(count),
   total_units: nullable(units),
-  buckets: array(record({ ...periodFields, sold_units: nullable(units) }), 7),
+  buckets: array(
+    record({
+      ...periodFields,
+      sold_units: nullable(units),
+      covered_days: optional(count),
+      complete_days: optional(count),
+    }),
+    7,
+  ),
 })
 function wholeOrUnknown(value: number | null) {
   return value === null || count(value)
@@ -77,6 +160,7 @@ function validSeries(series: SalesSeries, period: AnalyticsPeriod, wholeUnits: b
     (!wholeUnits ||
       (wholeOrUnknown(series.total_units) && known.every((bucket) => count(bucket.sold_units)))) &&
     series.covered_days <= days &&
+    (series.complete_days === undefined || series.complete_days <= series.covered_days) &&
     (series.covered_days === 0) === (series.total_units === null) &&
     series.buckets.length === Math.ceil(days / span) &&
     series.buckets.every(
@@ -87,8 +171,52 @@ function validSeries(series: SalesSeries, period: AnalyticsPeriod, wholeUnits: b
   )
 }
 
+const writeoffs = {
+  written_units: nullable(units),
+  writeoff_cost_rub: nullable(rubles),
+  causes: array(
+    record({
+      name: text,
+      ...writeoff,
+      cause_code: optional(text),
+      category: optional(oneOf(writeoffCategories)),
+      is_spoilage: optional(nullable(flag)),
+    }),
+  ),
+  writeoffs_by_category: optional(
+    record({
+      surplus: record(writeoff),
+      damage: record(writeoff),
+      marketing: record(writeoff),
+      staff_meals: record(writeoff),
+      other: record(writeoff),
+      unclassified: record(writeoff),
+    }),
+  ),
+  spoilage_signal: nullable(
+    record({
+      title: text,
+      cause_code: optional(text),
+      units,
+      cost_rub: rubles,
+      share_percent: percent,
+      total_units: units,
+      total_cost_rub: rubles,
+    }),
+  ),
+}
 const financials = record<OverviewFinancials>({
   covered_days: count,
+  coverage: optional(
+    record({
+      revenue_rub: dayCoverage,
+      discount_rub: dayCoverage,
+      receipts: dayCoverage,
+      profit_rub: dayCoverage,
+      sold_units: dayCoverage,
+      sold_above_99_units: dayCoverage,
+    }),
+  ),
   revenue_rub: nullable(rubles),
   discount_rub: nullable(rubles),
   discount_percent: nullable(percent),
@@ -99,19 +227,7 @@ const financials = record<OverviewFinancials>({
   profit_total_products: count,
   sold_units: nullable(units),
   sold_above_99_units: nullable(units),
-  written_units: nullable(units),
-  writeoff_cost_rub: nullable(rubles),
-  causes: array(record({ name: text, units: nullable(units), cost_rub: nullable(rubles) })),
-  spoilage_signal: nullable(
-    record({
-      title: text,
-      units,
-      cost_rub: rubles,
-      share_percent: percent,
-      total_units: units,
-      total_cost_rub: rubles,
-    }),
-  ),
+  ...writeoffs,
 })
 function validFinancials(info: OverviewFinancials, mode: AnalyticsContext['data_mode']) {
   if (
@@ -130,6 +246,34 @@ function validFinancials(info: OverviewFinancials, mode: AnalyticsContext['data_
 
 const overview = record<AnalyticsOverview>({
   ...context,
+  writeoffs: optional(
+    record({
+      ...writeoffs,
+      coverage: record({ written_units: dayCoverage, writeoff_cost_rub: dayCoverage }),
+    }),
+  ),
+  daily_actual: optional(array(dailySale)),
+  forecast_comparison: optional(
+    record({
+      comparable_days: count,
+      actual_units: nullable(units),
+      forecast_units: nullable(units),
+    }),
+  ),
+  sales_mix: optional(salesMix),
+  popular_availability: optional(availability),
+  fulfillment: optional(fulfillment),
+  forecast_sources: optional(
+    array(
+      record({
+        date,
+        calculation_id: text,
+        issued_at: dateTime,
+        as_of: dateTime,
+        sold_units: units,
+      }),
+    ),
+  ),
   financials: nullable(financials),
   actual: salesSeries,
   forecast: salesSeries,
@@ -141,6 +285,18 @@ const overview = record<AnalyticsOverview>({
 })
 const product = record<AnalyticsProduct>({
   ...productId,
+  coverage: optional(
+    record({
+      sold_units: dayCoverage,
+      revenue_rub: dayCoverage,
+      profit_rub: dayCoverage,
+      written_units: dayCoverage,
+      spoiled_units: dayCoverage,
+    }),
+  ),
+  fulfillment: optional(fulfillment),
+  written_units: optional(nullable(units)),
+  availability: optional(availability),
   sold_units: nullable(units),
   revenue_rub: nullable(rubles),
   change_percent: nullable(numeric),
@@ -155,9 +311,26 @@ const products = record<AnalyticsProducts>({
 const detail = record<AnalyticsProductDetail>({
   ...context,
   ...productId,
+  fulfillment: optional(fulfillment),
+  sales_mix: optional(salesMix),
+  written_units: optional(nullable(units)),
+  spoiled_units: optional(nullable(units)),
+  writeoff_cost_rub: optional(nullable(rubles)),
+  availability: optional(availability),
+  daily_sales: optional(array(dailySale)),
+  writeoff_coverage: optional(
+    record({
+      written_units: dayCoverage,
+      spoiled_units: dayCoverage,
+      writeoff_cost_rub: dayCoverage,
+    }),
+  ),
   financials: nullable(
     record({
       covered_days: count,
+      coverage: optional(
+        record({ revenue_rub: dayCoverage, discount_rub: dayCoverage, profit_rub: dayCoverage }),
+      ),
       revenue_rub: nullable(rubles),
       discount_rub: nullable(rubles),
       ...profit,
@@ -179,8 +352,14 @@ const recommendation = record<RecommendationRow>({
   ...productId,
   order_id: text,
   delivery_date: date,
-  recommended_units: count,
+  recommended_units: nullable(count),
   ordered_units: count,
+  order_version: optional(count),
+  calculation_id: optional(nullable(text)),
+  selected_option_units: optional(nullable(count)),
+  model_recommended_units: optional(nullable(count)),
+  fulfillment: optional(fulfillment),
+  delivery_result: optional(nullable(deliveryResult)),
   result: nullable(
     record({
       sold_units: nullable(count),
@@ -194,12 +373,55 @@ const recommendation = record<RecommendationRow>({
 })
 const recommendations = record<AnalyticsRecommendations>({
   ...context,
+  scope: optional(scope),
+  model_changed_orders: optional(count),
+  model_changed_positions: optional(count),
+  model_comparable_positions: optional(count),
   confirmed_orders: count,
+  confirmed_positions: optional(count),
+  manual_comparable_positions: optional(count),
   changed_orders: count,
   changed_positions: count,
   items: array(recommendation, 100),
   next_cursor: nullable(text),
 })
+
+const deliveries = record<AnalyticsProductDeliveries>({
+  ...context,
+  sku: text,
+  items: array(
+    record({
+      order_id: text,
+      order_version: count,
+      delivery_date: date,
+      workshop_id: nullable(text),
+      fulfillment,
+      delivery_result: nullable(deliveryResult),
+      receipts: nullable(
+        array(record({ receipt_id: text, received_at: dateTime, units: nullable(count) })),
+      ),
+    }),
+    100,
+  ),
+  next_cursor: nullable(text),
+})
+
+function inPeriod(date: string, period: AnalyticsPeriod) {
+  return date >= period.from && date <= period.to
+}
+
+function validDatedRows(
+  rows: { date: string; sold_units: number }[],
+  period: AnalyticsPeriod,
+  whole = false,
+) {
+  return rows.every(
+    (row, i) =>
+      inPeriod(row.date, period) &&
+      (i === 0 || rows[i - 1].date < row.date) &&
+      (!whole || count(row.sold_units)),
+  )
+}
 
 export function createHttpAnalytics(fetcher?: typeof fetch): AnalyticsApi {
   const request = createHttp(fetcher)
@@ -210,6 +432,7 @@ export function createHttpAnalytics(fetcher?: typeof fetch): AnalyticsApi {
     check: Check<T>,
     selection?: AnalyticsPeriod,
     cursor?: string,
+    requestedScope?: RecommendationScope,
   ): Promise<T> {
     const path = '/api/v1/branches/' + encodeURIComponent(branchId) + '/analytics/' + resource
     const query = new URLSearchParams()
@@ -218,6 +441,7 @@ export function createHttpAnalytics(fetcher?: typeof fetch): AnalyticsApi {
       query.set('to', selection.to)
     }
     if (cursor) query.set('cursor', cursor)
+    if (requestedScope && requestedScope !== 'manual') query.set('scope', requestedScope)
     const { body, status } = await request(query.size ? path + '?' + query : path)
     if (
       status !== 200 ||
@@ -236,6 +460,9 @@ export function createHttpAnalytics(fetcher?: typeof fetch): AnalyticsApi {
         (result.financials && !validFinancials(result.financials, result.data_mode)) ||
         !validSeries(result.actual, result.period, result.data_mode === 'live') ||
         !validSeries(result.forecast, result.period, false) ||
+        (result.forecast_sources && !validDatedRows(result.forecast_sources, result.period)) ||
+        (result.daily_actual &&
+          !validDatedRows(result.daily_actual, result.period, result.data_mode === 'live')) ||
         (result.data_mode === 'live' && result.leaders.sold.some((row) => !count(row.sold_units)))
       ) {
         throw new ApiError(200, 'invalid_response')
@@ -249,10 +476,9 @@ export function createHttpAnalytics(fetcher?: typeof fetch): AnalyticsApi {
           (result.data_mode === 'live' &&
             (!wholeOrUnknown(row.sold_units) || !wholeOrUnknown(row.spoiled_units))) ||
           (result.mode === 'history' &&
-            (row.sold_units === null ||
+            ((!row.fulfillment && (row.sold_units === null || row.spoiled_units !== null)) ||
               row.revenue_rub !== null ||
               row.change_percent !== null ||
-              row.spoiled_units !== null ||
               row.profit_rub !== null)),
       )
       if (invalidRow || new Set(result.items.map(({ sku }) => sku)).size !== result.items.length) {
@@ -265,6 +491,8 @@ export function createHttpAnalytics(fetcher?: typeof fetch): AnalyticsApi {
       if (
         result.sku !== sku ||
         !validSeries(result.history, result.period, result.data_mode === 'live') ||
+        (result.daily_sales &&
+          !validDatedRows(result.daily_sales, result.period, result.data_mode === 'live')) ||
         (result.data_mode === 'live' &&
           result.financials &&
           (!wholeOrUnknown(result.financials.written_units) ||
@@ -274,21 +502,52 @@ export function createHttpAnalytics(fetcher?: typeof fetch): AnalyticsApi {
       }
       return result
     },
-    async getRecommendations(branchId, selection, cursor) {
-      const result = await get(branchId, 'recommendations', recommendations, selection, cursor)
+    async getRecommendations(branchId, selection, cursor, requestedScope = 'manual') {
+      const result = await get(
+        branchId,
+        'recommendations',
+        recommendations,
+        selection,
+        cursor,
+        requestedScope,
+      )
       if (
+        (result.scope ?? 'manual') !== requestedScope ||
         result.changed_orders > result.confirmed_orders ||
-        result.changed_positions < Math.max(result.changed_orders, result.items.length) ||
+        result.changed_positions < result.changed_orders ||
+        (requestedScope === 'manual' && result.changed_positions < result.items.length) ||
+        (requestedScope === 'model' &&
+          (result.model_changed_positions ?? 0) < result.items.length) ||
+        (requestedScope === 'all' && (result.confirmed_positions ?? 0) < result.items.length) ||
         result.items.some(
           (row) =>
-            row.recommended_units === row.ordered_units ||
-            row.delivery_date < result.period.from ||
-            row.delivery_date > result.period.to ||
+            (requestedScope === 'manual' &&
+              (row.recommended_units === null || row.recommended_units === row.ordered_units)) ||
+            (requestedScope === 'model' &&
+              (row.model_recommended_units == null ||
+                row.model_recommended_units === row.ordered_units)) ||
+            !inPeriod(row.delivery_date, result.period) ||
             (row.result !== null &&
               (row.result.covered_days > row.result.expected_days ||
                 (row.result.stockout_days !== null &&
                   row.result.stockout_days > row.result.covered_days))),
         ) ||
+        (result.next_cursor !== null && (!result.items.length || result.next_cursor === cursor))
+      )
+        throw new ApiError(200, 'invalid_response')
+      return result
+    },
+    async getDeliveries(branchId, sku, selection, cursor) {
+      const result = await get(
+        branchId,
+        'products/' + encodeURIComponent(sku) + '/deliveries',
+        deliveries,
+        selection,
+        cursor,
+      )
+      if (
+        result.sku !== sku ||
+        result.items.some((row) => !inPeriod(row.delivery_date, result.period)) ||
         (result.next_cursor !== null && (!result.items.length || result.next_cursor === cursor))
       )
         throw new ApiError(200, 'invalid_response')

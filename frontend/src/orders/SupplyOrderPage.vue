@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
+import type { login, SessionInfo } from '../api/session'
 import { createHttpOrders } from './httpOrders'
 import { date, quantityInput } from './format'
 import { downloadOrder } from './exportOrder'
@@ -8,6 +9,7 @@ import type { ComparisonPeriod, DemoOrdersApi, NewFactor, Quantities } from './t
 import ForecastOptions from './components/ForecastOptions.vue'
 import OrderItems from './components/OrderItems.vue'
 import DemandFactors from './components/DemandFactors.vue'
+import OrderDates from './components/OrderDates.vue'
 import OrderReview from './components/OrderReview.vue'
 import OrderModal from './components/OrderModal.vue'
 import OrderIcon from './components/OrderIcon.vue'
@@ -18,11 +20,15 @@ const props = defineProps<{
   orderId?: string
   demo?: DemoOrdersApi
   storageError?: boolean
+  authenticate: typeof login
+  username?: string | null
+  signingOut?: boolean
 }>()
 const emit = defineEmits<{
   context: [branchId: string, demo: boolean]
   confirmed: []
 }>()
+const api = createHttpOrders()
 const {
   plan,
   order,
@@ -32,6 +38,7 @@ const {
   accessIssue,
   restoreAccess,
   pending,
+  pendingStock,
   pendingNames,
   hasPending,
   invalidSkus,
@@ -45,6 +52,10 @@ const {
   checkingConfirmation,
   load,
   setQuantity,
+  setStock,
+  recalculateStock,
+  addDemandFactor,
+  saveBeforeNavigation,
   discardConflict,
   keepChanges,
   switchOption,
@@ -52,12 +63,12 @@ const {
   confirm,
   refreshOrder,
   pollStatuses,
-} = useSupplyOrder(props.demo ?? createHttpOrders(), props.branchId, props.orderId)
+} = useSupplyOrder(props.demo ?? api, props.branchId, props.orderId)
 
 const isDemoData = computed(() => !!props.demo || plan.value?.dataMode === 'demo')
 const category = ref('')
 const periodDays = ref<ComparisonPeriod['days']>(7)
-const requested = ref<{ kind: 'option' | 'date'; value: string } | null>(null)
+const requested = ref<{ kind: 'option' | 'date' | 'order'; value: string } | null>(null)
 const locked = computed(() => busy.value || !!conflict.value || checkingConfirmation.value)
 const period = computed(() =>
   plan.value?.comparisonPeriods.find(({ days }) => days === periodDays.value),
@@ -86,6 +97,10 @@ function closeReview() {
 }
 
 onMounted(() => void load())
+
+function restoreSession(session: SessionInfo) {
+  if (session.username === props.username) void restoreAccess()
+}
 
 watch(plan, (next, previous) => {
   if (!next) return
@@ -155,11 +170,19 @@ function changeDate(event: Event) {
   else void load(value)
 }
 
-function applyChange() {
+function changeOrder(id: string) {
+  if (order.value?.id === id) return
+  if (hasPending.value) requested.value = { kind: 'order', value: id }
+  else void load(undefined, id)
+}
+
+async function applyChange(save = false) {
   const change = requested.value
+  if (save && !(await saveBeforeNavigation())) return
   requested.value = null
   if (change?.kind === 'option') void switchOption(change.value)
   if (change?.kind === 'date') void load(change.value)
+  if (change?.kind === 'order') void load(undefined, change.value)
 }
 
 function filterCategory(value: string) {
@@ -168,8 +191,10 @@ function filterCategory(value: string) {
 }
 
 function addFactor(factor: NewFactor) {
-  if (!plan.value || !props.demo) return
+  if (!props.demo) return addDemandFactor(factor)
+  if (!plan.value) return false
   plan.value = { ...plan.value, factors: props.demo.addFactor(plan.value.order.id, factor) }
+  return true
 }
 </script>
 
@@ -215,6 +240,14 @@ function addFactor(factor: NewFactor) {
               }}{{ plan.deliveryTime ? ' · к ' + plan.deliveryTime : '' }}</time
             >
           </div>
+          <OrderDates
+            v-if="!demo && plan.canEdit !== undefined && api.getOrderDates"
+            :branch-id="plan.branchId"
+            :order-id="plan.order.id"
+            :read="api.getOrderDates"
+            :disabled="locked"
+            @select="changeOrder"
+          />
         </div>
       </div>
       <div v-if="order && !accessIssue" class="overview-actions">
@@ -223,7 +256,10 @@ function addFactor(factor: NewFactor) {
           ref="reviewButton"
           type="button"
           class="button primary"
-          :disabled="locked || (!plan?.snapshotAvailable && order.status === 'draft')"
+          :disabled="
+            locked ||
+            (order.status === 'draft' && (!plan?.snapshotAvailable || plan.canEdit === false))
+          "
           @click="tryOpenReview"
         >
           {{
@@ -247,7 +283,12 @@ function addFactor(factor: NewFactor) {
       <h2>Укажите филиал</h2>
       <p>Откройте ссылку заявки с идентификатором филиала в параметре <code>branch</code>.</p>
     </section>
-    <ManagerLogin v-else-if="accessIssue === 'login'" @authenticated="restoreAccess" />
+    <ManagerLogin
+      v-else-if="accessIssue === 'login'"
+      :authenticate="authenticate"
+      :disabled="signingOut"
+      @authenticated="restoreSession"
+    />
     <section
       v-else-if="(!plan || accessIssue) && (busy || !checked)"
       class="sheet empty-state"
@@ -265,6 +306,13 @@ function addFactor(factor: NewFactor) {
       <template v-else>
         <strong>План поставки пока недоступен</strong>
         <button type="button" class="text-button" @click="load()">Обновить</button>
+        <OrderDates
+          v-if="!demo && branchId && api.getOrderDates"
+          :branch-id="branchId"
+          :read="api.getOrderDates"
+          :disabled="locked"
+          @select="changeOrder"
+        />
       </template>
     </section>
 
@@ -350,7 +398,7 @@ function addFactor(factor: NewFactor) {
         :quantities="liveQuantities"
         :period="period"
         :demo="!!demo"
-        :locked="locked || order.status === 'confirmed'"
+        :locked="locked || plan.canEdit === false || order.status === 'confirmed'"
         @select="changeOption"
         @category="filterCategory"
       />
@@ -365,18 +413,25 @@ function addFactor(factor: NewFactor) {
           v-model:period-days="periodDays"
           :plan="plan"
           :pending="plan.snapshotAvailable ? pending : {}"
+          :pending-stock="pendingStock"
           :invalid-skus="invalidSkus"
           :recommendations="recommended?.quantities"
           :option-quantities="selected?.quantities"
-          :locked="locked || !selected"
+          :locked="locked || plan.canEdit === false || !selected"
           :demo="!!demo"
           @quantity="setQuantity"
+          @stock="setStock"
+          @recalculate="recalculateStock"
         />
         <DemandFactors
           v-if="plan.snapshotAvailable"
+          :key="order.id"
+          :conflict="!!conflict"
           :plan="plan"
-          :disabled="locked || order.status === 'confirmed'"
-          :add-factor="demo ? addFactor : undefined"
+          :disabled="locked || plan.canEdit === false || order.status === 'confirmed'"
+          :demo="!!demo"
+          :error="error"
+          :add-factor="demo || plan.canEdit === true ? addFactor : undefined"
         />
       </div>
       <p v-if="storageError" id="storage-error" class="storage-note" role="status">
@@ -410,15 +465,25 @@ function addFactor(factor: NewFactor) {
         {{
           requested.kind === 'option'
             ? 'Ручные правки сбросятся. Будут использованы исходные порции нового варианта.'
-            : 'Несохранённые порции для этой даты будут потеряны.'
+            : 'В заявке есть несохранённый ввод.'
         }}
       </p>
       <template #actions>
         <button type="button" class="button" @click="requested = null">Отмена</button>
-        <button type="button" class="button primary" @click="applyChange">
-          {{ requested.kind === 'option' ? 'Сменить вариант' : 'Открыть дату' }}
+        <button type="button" class="button" :disabled="busy" @click="applyChange()">
+          {{ requested.kind === 'option' ? 'Сменить вариант' : 'Отбросить и открыть' }}
+        </button>
+        <button
+          v-if="requested.kind !== 'option'"
+          type="button"
+          class="button primary"
+          :disabled="locked"
+          @click="applyChange(true)"
+        >
+          Сохранить и открыть
         </button>
       </template>
+      <p v-if="error" class="critical" role="alert">{{ error }}</p>
     </OrderModal>
   </main>
 </template>

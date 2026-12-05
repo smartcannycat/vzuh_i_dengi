@@ -8,13 +8,18 @@ import type { ComparisonPeriod, OrderLine, OrderPlan, Quantities } from '../type
 const props = defineProps<{
   plan: OrderPlan
   pending: Record<string, string>
+  pendingStock: Record<string, string | null>
   invalidSkus: string[]
   recommendations?: Quantities
   optionQuantities?: Quantities
   locked: boolean
   demo: boolean
 }>()
-const emit = defineEmits<{ quantity: [sku: string, value: string] }>()
+const emit = defineEmits<{
+  quantity: [sku: string, value: string]
+  stock: [sku: string, value: string | null]
+  recalculate: []
+}>()
 const category = defineModel<string>('category', { required: true })
 const periodDays = defineModel<ComparisonPeriod['days']>('periodDays', { required: true })
 const query = ref('')
@@ -85,6 +90,13 @@ function rawQuantity(sku: string) {
   return Object.hasOwn(props.plan.order.quantities, sku)
     ? String(props.plan.order.quantities[sku])
     : ''
+}
+function rawStock(line: OrderLine) {
+  if (Object.hasOwn(props.pendingStock, line.sku)) return props.pendingStock[line.sku] ?? ''
+  return String(line.stockOverride ?? line.availableStock ?? '')
+}
+function factorImpact(value: number | null) {
+  return value === null ? 'Нет оценки' : signed(value, 2) + ' шт.'
 }
 function nudge(sku: string, delta: number) {
   const quantity = (quantityInput(rawQuantity(sku)) ?? 0) + delta
@@ -318,6 +330,46 @@ function clearFilters() {
                       : number(line.availableStock) + ' шт.'
                   }}
                 </p>
+                <form
+                  v-if="
+                    line.canEditStock && plan.order.status === 'draft' && plan.canEdit !== false
+                  "
+                  class="factor-form"
+                  @submit.prevent="emit('recalculate')"
+                >
+                  <label
+                    >Уточнить остаток, шт.
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputmode="numeric"
+                      required
+                      :disabled="locked"
+                      :value="rawStock(line)"
+                      @input="emit('stock', line.sku, ($event.target as HTMLInputElement).value)"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    class="button"
+                    :disabled="locked || !Object.hasOwn(pendingStock, line.sku)"
+                  >
+                    Пересчитать
+                  </button>
+                  <button
+                    v-if="line.stockOverride != null || Object.hasOwn(pendingStock, line.sku)"
+                    type="button"
+                    class="text-button"
+                    :disabled="locked"
+                    @click="
+                      emit('stock', line.sku, null);
+                      emit('recalculate')
+                    "
+                  >
+                    Сбросить уточнение
+                  </button>
+                </form>
                 <dl class="detail-grid">
                   <div>
                     <dt>Срок годности</dt>
@@ -343,6 +395,21 @@ function clearFilters() {
                   </div>
                 </dl>
                 <p v-if="line.explanation" class="muted">{{ line.explanation }}</p>
+                <ul
+                  v-if="
+                    plan.factors?.some(
+                      (factor) => factor.impactBySku && Object.hasOwn(factor.impactBySku, line.sku),
+                    )
+                  "
+                  class="muted"
+                  aria-label="Вклад факторов в спрос"
+                >
+                  <template v-for="factor in plan.factors" :key="factor.id">
+                    <li v-if="factor.impactBySku && Object.hasOwn(factor.impactBySku, line.sku)">
+                      {{ factor.name }} · {{ factorImpact(factor.impactBySku[line.sku]) }}
+                    </li>
+                  </template>
+                </ul>
                 <p class="muted">
                   Цех — {{ line.workshopId ? workshopName(line.workshopId) : 'нет данных' }}.
                 </p>

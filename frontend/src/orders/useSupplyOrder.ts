@@ -4,6 +4,7 @@ import { quantityInput } from './format'
 import {
   type ConfirmReasons,
   type DraftPatch,
+  type NewFactor,
   type OrderPlan,
   type OrderSnapshot,
   type OrderState,
@@ -27,11 +28,16 @@ const rejectionMessages: Record<string, string> = {
   route_changed: 'Изменился цех отправления.',
   routing_unavailable: 'Цех отправления недоступен.',
   unknown_sku: 'Позиция отсутствует в текущем плане.',
+  stock_edit_unavailable: 'Годный остаток этой позиции нельзя уточнить.',
+  invalid_stock_quantity: 'Проверьте количество годного остатка.',
+  order_not_editable: 'Заявка доступна только для просмотра.',
+  invalid_demand_factor: 'Проверьте название, период и товар.',
 }
 
 export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: string) {
   const plan = shallowRef<OrderPlan | null>(null)
   const pending = ref<Record<string, string>>({})
+  const pendingStock = ref<Record<string, string | null>>({})
   const conflict = ref<Conflict | null>(null)
   const accessIssue = ref<'login' | 'denied' | 'retry' | null>(null)
   const previousDraftVersion = ref<number | null>(null)
@@ -43,6 +49,8 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
   const reasons = ref<ConfirmReasons>({})
   const review = ref(false)
   let lastDeliveryDate: string | undefined
+  let lastOrderId = orderId
+  let factorRequest: { key: string; version: number; id: string } | undefined
   let pendingPatch: { before: OrderSnapshot; patch: DraftPatch; expected: Quantities } | null = null
   let reading: { id: string; request: Promise<OrderState> } | null = null
 
@@ -51,14 +59,25 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
   const invalidSkus = computed(() =>
     pendingEntries.value.filter(([, value]) => quantityInput(value) === null).map(([sku]) => sku),
   )
-  const pendingNames = computed(() =>
-    pendingEntries.value.map(([sku, value]) => ({
+  const pendingNames = computed(() => [
+    ...pendingEntries.value.map(([sku, value]) => ({
       sku,
       value,
       name: order.value?.lines.find((line) => line.sku === sku)?.name ?? sku,
     })),
+    ...Object.entries(pendingStock.value).map(([sku, value]) => ({
+      sku: 'stock:' + sku,
+      value: value ?? 'Сброс уточнения',
+      name: (order.value?.lines.find((line) => line.sku === sku)?.name ?? sku) + ' · остаток',
+    })),
+  ])
+  const hasPending = computed(() => pendingNames.value.length > 0)
+  const editable = computed(
+    () =>
+      plan.value?.snapshotAvailable &&
+      plan.value.canEdit !== false &&
+      order.value?.status === 'draft',
   )
-  const hasPending = computed(() => pendingEntries.value.length > 0)
   const selected = computed(() =>
     plan.value?.options.find((option) => option.id === order.value?.optionId),
   )
@@ -147,15 +166,18 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     }
   }
 
-  async function load(deliveryDate = lastDeliveryDate, id = orderId) {
+  async function load(deliveryDate = lastDeliveryDate, id = lastOrderId) {
     if ((!branchId && !id) || busy.value) return
-    lastDeliveryDate = deliveryDate
     await run(async () => {
       const next = id ? await api.getOrderPlan(id) : await api.getPlan(branchId, deliveryDate)
+      lastDeliveryDate = deliveryDate
+      lastOrderId = id
       plan.value = next
       previousDraftVersion.value = null
       pendingPatch = null
       pending.value = {}
+      pendingStock.value = {}
+      factorRequest = undefined
       conflict.value = null
       checkingConfirmation.value = false
       reasons.value = {}
@@ -167,7 +189,7 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
   function setQuantity(sku: string, value: string) {
     if (
       !order.value ||
-      !plan.value?.snapshotAvailable ||
+      !editable.value ||
       order.value.status !== 'draft' ||
       busy.value ||
       conflict.value ||
@@ -183,9 +205,26 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     }
   }
 
+  function setStock(sku: string, value: string | null) {
+    const line = order.value?.lines.find((line) => line.sku === sku)
+    if (
+      !editable.value ||
+      !line?.canEditStock ||
+      busy.value ||
+      conflict.value ||
+      checkingConfirmation.value
+    )
+      return
+    const parsed = value === null ? null : quantityInput(value)
+    if ((value === null || parsed !== null) && parsed === line.stockOverride)
+      delete pendingStock.value[sku]
+    else pendingStock.value = { ...pendingStock.value, [sku]: value }
+  }
+
   function discardConflict() {
     if (busy.value || conflict.value?.pendingCheck) return
     pending.value = {}
+    pendingStock.value = {}
     conflict.value = null
   }
 
@@ -224,7 +263,11 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
         version: next.version,
         compatible:
           compatible &&
-          pendingEntries.value.every(([sku]) => next.lines.some((line) => line.sku === sku)),
+          plan.value?.canEdit !== false &&
+          pendingEntries.value.every(([sku]) => next.lines.some((line) => line.sku === sku)) &&
+          Object.keys(pendingStock.value).every((sku) =>
+            next.lines.some((line) => line.sku === sku && line.canEditStock),
+          ),
         needsPlan: !compatible,
       }
     } else if (failure) {
@@ -251,6 +294,7 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     if (
       next.calculationId !== before.calculationId ||
       next.version !== before.version ||
+      conflict.value?.needsPlan ||
       !plan.value?.snapshotAvailable
     ) {
       const updated = await api.getOrderPlan(before.id).catch((cause: unknown) => {
@@ -273,14 +317,23 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
   }
 
   async function reloadConflict(before: OrderSnapshot, failure: ApiError) {
-    conflict.value = { version: before.version, compatible: false, pendingCheck: true }
+    const readOnly = failure.code === 'order_not_editable'
+    if (readOnly && plan.value) plan.value = { ...plan.value, canEdit: false }
+    conflict.value = {
+      version: before.version,
+      compatible: false,
+      pendingCheck: true,
+      needsPlan: readOnly,
+    }
     review.value = false
     await reconcile(before, failure)
+    if (readOnly) setError(failure)
   }
 
   function applySaved(next: OrderPlan) {
     plan.value = next
     pending.value = {}
+    pendingStock.value = {}
     reasons.value = {}
     conflict.value = null
   }
@@ -295,10 +348,18 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     if (
       next.snapshotAvailable &&
       next.order.version > before.version &&
-      next.order.calculationId === before.calculationId &&
       next.order.status === 'draft' &&
       next.order.optionId === patch.optionId &&
-      sameQuantities(next.order.quantities, expected)
+      (patch.stockOverrides
+        ? Object.entries(patch.stockOverrides).every(
+            ([sku, value]) =>
+              next.order.lines.find((line) => line.sku === sku)?.stockOverride === value,
+          ) &&
+          Object.entries(patch.quantities).every(
+            ([sku, value]) => next.order.quantities[sku] === value,
+          )
+        : next.order.calculationId === before.calculationId &&
+          sameQuantities(next.order.quantities, expected))
     ) {
       applySaved(next)
       return true
@@ -317,13 +378,17 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     return false
   }
 
-  async function save(optionId: string, quantities: Quantities) {
+  async function save(
+    optionId: string,
+    quantities: Quantities,
+    stockOverrides?: DraftPatch['stockOverrides'],
+  ) {
     const before = order.value
     if (!before) return false
-    const patch = { version: before.version, optionId, quantities }
+    const patch = { version: before.version, optionId, quantities, stockOverrides }
     try {
       const next = await api.patchDraft(before.id, patch)
-      if (next.order.calculationId !== before.calculationId) {
+      if (!stockOverrides && next.order.calculationId !== before.calculationId) {
         await reconcile(before)
         return false
       }
@@ -348,6 +413,7 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
 
   async function switchOption(id: string) {
     if (
+      !editable.value ||
       !order.value ||
       order.value.status !== 'draft' ||
       order.value.optionId === id ||
@@ -360,12 +426,103 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     })
   }
 
+  async function saveInputs() {
+    if (!selected.value?.id) return false
+    if (
+      invalidSkus.value.length ||
+      Object.values(pendingStock.value).some(
+        (value) => value !== null && quantityInput(value) === null,
+      )
+    ) {
+      error.value = 'Проверьте введённые порции и остатки.'
+      return false
+    }
+    if (!hasPending.value) return true
+    const quantities = Object.fromEntries(
+      pendingEntries.value.map(([sku, value]) => [sku, quantityInput(value)!]),
+    )
+    const stockOverrides = Object.fromEntries(
+      Object.entries(pendingStock.value).map(([sku, value]) => [
+        sku,
+        value === null ? null : quantityInput(value),
+      ]),
+    )
+    return save(
+      selected.value.id,
+      quantities,
+      Object.keys(stockOverrides).length ? stockOverrides : undefined,
+    )
+  }
+
+  async function recalculateStock() {
+    if (!editable.value || conflict.value || checkingConfirmation.value) return
+    await run(async () => {
+      if (await saveInputs()) notice.value = 'Оценка заявки обновлена.'
+    })
+  }
+
+  async function addDemandFactor(factor: NewFactor) {
+    if (
+      !editable.value ||
+      conflict.value ||
+      checkingConfirmation.value ||
+      !api.saveDemandFactor ||
+      !order.value
+    )
+      return false
+    const before = order.value
+    const key = JSON.stringify([before.id, factor])
+    const attempt =
+      factorRequest?.key === key
+        ? factorRequest
+        : { key, id: crypto.randomUUID(), version: before.version }
+    factorRequest = attempt
+    let saved = false
+    await run(async () => {
+      try {
+        const { plan: next } = await api.saveDemandFactor!(
+          before.id,
+          attempt.version,
+          attempt.id,
+          factor,
+        )
+        if (next.order.version < before.version) throw new ApiError(null, 'invalid_response')
+        plan.value = next
+        if (next.order.status === 'confirmed' || !editable.value) resolveRevision(before, false)
+        reasons.value = {}
+        factorRequest = undefined
+        notice.value = 'Фактор спроса сохранён.'
+        saved = true
+      } catch (cause) {
+        if (!(cause instanceof ApiError)) throw cause
+        if (!uncertainWrite(cause)) factorRequest = undefined
+        if (
+          ['stale_version', 'stale_plan', 'order_confirmed', 'order_not_editable'].includes(
+            cause.code,
+          )
+        )
+          await reloadConflict(before, cause)
+        else throw cause
+      }
+    })
+    return saved
+  }
+
+  async function saveBeforeNavigation() {
+    let saved = false
+    await run(async () => {
+      saved = await saveInputs()
+    })
+    return saved
+  }
+
   async function openReview() {
     if (!order.value || conflict.value || checkingConfirmation.value) return
     if (order.value.status === 'confirmed') {
       review.value = true
       return
     }
+    if (!editable.value) return
     if (!selected.value?.id) {
       error.value = 'Выберите вариант прогноза.'
       return
@@ -375,16 +532,14 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
       return
     }
     await run(async () => {
-      const quantities = Object.fromEntries(
-        pendingEntries.value.map(([sku, value]) => [sku, quantityInput(value)!]),
-      )
-      if (hasPending.value && !(await save(selected.value!.id, quantities))) return
+      if (!(await saveInputs())) return
       review.value = true
     })
   }
 
   async function confirm() {
     if (
+      !editable.value ||
       !order.value ||
       order.value.status !== 'draft' ||
       !review.value ||
@@ -490,6 +645,7 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     restoreAccess,
     total,
     pending,
+    pendingStock,
     pendingNames,
     hasPending,
     invalidSkus,
@@ -503,6 +659,10 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     checkingConfirmation,
     load,
     setQuantity,
+    setStock,
+    recalculateStock,
+    addDemandFactor,
+    saveBeforeNavigation,
     discardConflict,
     keepChanges,
     switchOption,

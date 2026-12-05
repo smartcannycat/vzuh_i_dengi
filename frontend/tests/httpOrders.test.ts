@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { createHttp } from '../src/api/http'
-import { login } from '../src/api/session'
+import { getSession, login, logout, sessionLocation } from '../src/api/session'
 import type { components } from '../src/api/manager-v1'
 import type {
   OrderScreenPatchResponse,
@@ -566,6 +566,100 @@ test('на старом стенде сохраняются состав и ст
   expect(orderCsv(result)).toBeNull()
 })
 
+test('даты читаются по филиалу, а уточнённый ноль переживает потерю ответа пересчёта', async () => {
+  const datedPlan = {
+    ...plan,
+    can_edit: true,
+    dishes: plan.dishes.map((dish) => ({
+      ...dish,
+      can_edit_stock: dish.sku === 'roll',
+      stock_override_units: null,
+    })),
+  }
+  const updated = {
+    ...datedPlan,
+    order: { ...snapshot, version: 5, calculation_id: 'calc-2' },
+    dishes: datedPlan.dishes.map((dish) =>
+      dish.sku === 'roll' ? { ...dish, stock_override_units: 0 } : dish,
+    ),
+  }
+  let patched = false
+  const range = { from: snapshot.delivery_date, to: snapshot.delivery_date }
+  const api = createHttpOrders(
+    createHttp(async (url, init) => {
+      const path = String(url)
+      if (path.includes('/orders?'))
+        return Response.json({
+          branch_id: snapshot.branch_id,
+          timezone: snapshot.timezone,
+          period: range,
+          next_cursor: null,
+          items: [
+            {
+              order_id: snapshot.order_id,
+              order_date: snapshot.order_date,
+              delivery_date: snapshot.delivery_date,
+              version: snapshot.version,
+              status: 'draft',
+            },
+          ],
+        })
+      if (init?.method === 'PATCH') {
+        expect(JSON.parse(String(init.body))).toEqual({
+          version: 4,
+          option_id: 'balance',
+          quantities: {},
+          stock_overrides: { roll: 0 },
+        })
+        patched = true
+        throw new Error('Потерян ответ')
+      }
+      return Response.json(patched ? updated : datedPlan)
+    }),
+  )
+  const dates = await api.getOrderDates!(snapshot.branch_id, range)
+  const flow = useSupplyOrder(api, snapshot.branch_id)
+  await flow.load(undefined, dates.items[0].order_id)
+  flow.setStock('roll', '0')
+  await flow.recalculateStock()
+  expect(flow.order.value?.calculationId).toBe('calc-2')
+  expect(flow.order.value?.lines[0].stockOverride).toBe(0)
+  expect(flow.hasPending.value).toBe(false)
+})
+
+test('при потере ответа добавление фактора повторяется с прежним ключом и версией', async () => {
+  const bodies: unknown[] = []
+  const api = createHttpOrders(
+    createHttp(async (url, init) => {
+      if (init?.method !== 'POST') return Response.json({ ...plan, can_edit: true })
+      expect(String(url)).toBe('/api/v1/orders/order%2F1/demand-factors')
+      bodies.push(JSON.parse(String(init.body)))
+      if (bodies.length === 1) throw new Error('Потерян ответ')
+      return Response.json({
+        factor_id: 'fair',
+        plan: {
+          ...plan,
+          can_edit: true,
+          order: { ...snapshot, version: 5, calculation_id: 'calc-2' },
+        },
+      })
+    }),
+  )
+  const flow = useSupplyOrder(api, snapshot.branch_id)
+  await flow.load()
+  const factor = {
+    kind: 'event' as const,
+    name: 'Ярмарка',
+    sku: null,
+    start: snapshot.delivery_date,
+    end: snapshot.delivery_date,
+  }
+  expect(await flow.addDemandFactor(factor)).toBe(false)
+  expect(await flow.addDemandFactor(factor)).toBe(true)
+  expect(bodies[0]).toEqual(bodies[1])
+  expect(flow.order.value?.version).toBe(5)
+})
+
 test('при отсутствии снимка читаются только краткие данные того же заказа', async () => {
   const paths: string[] = []
   const api = createHttpOrders(
@@ -589,19 +683,30 @@ test('после входа по постоянной ссылке открыв�
   let cookie = ''
   let authenticated = false
   const credentials = { username: 'test-manager', password: 'test-password' }
+  const signedIn = {
+    username: credentials.username,
+    branches: [{ branch_id: snapshot.branch_id, name: 'Филиал', timezone: 'Asia/Vladivostok' }],
+  }
+  const signedOut = { username: null, branches: [] }
   const request = createHttp(
     async (url, init) => {
       paths.push(String(url))
       switch (String(url)) {
         case '/api/v1/session':
-          cookie = 'csrftoken=test-token'
-          return Response.json({ username: null, branches: [] })
+          if (!cookie) cookie = 'csrftoken=test-token'
+          return Response.json(authenticated ? signedIn : signedOut)
         case '/api/v1/session/login':
           expect(init?.method).toBe('POST')
           expect(new Headers(init?.headers).get('X-CSRFToken')).toBe('test-token')
           expect(JSON.parse(String(init?.body))).toEqual(credentials)
           authenticated = true
-          return Response.json({ username: credentials.username, branches: [] })
+          cookie = 'csrftoken=rotated-token'
+          return Response.json(signedIn)
+        case '/api/v1/session/logout':
+          expect(init?.method).toBe('POST')
+          expect(new Headers(init?.headers).get('X-CSRFToken')).toBe('rotated-token')
+          authenticated = false
+          return Response.json(signedOut)
         default:
           return authenticated ? Response.json(plan) : Response.json({}, { status: 401 })
       }
@@ -611,16 +716,44 @@ test('после входа по постоянной ссылке открыв�
   const flow = useSupplyOrder(createHttpOrders(request), '', snapshot.order_id)
   await flow.load()
   expect(flow.accessIssue.value).toBe('login')
-  await login(credentials, request)
+  expect(await login(credentials, request)).toEqual(signedIn)
   await flow.restoreAccess()
   expect(flow.accessIssue.value).toBeNull()
   expect(flow.order.value?.id).toBe(snapshot.order_id)
+  expect(await getSession(request)).toEqual(signedIn)
+  await logout(request)
+  expect(await getSession(request)).toEqual(signedOut)
   expect(paths).toEqual([
     '/api/v1/orders/order%2F1/plan',
     '/api/v1/session',
     '/api/v1/session/login',
     '/api/v1/orders/order%2F1/plan',
+    '/api/v1/session',
+    '/api/v1/session/logout',
+    '/api/v1/session',
   ])
+})
+
+test('первая авторизация сохраняет ссылку, смена менеджера очищает предыдущую заявку', () => {
+  const link = 'http://localhost/?branch=first&order=123&lang=ru#overview'
+  const guest = { username: null, branches: [] }
+  const first = { username: 'first', branches: [] }
+  const second = { username: 'second', branches: [] }
+  expect(sessionLocation(link, undefined, first).href).toBe(link)
+  expect(sessionLocation(link, guest, first).href).toBe(link)
+  expect(sessionLocation(link, first, first).href).toBe(link)
+  const afterLogout = sessionLocation(link, first, guest).href
+  expect(afterLogout).toBe('http://localhost/?lang=ru#overview')
+  expect(sessionLocation(afterLogout, guest, second).href).toBe(afterLogout)
+  expect(sessionLocation(link, first, second).href).toBe(afterLogout)
+})
+
+test('выход завершён при истёкшей сессии, а ошибку сервера можно повторить', async () => {
+  let status = 503
+  const request = createHttp(async () => Response.json({}, { status }))
+  await expect(logout(request)).rejects.toMatchObject({ status: 503 })
+  status = 401
+  await expect(logout(request)).resolves.toBeUndefined()
 })
 
 test('истёкшая сессия сохраняет ручной ноль до восстановления доступа', async () => {

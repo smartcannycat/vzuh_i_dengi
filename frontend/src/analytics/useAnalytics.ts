@@ -8,6 +8,7 @@ import type {
   AnalyticsProductDetail,
   AnalyticsProducts,
   AnalyticsRecommendations,
+  RecommendationScope,
 } from './types'
 
 export type AnalyticsSection = 'overview' | 'analytics' | 'recommendations'
@@ -77,6 +78,8 @@ export function useAnalytics(props: {
   const recommendations = resource<AnalyticsRecommendations>()
   const detail = resource<AnalyticsProductDetail>()
   const more = resource<AnalyticsRecommendations>()
+  const recommendationScope = ref<RecommendationScope>('manual')
+  const hasRecommendationScopes = ref(false)
   const detailCache = new Map<string, AnalyticsProductDetail>()
   let selectedSku: string | undefined
   const sectionState = computed(() => {
@@ -114,9 +117,23 @@ export function useAnalytics(props: {
     if (props.section === 'overview') {
       return overview.load(() => forPeriod((dates) => props.api.getOverview(props.branchId, dates)))
     }
-    return recommendations.load(() =>
-      forPeriod((dates) => props.api.getRecommendations(props.branchId, dates)),
+    return recommendations.load(
+      () =>
+        forPeriod((dates) =>
+          props.api.getRecommendations(props.branchId, dates, undefined, recommendationScope.value),
+        ),
+      (report) => {
+        hasRecommendationScopes.value = report.scope !== undefined
+      },
     )
+  }
+
+  function setRecommendationScope(scope: RecommendationScope) {
+    if (scope === recommendationScope.value) return
+    recommendationScope.value = scope
+    recommendations.clear()
+    more.clear()
+    return loadSection()
   }
 
   function clearDetail() {
@@ -146,12 +163,13 @@ export function useAnalytics(props: {
     const current = recommendations.data.value
     if (!current?.next_cursor || more.loading.value) return
     const cursor = current.next_cursor
+    const scope = recommendationScope.value
     more.clear()
     let restart = false
     return more.load(
       async () => {
         try {
-          return await props.api.getRecommendations(props.branchId, current.period, cursor)
+          return await props.api.getRecommendations(props.branchId, current.period, cursor, scope)
         } catch (cause) {
           if (
             !(cause instanceof ApiError) ||
@@ -160,7 +178,7 @@ export function useAnalytics(props: {
           )
             throw cause
           restart = true
-          return props.api.getRecommendations(props.branchId, current.period)
+          return props.api.getRecommendations(props.branchId, current.period, undefined, scope)
         }
       },
       (page) => {
@@ -191,7 +209,11 @@ export function useAnalytics(props: {
   watch(
     [() => props.branchId, () => props.api, () => props.revision, () => props.section],
     ([branch, api, revision], [oldBranch, oldApi, oldRevision]) => {
-      if (branch !== oldBranch || api !== oldApi) period.value = undefined
+      if (branch !== oldBranch || api !== oldApi) {
+        period.value = undefined
+        recommendationScope.value = 'manual'
+        hasRecommendationScopes.value = false
+      }
       if (branch !== oldBranch || api !== oldApi || revision !== oldRevision) reset()
       return loadSection()
     },
@@ -219,5 +241,8 @@ export function useAnalytics(props: {
     loadDetail,
     clearDetail,
     loadMore,
+    recommendationScope,
+    hasRecommendationScopes,
+    setRecommendationScope,
   }
 }

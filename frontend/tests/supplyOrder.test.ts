@@ -236,6 +236,78 @@ test('конфликт сохраняет ноль и требует занов�
   expect(flow.order.value?.version).toBe(3)
 })
 
+test('закрытие редактирования той же версии перечитывает план и сохраняет ввод', async () => {
+  const base = createDemoOrders(undefined, undefined, january)
+  let writes = 0
+  let reads = 0
+  const flow = useSupplyOrder(
+    {
+      ...base,
+      async patchDraft() {
+        writes++
+        throw new ApiError(409, 'order_not_editable')
+      },
+      async getOrderPlan(id) {
+        reads++
+        return { ...(await base.getOrderPlan(id)), canEdit: false }
+      },
+    },
+    'demo',
+  )
+  await flow.load()
+  flow.setQuantity(firstSku, '0')
+  await flow.openReview()
+  expect(reads).toBe(1)
+  expect(flow.plan.value?.canEdit).toBe(false)
+  expect(flow.pending.value[firstSku]).toBe('0')
+  expect(flow.conflict.value?.compatible).toBe(false)
+  flow.discardConflict()
+  flow.setQuantity(firstSku, '7')
+  await flow.openReview()
+  expect(flow.pending.value).toEqual({})
+  expect(flow.review.value).toBe(false)
+  expect(writes).toBe(1)
+})
+
+test('повтор фактора после разбора версии использует новый ключ и тот же ввод', async () => {
+  const base = createDemoOrders(undefined, undefined, january)
+  const factor = {
+    kind: 'event' as const,
+    name: 'Ярмарка',
+    start: base.dates[0],
+    end: base.dates[0],
+    sku: null,
+  }
+  const attempts: string[] = []
+  const flow = useSupplyOrder(
+    {
+      ...base,
+      async saveDemandFactor(id, version, requestId, body) {
+        expect(body).toEqual(factor)
+        attempts.push(requestId)
+        if (attempts.length === 1) {
+          await base.patchDraft(id, {
+            version,
+            optionId: 'balance',
+            quantities: { [secondSku]: 1 },
+          })
+          throw new ApiError(409, 'stale_version')
+        }
+        expect(version).toBe(2)
+        return { factorId: 'festival', plan: await base.getOrderPlan(id) }
+      },
+    },
+    'demo',
+  )
+  await flow.load()
+  expect(await flow.addDemandFactor(factor)).toBe(false)
+  expect(flow.conflict.value?.version).toBe(2)
+  expect(await flow.addDemandFactor(factor)).toBe(false)
+  flow.keepChanges()
+  expect(await flow.addDemandFactor(factor)).toBe(true)
+  expect(new Set(attempts).size).toBe(2)
+})
+
 test('недоступная версия при конфликте блокирует сохранение до повторного чтения', async () => {
   const base = createDemoOrders(undefined, undefined, january)
   let unavailable = true

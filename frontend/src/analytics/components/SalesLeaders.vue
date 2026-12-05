@@ -4,7 +4,11 @@ import { money } from '../../orders/format'
 import { profit, units } from '../presentation'
 import type { AnalyticsOverview, LeaderMetric } from '../types'
 
-const props = defineProps<{ leaders: AnalyticsOverview['leaders']; scope: string }>()
+const props = defineProps<{
+  leaders: AnalyticsOverview['leaders']
+  scope: string
+  soldOnly?: boolean
+}>()
 const metric = defineModel<LeaderMetric>({ required: true })
 defineEmits<{ product: [sku: string, name: string] }>()
 const metrics = { sold: 'Шт.', revenue: '₽ Выручка', profit: '₽ Прибыль' }
@@ -37,7 +41,7 @@ const max = computed(() => entries.value[0]?.value ?? 0)
   <section class="panel chart-panel sales-leaders">
     <div class="panel-heading">
       <h2>Лидеры продаж</h2>
-      <div class="segment" role="group" aria-label="Сортировка">
+      <div v-if="!soldOnly" class="segment" role="group" aria-label="Сортировка">
         <button
           v-for="(label, key) in metrics"
           :key="key"

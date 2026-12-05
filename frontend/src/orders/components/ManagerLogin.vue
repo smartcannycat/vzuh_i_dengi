@@ -1,24 +1,29 @@
 <script setup lang="ts">
-import { onMounted, ref, useTemplateRef } from 'vue'
+import { nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { ApiError } from '../../api/http'
-import { login } from '../../api/session'
+import type { login, SessionInfo } from '../../api/session'
 
-const emit = defineEmits<{ authenticated: [] }>()
+const props = withDefaults(
+  defineProps<{ authenticate: typeof login; disabled?: boolean; title?: string }>(),
+  { title: 'Войдите, чтобы открыть заявку' },
+)
+const emit = defineEmits<{ authenticated: [session: SessionInfo] }>()
 const username = ref('')
 const password = ref('')
 const usernameInput = useTemplateRef('usernameInput')
+const passwordInput = useTemplateRef('passwordInput')
 const busy = ref(false)
 const error = ref('')
 
 onMounted(() => usernameInput.value?.focus())
 
 async function submit() {
-  if (busy.value) return
+  if (busy.value || props.disabled) return
   busy.value = true
   error.value = ''
   try {
-    await login({ username: username.value, password: password.value })
-    emit('authenticated')
+    const session = await props.authenticate({ username: username.value, password: password.value })
+    emit('authenticated', session)
   } catch (cause) {
     if (!(cause instanceof ApiError)) throw cause
     error.value =
@@ -26,13 +31,14 @@ async function submit() {
   } finally {
     password.value = ''
     busy.value = false
+    if (error.value) void nextTick(() => passwordInput.value?.focus())
   }
 }
 </script>
 
 <template>
   <section class="sheet overview-panel order-state" aria-labelledby="login-title">
-    <h2 id="login-title">Войдите, чтобы открыть заявку</h2>
+    <h2 id="login-title">{{ title }}</h2>
     <form class="manager-login" @submit.prevent="submit">
       <label>
         Логин
@@ -42,22 +48,23 @@ async function submit() {
           name="username"
           autocomplete="username"
           required
-          :disabled="busy"
+          :disabled="busy || disabled"
         />
       </label>
       <label>
         Пароль
         <input
+          ref="passwordInput"
           v-model="password"
           name="password"
           type="password"
           autocomplete="current-password"
           required
-          :disabled="busy"
+          :disabled="busy || disabled"
         />
       </label>
       <p v-if="error" class="critical" role="alert">{{ error }}</p>
-      <button type="submit" class="button primary" :disabled="busy">
+      <button type="submit" class="button primary" :disabled="busy || disabled">
         {{ busy ? 'Входим…' : 'Войти' }}
       </button>
     </form>

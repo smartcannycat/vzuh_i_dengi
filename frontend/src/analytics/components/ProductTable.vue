@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { number, roundedRubles, signed } from '../../orders/format'
-import { searchText, sortedProducts, type ProductSort, type SortColumn } from '../presentation'
+import {
+  observedUnits,
+  searchText,
+  sortedProducts,
+  units,
+  type ProductSort,
+  type SortColumn,
+} from '../presentation'
 import type { AnalyticsProducts } from '../types'
 
 const props = defineProps<{ report: AnalyticsProducts }>()
@@ -18,6 +25,7 @@ const columns: { key: SortColumn | 'name'; label: string }[] = [
   { key: 'profit_rub', label: 'Прибыль, ₽' },
 ]
 const financial = computed(() => props.report.mode === 'financial')
+const operations = computed(() => props.report.items.some((item) => item.fulfillment))
 const ranked = computed(() =>
   sortedProducts(
     props.report.items,
@@ -57,34 +65,42 @@ function sortBy(key: SortColumn) {
     >
       <table>
         <thead>
-          <tr v-if="financial">
-            <th
-              v-for="column in columns"
-              :key="column.key"
-              scope="col"
-              :aria-sort="
-                column.key === sort.column
-                  ? sort.ascending
-                    ? 'ascending'
-                    : 'descending'
-                  : undefined
-              "
-            >
-              <template v-if="column.key === 'name'">{{ column.label }}</template>
-              <button
-                v-else
-                type="button"
-                :data-product-sort="column.key"
-                @click="sortBy(column.key)"
+          <tr>
+            <template v-if="financial">
+              <th
+                v-for="column in columns"
+                :key="column.key"
+                scope="col"
+                :aria-sort="
+                  column.key === sort.column
+                    ? sort.ascending
+                      ? 'ascending'
+                      : 'descending'
+                    : undefined
+                "
               >
-                {{ column.label }}<span class="sort-arrow" aria-hidden="true"></span>
-              </button>
-            </th>
-          </tr>
-          <tr v-else>
-            <th scope="col">Место</th>
-            <th scope="col">Товар</th>
-            <th scope="col" aria-sort="descending">Продано, шт.</th>
+                <template v-if="column.key === 'name'">{{ column.label }}</template>
+                <button
+                  v-else
+                  type="button"
+                  :data-product-sort="column.key"
+                  @click="sortBy(column.key)"
+                >
+                  {{ column.label }}<span class="sort-arrow" aria-hidden="true"></span>
+                </button>
+              </th>
+            </template>
+            <template v-else>
+              <th scope="col">Место</th>
+              <th scope="col">Товар</th>
+              <th scope="col" aria-sort="descending">Продано, шт.</th>
+            </template>
+            <template v-if="operations">
+              <th scope="col">Заказано</th>
+              <th scope="col">Принято</th>
+              <th v-if="financial" scope="col">Продано</th>
+              <th scope="col">Списано</th>
+            </template>
           </tr>
         </thead>
         <tbody>
@@ -120,9 +136,18 @@ function sortBy(key: SortColumn) {
               </td>
             </template>
             <td v-else>{{ item.sold_units === null ? '—' : number(item.sold_units) }}</td>
+            <template v-if="operations">
+              <td>{{ item.fulfillment ? observedUnits(item.fulfillment.ordered) : '—' }}</td>
+              <td>{{ item.fulfillment ? observedUnits(item.fulfillment.received) : '—' }}</td>
+              <td v-if="financial">{{ units(item.sold_units) }}</td>
+              <td>{{ units(item.written_units ?? null) }}</td>
+            </template>
           </tr>
           <tr v-if="!matches.length">
-            <td :colspan="financial ? 6 : 3" class="empty">
+            <td
+              :colspan="(financial ? 6 : 3) + (operations ? (financial ? 4 : 3) : 0)"
+              class="empty"
+            >
               {{
                 financial || props.report.items.length
                   ? 'Товаров по запросу нет'

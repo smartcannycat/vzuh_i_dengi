@@ -22,5 +22,8 @@ const max = computed(() =>
   </div>
   <p class="panel-desc">
     Данные за {{ number(series.covered_days) }} из {{ number(periodDays(period)) }} дн.
+    <template v-if="series.complete_days !== undefined">
+      · Полных {{ number(series.complete_days) }} дн.</template
+    >
   </p>
 </template>

@@ -8,6 +8,8 @@ export interface Metrics {
   lostRevenue: string | null
   wasteCost: string | null
   potentialRevenue: string | null
+  grossProfit?: string | null
+  profitEstimated?: boolean
 }
 
 export interface OrderOption {
@@ -15,6 +17,7 @@ export interface OrderOption {
   label: string
   quantities: Quantities
   metrics: Metrics
+  risk?: { scenarios: number; limit: number; shortages: Record<string, number | null> }
 }
 
 export interface ComparisonPeriod {
@@ -30,6 +33,8 @@ export interface OrderLine {
   category: string | null
   workshopId: string | null
   availableStock: number | null
+  stockOverride?: number | null
+  canEditStock?: boolean
   demand: number | null
   baselineDemand: Partial<Record<ComparisonPeriod['days'], number | null>>
   shelfHours: number | null
@@ -77,6 +82,7 @@ export interface DemandFactor {
   end: string | null
   sku: string | null
   impact: number | null
+  impactBySku?: Record<string, number | null> | null
 }
 
 export type NewFactor = Pick<DemandFactor, 'name' | 'start' | 'end' | 'sku'> & {
@@ -95,6 +101,7 @@ export interface OrderPlan {
   timezone: string
   dataMode: 'demo' | 'live' | null
   snapshotAvailable: boolean
+  canEdit?: boolean
   asOf: string | null
   workshops: Record<string, string>
   options: OrderOption[]
@@ -109,6 +116,21 @@ export interface DraftPatch {
   version: number
   optionId: string
   quantities: Quantities
+  stockOverrides?: Record<string, number | null>
+}
+
+export interface OrderDateList {
+  branch_id: string
+  timezone: string
+  period: { from: string; to: string }
+  items: {
+    order_id: string
+    version: number
+    order_date: string
+    delivery_date: string
+    status: OrderState['status']
+  }[]
+  next_cursor: string | null
 }
 
 export interface OrdersApi {
@@ -117,6 +139,17 @@ export interface OrdersApi {
   getOrder(orderId: string): Promise<OrderState>
   patchDraft(orderId: string, patch: DraftPatch): Promise<OrderPlan>
   confirm(orderId: string, version: number, reasons?: ConfirmReasons): Promise<OrderState>
+  getOrderDates?(
+    branchId: string,
+    period?: OrderDateList['period'],
+    cursor?: string,
+  ): Promise<OrderDateList>
+  saveDemandFactor?(
+    orderId: string,
+    version: number,
+    requestId: string,
+    factor: NewFactor,
+  ): Promise<{ factorId: string; plan: OrderPlan }>
 }
 
 export interface DemoOrdersApi extends OrdersApi {
