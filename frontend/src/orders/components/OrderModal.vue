@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
+import { onBeforeUnmount, onDeactivated, onMounted, useTemplateRef } from 'vue'
 import OrderIcon from './OrderIcon.vue'
 
 const props = defineProps<{
@@ -16,6 +16,12 @@ const heading = useTemplateRef('heading')
 onMounted(() => {
   dialog.value?.showModal()
   if (!props.hideClose) heading.value?.focus()
+})
+onDeactivated(() => {
+  if (dialog.value?.open) {
+    dialog.value.close()
+    emit('close')
+  }
 })
 onBeforeUnmount(() => dialog.value?.close())
 </script>
@@ -40,7 +46,7 @@ onBeforeUnmount(() => dialog.value?.close())
         :disabled="busy"
         @click="emit('close')"
       >
-        <OrderIcon name="close" :size="18" />
+        <slot name="close-icon"><OrderIcon name="close" :size="18" /></slot>
       </button>
     </div>
     <div class="dialog-body"><slot /></div>

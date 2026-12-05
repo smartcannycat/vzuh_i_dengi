@@ -1,10 +1,18 @@
 import { ApiError } from '../../api/http'
 import { offsetDate, vladivostokDate } from '../format'
-import type { DemandFactor, DemoOrdersApi, OrderPlan, OrderSnapshot } from '../types'
+import type {
+  DemoConfirmedChanges,
+  DemandFactor,
+  DemoOrdersApi,
+  OrderPlan,
+  OrderSnapshot,
+  Quantities,
+} from '../types'
 import { createDemoCalculation, workshopNames } from './scenarios'
 
 interface DemoDay {
   draft: OrderSnapshot
+  confirmedOptionQuantities?: Quantities
 }
 
 const deliverySchedules: Record<string, string | null>[] = [
@@ -18,13 +26,14 @@ function fail(status: number, code: string): never {
 }
 
 export function createDemoOrders(
-  storage?: Pick<Storage, 'getItem' | 'setItem'>,
+  storage?: Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'length' | 'key'>>,
   onStorageError?: () => void,
   now = new Date(),
 ): DemoOrdersApi {
   const today = vladivostokDate(now)
   const dates = [1, 2, 3].map((day) => offsetDate(today, day))
-  const dayIndexes = dates.map((date) => (Date.parse(date + 'T00:00:00Z') / 86_400_000) % 3)
+  const dayIndexFor = (date: string) => (Date.parse(date + 'T00:00:00Z') / 86_400_000) % 3
+  const dayIndexes = dates.map(dayIndexFor)
   const calculations = dates.map((date, index) => createDemoCalculation(date, dayIndexes[index]))
   const states = new Map<string, DemoDay>()
   const namespace = 'vzuh-supply-demo-v1:'
@@ -46,6 +55,17 @@ export function createDemoOrders(
     ]
   }
 
+  function readStored(orderId: string): DemoDay | null {
+    try {
+      const raw = storage?.getItem(namespace + orderId)
+      const stored: DemoDay | null = raw ? JSON.parse(raw) : null
+      return stored?.draft?.id === orderId ? stored : null
+    } catch {
+      onStorageError?.()
+      return null
+    }
+  }
+
   function open(orderId: string) {
     const dateIndex = dates.findIndex((date) => orderIdFor(date) === orderId)
     if (dateIndex < 0) fail(404, 'order_not_found')
@@ -53,14 +73,8 @@ export function createDemoOrders(
     const dayIndex = dayIndexes[dateIndex]
     const cached = states.get(orderId)
     if (cached) return { state: cached, calculation, dayIndex }
-    let stored: DemoDay | null = null
-    try {
-      const raw = storage?.getItem(namespace + orderId)
-      stored = raw ? (JSON.parse(raw) as DemoDay) : null
-    } catch {
-      onStorageError?.()
-    }
-    if (stored?.draft?.id === orderId) {
+    const stored = readStored(orderId)
+    if (stored) {
       const draft = stored.draft
       if (draft.status === 'draft' && draft.calculationId !== calculationIdFor(orderId)) {
         const option = calculation.options.find(({ id }) => id === draft.optionId)!
@@ -158,6 +172,47 @@ export function createDemoOrders(
 
   return {
     dates,
+    confirmedChanges(from, to) {
+      const ids = new Set(states.keys())
+      const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1
+      try {
+        if (storage && storage.key && storage.length !== undefined && storage.length < days) {
+          for (let index = 0; index < storage.length; index++) {
+            const key = storage.key(index)
+            if (key?.startsWith(namespace + 'demo-')) ids.add(key.slice(namespace.length))
+          }
+        } else if (storage) {
+          for (let day = 0; day < days; day++) ids.add(orderIdFor(offsetDate(from, day)))
+        }
+      } catch {
+        onStorageError?.()
+      }
+      const orders: DemoConfirmedChanges[] = []
+      for (const orderId of ids) {
+        const deliveryDate = orderId.slice('demo-'.length)
+        if (deliveryDate < from || deliveryDate > to || !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate))
+          continue
+        const state = states.get(orderId) ?? readStored(orderId)
+        if (state?.draft.status !== 'confirmed') continue
+        const { draft } = state
+        let baseline = state.confirmedOptionQuantities
+        if (!baseline && draft.calculationId === calculationIdFor(orderId)) {
+          const calculation =
+            calculations[dates.indexOf(deliveryDate)] ??
+            createDemoCalculation(deliveryDate, dayIndexFor(deliveryDate))
+          baseline = calculation.options.find(({ id }) => id === draft.optionId)?.quantities
+        }
+        const changes = draft.lines.flatMap(({ sku, name }) => {
+          const recommended = baseline?.[sku]
+          const ordered = draft.quantities[sku]
+          return recommended !== undefined && recommended !== ordered
+            ? [{ sku, name, recommended, ordered }]
+            : []
+        })
+        orders.push({ orderId, deliveryDate, changes })
+      }
+      return orders
+    },
     async getPlan(branchId, deliveryDate = dates[0]) {
       if (branchId !== 'demo' || !dates.includes(deliveryDate)) return null
       return planForOrder(orderIdFor(deliveryDate))
@@ -227,7 +282,7 @@ export function createDemoOrders(
       return planForOrder(orderId)
     },
     async confirm(orderId, version, reasons) {
-      const { state } = open(orderId)
+      const { state, calculation } = open(orderId)
       const draft = state.draft
       if (draft.version !== version) fail(409, 'version_conflict')
       if (draft.status === 'confirmed') return structuredClone(draft)
@@ -250,6 +305,9 @@ export function createDemoOrders(
         }
       })
       draft.status = 'confirmed'
+      state.confirmedOptionQuantities = calculation.options.find(
+        ({ id }) => id === draft.optionId,
+      )?.quantities
       store(state)
       return structuredClone(draft)
     },

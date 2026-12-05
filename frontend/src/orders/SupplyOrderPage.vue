@@ -19,6 +19,10 @@ const props = defineProps<{
   demo?: DemoOrdersApi
   storageError?: boolean
 }>()
+const emit = defineEmits<{
+  context: [branchId: string, demo: boolean]
+  confirmed: []
+}>()
 const {
   plan,
   order,
@@ -83,16 +87,16 @@ function closeReview() {
 
 onMounted(() => void load())
 
-watch(
-  () => order.value?.id,
-  (id) => {
-    if (props.demo || !id) return
-    const url = new URL(location.href)
-    if (url.searchParams.get('order') === id) return
-    url.searchParams.set('order', id)
-    history.replaceState(history.state, '', url)
-  },
-)
+watch(plan, (next, previous) => {
+  if (!next) return
+  emit('context', next.branchId, isDemoData.value)
+  if (next.order.status === 'confirmed' && previous?.order.status === 'draft') emit('confirmed')
+  if (props.demo) return
+  const url = new URL(location.href)
+  url.searchParams.set('order', next.order.id)
+  if (next.branchId) url.searchParams.set('branch', next.branchId)
+  if (url.href !== location.href) history.replaceState(history.state, '', url)
+})
 
 watch(
   () =>
@@ -170,34 +174,6 @@ function addFactor(factor: NewFactor) {
 </script>
 
 <template>
-  <a class="skip-link" href="#order">К содержанию</a>
-  <header class="app-header">
-    <div class="frame header-inner">
-      <div class="identity">
-        <svg class="brand-mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
-          <rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor" />
-          <path
-            d="m6.8 18 5.3-7.1h4.2L11 18zm6.2 0 5.3-7.1h4.2L17.2 18zm6.2 0 4.7-6.3v6.2l-2.7 3.6h-4.1z"
-            fill="#fff"
-          />
-        </svg>
-        <span class="brand">Вжух и Суши</span>
-        <span class="module">{{ isDemoData ? 'Автозаказ · Демо' : 'Автозаказ' }}</span>
-      </div>
-      <nav class="app-nav" aria-label="Основная навигация">
-        <a href="#order" aria-current="page">Заявка</a>
-        <a aria-disabled="true" title="Аналитика пока недоступна во Vue">Аналитика</a>
-      </nav>
-      <div class="header-controls">
-        <a v-if="!demo" class="text-button" href="/?mode=demo">Открыть демо</a>
-        <span class="role">
-          <span class="role-icon" data-icon="user"><OrderIcon name="user" /></span>
-          <span id="role-label">Менеджер точки</span>
-        </span>
-      </div>
-    </div>
-  </header>
-
   <main id="order" class="frame" tabindex="-1">
     <header class="page-head">
       <div>

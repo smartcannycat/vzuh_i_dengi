@@ -122,6 +122,13 @@ export interface OrdersApi {
 export interface DemoOrdersApi extends OrdersApi {
   dates: string[]
   addFactor(orderId: string, factor: NewFactor): DemandFactor[]
+  confirmedChanges(from: string, to: string): DemoConfirmedChanges[]
+}
+
+export interface DemoConfirmedChanges {
+  orderId: string
+  deliveryDate: string
+  changes: { sku: string; name: string; recommended: number; ordered: number }[]
 }
 
 export const reasonLabels: Record<ReasonKind, string> = {

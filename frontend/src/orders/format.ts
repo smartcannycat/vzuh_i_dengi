@@ -67,7 +67,16 @@ export function roundedRubles(value: string) {
 export function money(value: string | null | undefined, digits: 0 | 2 = 0) {
   if (value == null) return 'Нет данных'
   if (digits === 0) return number(roundedRubles(value)) + ' ₽'
-  return number(Number(value), 2) + ' ₽'
+  const [whole, fraction = ''] = value.replace(/^-/, '').split('.')
+  const cents =
+    BigInt(whole) * 100n +
+    BigInt(fraction.padEnd(2, '0').slice(0, 2)) +
+    (fraction[2] >= '5' ? 1n : 0n)
+  const decimals = String(cents % 100n)
+    .padStart(2, '0')
+    .replace(/0+$/, '')
+  const sign = value.startsWith('-') && cents > 0n ? '-' : ''
+  return sign + number(cents / 100n) + (decimals ? ',' + decimals : '') + ' ₽'
 }
 
 export function date(value: string) {
