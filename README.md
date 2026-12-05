@@ -22,11 +22,12 @@ docker compose ps
 
 ## Ежедневная работа
 
-Изменения Python в `backend/` и Vue в `frontend/src/` видны запущенным серверам. После изменения зависимостей пересоберите соответствующий сервис. Зависимости Python зафиксированы с хешами в `backend/requirements.lock`. Для Vue и инструментов проверок используются отдельные `bun.lock`.
+Изменения Python в `backend/` и Vue в `frontend/src/` видны запущенным серверам. После изменения зависимостей пересоберите соответствующий сервис. Зависимости Python управляются через `uv` и зафиксированы в `backend/pyproject.toml` и `backend/uv.lock`. Для Vue и инструментов проверок используются отдельные `bun.lock`.
 
 ```sh
-docker compose logs -f api web
+docker compose logs -f api worker beat web
 docker compose exec api python -m unittest discover -s backend/tests -v
+docker compose exec api python -m django test backend.planning -v 2
 docker compose exec web bun --bun run typecheck
 docker compose exec web bun --bun run build
 docker compose down

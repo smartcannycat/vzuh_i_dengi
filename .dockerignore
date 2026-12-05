@@ -1,7 +1,11 @@
 **
 !backend
 !backend/**
+!data
+!data/sku_catalog_v1.csv
 backend/**/__pycache__
 backend/**/*.pyc
+backend/.venv
+backend/.venv/**
 **/.env
 **/.env.*
