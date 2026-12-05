@@ -30,4 +30,4 @@ CMD ["sh", "-ec", "python -m django migrate --noinput && exec python -m django r
 
 FROM base AS prod
 EXPOSE 8000
-CMD ["granian", "--interface", "wsgi", "backend.config.wsgi:application", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--blocking-threads", "4", "--no-ws", "--access-log"]
+CMD ["granian", "--interface", "wsgi", "backend.config.wsgi:application", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--blocking-threads", "4", "--workers-kill-timeout", "8", "--no-ws", "--access-log"]

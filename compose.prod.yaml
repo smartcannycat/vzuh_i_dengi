@@ -218,11 +218,11 @@ services:
       ML_POSTGRES_PORT: 5432
       ML_POSTGRES_DB: ${ML_POSTGRES_DB:-fresh_autoorder}
       ML_POSTGRES_USER: ${ML_POSTGRES_USER:-fresh_autoorder}
-      ML_POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:?Set ML_POSTGRES_PASSWORD in .env.prod}
+      ML_POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:-}
       ML_USE_POSTGRES: "true"
       ML_BACKEND_CONTRACT: "v2_target"
-      ML_API_TOKEN: ${ML_API_TOKEN:?Set ML_API_TOKEN in .env.prod}
-      ML_ARTIFACT_SIGNING_KEY: ${ML_ARTIFACT_SIGNING_KEY:?Set ML_ARTIFACT_SIGNING_KEY in .env.prod}
+      ML_API_TOKEN: ${ML_API_TOKEN:-}
+      ML_ARTIFACT_SIGNING_KEY: ${ML_ARTIFACT_SIGNING_KEY:-}
       ML_CONFIG_DIR: /app/configs
       ML_DATA_DIR: /app/data
       ML_ARTIFACTS_DIR: /app/artifacts/models
@@ -249,6 +249,7 @@ services:
   ml-db:
     profiles: ["ml"]
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=30"]
     restart: unless-stopped
     mem_limit: 256m
     networks:
@@ -256,7 +257,7 @@ services:
     environment:
       POSTGRES_DB: ${ML_POSTGRES_DB:-fresh_autoorder}
       POSTGRES_USER: ${ML_POSTGRES_USER:-fresh_autoorder}
-      POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:?Set ML_POSTGRES_PASSWORD in .env.prod}
+      POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:-}
     healthcheck:
       test:
         [

@@ -49,3 +49,12 @@ def test_missing_signature_rejected_when_signing_key_configured(tmp_path: Path) 
     signed_store = LocalArtifactStore(tmp_path, signing_key="secret-test-key")
     with pytest.raises(InvalidConfigurationError, match="Missing HMAC signature"):
         signed_store.load_bundle("unsigned-v1")
+
+
+def test_corrupted_non_ascii_signature_rejected(tmp_path: Path) -> None:
+    store = LocalArtifactStore(tmp_path, signing_key="secret-test-key")
+    store.save_bundle(_dummy_bundle("bad-sig-v1"))
+    (tmp_path / "bad-sig-v1.pkl.sig").write_bytes(b"\xff\xfe\xfd")
+
+    with pytest.raises(InvalidConfigurationError, match="Malformed HMAC signature"):
+        store.load_bundle("bad-sig-v1")

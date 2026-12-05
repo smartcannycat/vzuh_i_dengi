@@ -6,7 +6,7 @@
 
 ## 1. Место микросервиса в архитектуре и поток данных
 
-Микросервис работает в изолированном Docker-стеке (`fresh_autoorder/compose.yaml`, порт `8001`, своя БД `ml-db`) как ML-поставщик сценариев, прогнозов и квантильных оценок для основного Django-приложения (`vzuh_i_dengi`). **Единственным владельцем заказов, версий, правок, подтверждения и отправки в 1С остаётся Django** ([BACKEND_LAYERS.md](../architecture/BACKEND_LAYERS.md)).
+Микросервис работает в изолированном профиле `--profile ml` корневого Docker Compose ([compose.yaml](../../compose.yaml) / [compose.prod.yaml](../../compose.prod.yaml), порт `8001`, своя БД `ml-db`) как ML-поставщик сценариев, прогнозов и квантильных оценок для основного Django-приложения (`vzuh_i_dengi`). **Единственным владельцем заказов, версий, правок, подтверждения и отправки в 1С остаётся Django** ([BACKEND_LAYERS.md](../architecture/BACKEND_LAYERS.md)).
 
 ```mermaid
 flowchart LR
@@ -42,7 +42,6 @@ flowchart LR
 fresh_autoorder/
 ├── pyproject.toml                   # Зависимости, ruff (line-length=88), mypy, pytest
 ├── Dockerfile
-├── compose.yaml                     # Автономный стек: ml-autoorder (:8001) + ml-db (postgres:17)
 ├── configs/
 │   ├── branch_tukhachevskogo.yaml   # branch_id: tukhachevskogo-31, цехи TO_GO/FACTORY, alpha_md=0.35
 │   ├── training_default.yaml        # Сетка квантилей, пресеты LGBM/CB, пороги CQR и MILP
@@ -139,10 +138,10 @@ $$\frac{1}{M}\sum_{m=1}^{M} w^{S_m} = \frac{1}{M}\sum_{m=1}^{M} \mathbb{I}(h_{\t
 
 ## 4. Изолированный Docker-стек и пошаговый план разработки
 
-### 4.1. Изолированный Docker-стек (`fresh_autoorder/compose.yaml`)
+### 4.1. Изолированный Docker-стек (`--profile ml`)
 
-Микросервис имеет собственное изолированное Docker-окружение (Database-per-Service), не затрагивающее корневой [compose.yaml](../../compose.yaml) и CI основного репозитория:
-- [fresh_autoorder/compose.yaml](../../fresh_autoorder/compose.yaml) поднимает контейнер `ml-autoorder` (порт `8001`, read-only монтирование `../data:/app/data:ro`, `./configs:/app/configs:ro`, `./alembic.ini:/app/alembic.ini:ro`, bind-mount артефактов `./artifacts:/app/artifacts`) и изолированную БД `ml-db` (`postgres:17-alpine`, том `ml_pgdata`).
+Микросервис имеет собственное изолированное Docker-окружение (Database-per-Service) в профиле `--profile ml` корневых [compose.yaml](../../compose.yaml) и [compose.prod.yaml](../../compose.prod.yaml):
+- Профиль `ml` поднимает контейнер `ml-autoorder` (порт `8001`, read-only монтирование `./data:/app/data:ro`, named volume `ml_artifacts:/app/artifacts`) и изолированную БД `ml-db` (`postgres:17-alpine`, том `ml_pgdata`).
 - При совместном запуске с основным стеком Django `api` обращается к микросервису по HTTP (`http://ml-autoorder:8001/api/v1/...`).
 
 ### 4.2. Итеративный план написания кода

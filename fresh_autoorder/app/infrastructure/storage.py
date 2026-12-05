@@ -55,7 +55,7 @@ class LocalArtifactStore:
             signing_key
             if signing_key is not None
             else os.environ.get("ML_ARTIFACT_SIGNING_KEY", "")
-        )
+        ).strip()
         self._signing_key = raw_key.encode("utf-8") if raw_key else None
 
     def _compute_hmac(self, payload: bytes) -> str:
@@ -115,10 +115,10 @@ class LocalArtifactStore:
         sig_path = self.artifact_path(bundle.model_version, ".pkl.sig")
         meta_path = self.artifact_path(bundle.model_version, ".meta.json")
         raw_bytes = pickle.dumps(bundle)
-        self._atomic_write_bytes(pkl_path, raw_bytes, ".pkl.tmp")
         if self._signing_key is not None:
             sig_bytes = (self._compute_hmac(raw_bytes) + "\n").encode("ascii")
             self._atomic_write_bytes(sig_path, sig_bytes, ".sig.tmp")
+        self._atomic_write_bytes(pkl_path, raw_bytes, ".pkl.tmp")
         meta = {
             "model_version": bundle.model_version,
             "cal_date": bundle.cal_date.isoformat(),
@@ -141,7 +141,12 @@ class LocalArtifactStore:
                 raise InvalidConfigurationError(
                     f"Missing HMAC signature for artifact: {model_version!r}"
                 )
-            expected_sig = sig_path.read_text(encoding="ascii").strip()
+            try:
+                expected_sig = sig_path.read_text(encoding="ascii").strip()
+            except UnicodeDecodeError as exc:
+                raise InvalidConfigurationError(
+                    f"Malformed HMAC signature for artifact: {model_version!r}"
+                ) from exc
             actual_sig = self._compute_hmac(raw_bytes)
             if not hmac.compare_digest(expected_sig, actual_sig):
                 raise InvalidConfigurationError(

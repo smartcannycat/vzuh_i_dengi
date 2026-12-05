@@ -178,7 +178,7 @@ services:
       - ./fresh_autoorder/alembic.ini:/app/alembic.ini:ro
       - ./fresh_autoorder/app:/app/app
       - ./fresh_autoorder/configs:/app/configs:ro
-      - ./fresh_autoorder/artifacts:/app/artifacts
+      - ml_artifacts:/app/artifacts
       - ./data:/app/data:ro
   ml-db:
     profiles: ["ml"]
@@ -207,3 +207,4 @@ volumes:
   pgdata:
   onec_data:
   ml_pgdata:
+  ml_artifacts:
