@@ -7,7 +7,8 @@
 - [Обзор системы](architecture/SYSTEM_OVERVIEW.md) — схема, стек, расчёт заказа и оценка после продаж.
 - [Слои сервера](architecture/BACKEND_LAYERS.md) — ответственность модулей, хранение данных и обмен с 1С.
 - [Контракты и правила](architecture/CONTRACTS.md) — операции API, правки, подтверждение и проверки сквозного сценария.
-- [API заказа филиала](architecture/MANAGER_API.md) — OpenAPI, типы TypeScript, примеры и обработка ошибок.
+- [API заказа филиала](architecture/MANAGER_API.md) — запуск стенда, OpenAPI, типы TypeScript, примеры и обработка ошибок.
+- [Контракты API заявки](architecture/API_DATA_CONTRACTS.md) — схемы стенда и проект контракта полного экрана.
 - [Контракт с ML](architecture/CONTRACTS.md#прогноз-спроса) — что передаём, что получаем и как работаем без прогноза.
 - [Исходные данные одной точки](product/PILOT_DATA.md) — возможности и ограничения имеющихся выгрузок.
 
