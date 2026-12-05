@@ -861,6 +861,256 @@
           }
         }
       }
+    },
+    "/api/v1/orders/{order_id}/reconciliation": {
+      "get": {
+        "operationId": "getOrderReconciliation",
+        "summary": "Сверка подтверждённого заказа",
+        "description": "Фактические показатели по позициям. Подтверждённое нулевое значение равно 0. Неизвестное значение равно null.",
+        "x-status": "implemented",
+        "tags": [
+          "Реализовано"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Сверка подтверждённого заказа",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReconciliationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branches/{branch_id}/reconciliation": {
+      "get": {
+        "operationId": "getBranchReconciliation",
+        "summary": "Сводка филиала и сравнение периодов",
+        "description": "Границы местных дат включительные. Можно указать только основной период. Для сравнения нужны обе границы второго периода.",
+        "x-status": "implemented",
+        "tags": [
+          "Реализовано"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "branch_id",
+            "schema": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "schema": {
+              "format": "date",
+              "title": "Date From",
+              "type": "string"
+            },
+            "required": true,
+            "description": "Начало основного периода"
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "schema": {
+              "format": "date",
+              "title": "Date To",
+              "type": "string"
+            },
+            "required": true,
+            "description": "Конец основного периода"
+          },
+          {
+            "in": "query",
+            "name": "compare_from",
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Compare From"
+            },
+            "required": false,
+            "description": "Начало периода сравнения"
+          },
+          {
+            "in": "query",
+            "name": "compare_to",
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Compare To"
+            },
+            "required": false,
+            "description": "Конец периода сравнения"
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Сводка филиала и сравнение периодов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchReconciliationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2956,6 +3206,442 @@
           "last_edit"
         ],
         "title": "OrderScreenResponse",
+        "type": "object"
+      },
+      "OrderReconciliationResponse": {
+        "properties": {
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "branch_id": {
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "delivery_date": {
+            "format": "date",
+            "title": "Delivery Date",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "day_status": {
+            "enum": [
+              "missing",
+              "closed",
+              "pending",
+              "final"
+            ],
+            "title": "Day Status",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "workshops": {
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationWorkshop"
+            },
+            "title": "Workshops",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_id",
+          "version",
+          "branch_id",
+          "delivery_date",
+          "timezone",
+          "day_status",
+          "items",
+          "workshops"
+        ],
+        "title": "OrderReconciliationResponse",
+        "type": "object"
+      },
+      "ReconciliationItem": {
+        "properties": {
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "workshop_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workshop Id"
+          },
+          "submission_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Id"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReconciliationMeasure"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "unavailability": {
+            "items": {
+              "$ref": "#/components/schemas/UnavailableInterval"
+            },
+            "title": "Unavailability",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sku",
+          "workshop_id",
+          "submission_id",
+          "metrics",
+          "unavailability"
+        ],
+        "title": "ReconciliationItem",
+        "type": "object"
+      },
+      "ReconciliationMeasure": {
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "value",
+          "complete"
+        ],
+        "title": "ReconciliationMeasure",
+        "type": "object"
+      },
+      "UnavailableInterval": {
+        "properties": {
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "UnavailableInterval",
+        "type": "object"
+      },
+      "ReconciliationWorkshop": {
+        "properties": {
+          "submission_id": {
+            "title": "Submission Id",
+            "type": "string"
+          },
+          "workshop_id": {
+            "title": "Workshop Id",
+            "type": "string"
+          },
+          "document_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Ref"
+          },
+          "shipment_closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipment Closed At"
+          },
+          "receipt_closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Closed At"
+          }
+        },
+        "required": [
+          "submission_id",
+          "workshop_id",
+          "document_ref",
+          "shipment_closed_at",
+          "receipt_closed_at"
+        ],
+        "title": "ReconciliationWorkshop",
+        "type": "object"
+      },
+      "BranchReconciliationResponse": {
+        "properties": {
+          "branch_id": {
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/ReconciliationPeriod"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconciliationPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ReconciliationChange"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changes"
+          }
+        },
+        "required": [
+          "branch_id",
+          "timezone",
+          "period",
+          "comparison",
+          "changes"
+        ],
+        "title": "BranchReconciliationResponse",
+        "type": "object"
+      },
+      "ReconciliationPeriod": {
+        "properties": {
+          "date_from": {
+            "format": "date",
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "format": "date",
+            "title": "Date To",
+            "type": "string"
+          },
+          "working_days": {
+            "title": "Working Days",
+            "type": "integer"
+          },
+          "unknown_days": {
+            "title": "Unknown Days",
+            "type": "integer"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReconciliationPeriodMetric"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationDayResponse"
+            },
+            "title": "Days",
+            "type": "array"
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to",
+          "working_days",
+          "unknown_days",
+          "metrics",
+          "days"
+        ],
+        "title": "ReconciliationPeriod",
+        "type": "object"
+      },
+      "ReconciliationPeriodMetric": {
+        "properties": {
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "complete_days": {
+            "title": "Complete Days",
+            "type": "integer"
+          },
+          "mean_per_working_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Per Working Day"
+          }
+        },
+        "required": [
+          "total",
+          "complete",
+          "complete_days",
+          "mean_per_working_day"
+        ],
+        "title": "ReconciliationPeriodMetric",
+        "type": "object"
+      },
+      "ReconciliationDayResponse": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "status": {
+            "enum": [
+              "missing",
+              "closed",
+              "pending",
+              "final"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReconciliationMeasure"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "incomplete_reasons": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Incomplete Reasons",
+            "type": "object"
+          }
+        },
+        "required": [
+          "date",
+          "order_id",
+          "status",
+          "metrics",
+          "incomplete_reasons"
+        ],
+        "title": "ReconciliationDayResponse",
+        "type": "object"
+      },
+      "ReconciliationChange": {
+        "properties": {
+          "mean_delta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Delta"
+          },
+          "percent_delta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent Delta"
+          }
+        },
+        "required": [
+          "mean_delta",
+          "percent_delta"
+        ],
+        "title": "ReconciliationChange",
         "type": "object"
       }
     },

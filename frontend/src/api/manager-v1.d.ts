@@ -139,6 +139,46 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/orders/{order_id}/reconciliation': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Сверка подтверждённого заказа
+     * @description Фактические показатели по позициям. Подтверждённое нулевое значение равно 0. Неизвестное значение равно null.
+     */
+    get: operations['getOrderReconciliation']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/branches/{branch_id}/reconciliation': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Сводка филиала и сравнение периодов
+     * @description Границы местных дат включительные. Можно указать только основной период. Для сравнения нужны обе границы второго периода.
+     */
+    get: operations['getBranchReconciliation']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -798,6 +838,156 @@ export interface components {
       demand_factors: components['schemas']['DemandFactor'][] | null
       last_edit: components['schemas']['LastEdit'] | null
     }
+    /** OrderReconciliationResponse */
+    OrderReconciliationResponse: {
+      /** Order Id */
+      order_id: string
+      /** Version */
+      version: number
+      /** Branch Id */
+      branch_id: string
+      /**
+       * Delivery Date
+       * Format: date
+       */
+      delivery_date: string
+      /** Timezone */
+      timezone: string
+      /**
+       * Day Status
+       * @enum {string}
+       */
+      day_status: 'missing' | 'closed' | 'pending' | 'final'
+      /** Items */
+      items: components['schemas']['ReconciliationItem'][]
+      /** Workshops */
+      workshops: components['schemas']['ReconciliationWorkshop'][]
+    }
+    /** ReconciliationItem */
+    ReconciliationItem: {
+      /** Sku */
+      sku: string
+      /** Workshop Id */
+      workshop_id: string | null
+      /** Submission Id */
+      submission_id: string | null
+      /** Metrics */
+      metrics: {
+        [key: string]: components['schemas']['ReconciliationMeasure']
+      }
+      /** Unavailability */
+      unavailability: components['schemas']['UnavailableInterval'][]
+    }
+    /** ReconciliationMeasure */
+    ReconciliationMeasure: {
+      /** Value */
+      value: number | null
+      /** Complete */
+      complete: boolean
+    }
+    /** UnavailableInterval */
+    UnavailableInterval: {
+      /**
+       * Start
+       * Format: date-time
+       */
+      start: string
+      /**
+       * End
+       * Format: date-time
+       */
+      end: string
+    }
+    /** ReconciliationWorkshop */
+    ReconciliationWorkshop: {
+      /** Submission Id */
+      submission_id: string
+      /** Workshop Id */
+      workshop_id: string
+      /** Document Ref */
+      document_ref: string | null
+      /** Shipment Closed At */
+      shipment_closed_at: string | null
+      /** Receipt Closed At */
+      receipt_closed_at: string | null
+    }
+    /** BranchReconciliationResponse */
+    BranchReconciliationResponse: {
+      /** Branch Id */
+      branch_id: string
+      /** Timezone */
+      timezone: string
+      period: components['schemas']['ReconciliationPeriod']
+      comparison: components['schemas']['ReconciliationPeriod'] | null
+      /** Changes */
+      changes: {
+        [key: string]: components['schemas']['ReconciliationChange']
+      } | null
+    }
+    /** ReconciliationPeriod */
+    ReconciliationPeriod: {
+      /**
+       * Date From
+       * Format: date
+       */
+      date_from: string
+      /**
+       * Date To
+       * Format: date
+       */
+      date_to: string
+      /** Working Days */
+      working_days: number
+      /** Unknown Days */
+      unknown_days: number
+      /** Metrics */
+      metrics: {
+        [key: string]: components['schemas']['ReconciliationPeriodMetric']
+      }
+      /** Days */
+      days: components['schemas']['ReconciliationDayResponse'][]
+    }
+    /** ReconciliationPeriodMetric */
+    ReconciliationPeriodMetric: {
+      /** Total */
+      total: number | null
+      /** Complete */
+      complete: boolean
+      /** Complete Days */
+      complete_days: number
+      /** Mean Per Working Day */
+      mean_per_working_day: string | null
+    }
+    /** ReconciliationDayResponse */
+    ReconciliationDayResponse: {
+      /**
+       * Date
+       * Format: date
+       */
+      date: string
+      /** Order Id */
+      order_id: string | null
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'missing' | 'closed' | 'pending' | 'final'
+      /** Metrics */
+      metrics: {
+        [key: string]: components['schemas']['ReconciliationMeasure']
+      }
+      /** Incomplete Reasons */
+      incomplete_reasons: {
+        [key: string]: string
+      }
+    }
+    /** ReconciliationChange */
+    ReconciliationChange: {
+      /** Mean Delta */
+      mean_delta: string | null
+      /** Percent Delta */
+      percent_delta: string | null
+    }
   }
   responses: never
   parameters: never
@@ -1305,6 +1495,153 @@ export interface operations {
         }
       }
       /** @description Конфликт состояния */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Нарушение правила заказа или ошибка схемы */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json':
+            | components['schemas']['RejectionResponse']
+            | components['schemas']['ValidationError']
+        }
+      }
+    }
+  }
+  getOrderReconciliation: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        order_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Сверка подтверждённого заказа */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OrderReconciliationResponse']
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Нарушение правила заказа или ошибка схемы */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json':
+            | components['schemas']['RejectionResponse']
+            | components['schemas']['ValidationError']
+        }
+      }
+    }
+  }
+  getBranchReconciliation: {
+    parameters: {
+      query: {
+        /** @description Начало основного периода */
+        date_from: string
+        /** @description Конец основного периода */
+        date_to: string
+        /** @description Начало периода сравнения */
+        compare_from?: string | null
+        /** @description Конец периода сравнения */
+        compare_to?: string | null
+      }
+      header?: never
+      path: {
+        branch_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Сводка филиала и сравнение периодов */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BranchReconciliationResponse']
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Conflict */
       409: {
         headers: {
           [name: string]: unknown

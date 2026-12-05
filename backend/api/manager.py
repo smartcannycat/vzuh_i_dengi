@@ -1,10 +1,13 @@
 """Manager HTTP operations over prepared calculation snapshots."""
 
+from datetime import date
+
 from django.http import HttpRequest
 from django.middleware.csrf import get_token
 from ninja import Router
 from ninja.security import django_auth
 
+from backend.access import can_manage_branch
 from backend.api.items import ItemAssessment, PreviousItem
 from backend.api.orders import ERRORS, RejectionResponse, order_response, rejection
 from backend.api.orders import router as orders
@@ -15,7 +18,12 @@ from backend.api.plans import (
     PatchRequest,
     ScreenDish,
 )
-from backend.service.confirmation import OrderRejection
+from backend.api.reconciliation import (
+    BranchReconciliationResponse,
+    OrderReconciliationResponse,
+)
+from backend.reporting.reconciliation import branch_report, order_report
+from backend.service.confirmation import OrderRejection, read_order
 from backend.service.drafts import PlanView, edit_plan, read_plan, read_plan_by_order
 from backend.service.screen_snapshot import screen_snapshot, screen_warnings
 
@@ -176,3 +184,44 @@ def patch_order(
             if dish["metrics"]["quantity"] != view.order.quantities[sku]
         },
     )
+
+
+@orders.get(
+    "/{order_id}/reconciliation",
+    response={200: OrderReconciliationResponse, **ERRORS},
+)
+def get_order_reconciliation(request: HttpRequest, order_id: str):
+    try:
+        order = read_order(order_id, request.auth)
+        if order.confirmed_at is None:
+            raise OrderRejection("conflict", "order_not_confirmed")
+    except OrderRejection as exc:
+        return rejection(exc)
+    return 200, order_report(order)
+
+
+@branches.get(
+    "/{branch_id}/reconciliation",
+    response={200: BranchReconciliationResponse, **ERRORS},
+)
+def get_branch_reconciliation(
+    request: HttpRequest,
+    branch_id: str,
+    date_from: date,
+    date_to: date,
+    compare_from: date | None = None,
+    compare_to: date | None = None,
+):
+    if not can_manage_branch(request.auth, branch_id):
+        return rejection(OrderRejection("forbidden", "branch_access_denied"))
+    if date_from > date_to:
+        return rejection(OrderRejection("invalid", "invalid_period"))
+    comparison = None
+    if compare_from is not None or compare_to is not None:
+        if compare_from is None or compare_to is None or compare_from > compare_to:
+            return rejection(OrderRejection("invalid", "invalid_comparison_period"))
+        comparison = compare_from, compare_to
+    report = branch_report(branch_id, (date_from, date_to), comparison)
+    if report is None:
+        return rejection(OrderRejection("not_found", "branch_not_found"))
+    return 200, report

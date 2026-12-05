@@ -20,6 +20,10 @@ from backend.api.plans import (
     OrderScreenResponse,
     PatchRequest,
 )
+from backend.api.reconciliation import (
+    BranchReconciliationResponse,
+    OrderReconciliationResponse,
+)
 from backend.config.urls import api
 from backend.orders import evaluate_orders
 from backend.storage.models import (
@@ -52,7 +56,13 @@ class ContractTests(SimpleTestCase):
             "BranchInfo",
         ):
             self.assertEqual(schemas[name], live["components"]["schemas"][name])
-        for model in (OrderScreenResponse, OrderScreenPatchResponse, PatchRequest):
+        for model in (
+            OrderScreenResponse,
+            OrderScreenPatchResponse,
+            PatchRequest,
+            OrderReconciliationResponse,
+            BranchReconciliationResponse,
+        ):
             schema = model.model_json_schema(
                 ref_template="#/components/schemas/{model}"
             )
