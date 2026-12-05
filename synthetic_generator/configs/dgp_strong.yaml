@@ -1,0 +1,6 @@
+# Strong V2 scenario: inherits base structure with 1.4x external V2 signal amplitude
+# Purpose: test upper-bound value of V2 context features when external signals are pronounced
+inherits: dgp_base.yaml
+scenario_name: strong
+seed: 202611
+v2_amplitude_scale: 1.4
