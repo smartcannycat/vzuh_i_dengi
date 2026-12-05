@@ -43,7 +43,7 @@ export interface paths {
     head?: never
     /**
      * Сохранить правку черновика
-     * @description В прежнем варианте меняются только перечисленные SKU. При смене варианта основой служит его исходный состав. Явный ноль сохраняется. before и assessment — оценки до и после. В order.items — новый состав, в before_items — прежние оценки и порции изменившихся блюд.
+     * @description Меняются перечисленные SKU. При смене варианта основой служит его исходный состав. Черновик может содержать нулевые порции по всем SKU. before и before_items показывают предыдущую оценку и значения изменившихся позиций. last_edit сохраняется при повторном открытии.
      */
     patch: operations['patchOrder']
     trace?: never
@@ -113,6 +113,26 @@ export interface paths {
     put?: never
     /** Завершить сессию */
     post: operations['logout']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/orders/{order_id}/plan': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Получить сохранённый план заказа
+     * @description Снимок заказа по постоянному ID. Маршрут работает для подтверждённых заказов и после смены местного дня. 409 plan_snapshot_unavailable означает, что для заказа доступен только краткий ответ.
+     */
+    get: operations['getSavedPlan']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -495,6 +515,289 @@ export interface components {
       quantity: number
       assessment: components['schemas']['ItemAssessment']
     }
+    /** Health */
+    Health: {
+      /** Database */
+      database: string
+    }
+    /** ComparisonPeriod */
+    ComparisonPeriod: {
+      /**
+       * Days
+       * @enum {integer}
+       */
+      days: 1 | 7 | 30
+      /**
+       * Start Date
+       * Format: date
+       */
+      start_date: string
+      /**
+       * End Date
+       * Format: date
+       */
+      end_date: string
+      /** Demand Units Per Day */
+      demand_units_per_day: {
+        [key: string]: number | null
+      }
+      /** Ordered Units Per Day */
+      ordered_units_per_day: {
+        [key: string]: number | null
+      }
+    }
+    /** DemandFactor */
+    DemandFactor: {
+      /** Factor Id */
+      factor_id: string
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'calendar' | 'weather' | 'payday' | 'event' | 'campaign' | 'offer' | 'social'
+      /** Name */
+      name: string
+      /** Sku */
+      sku: string | null
+      /**
+       * Start Date
+       * Format: date
+       */
+      start_date: string
+      /**
+       * End Date
+       * Format: date
+       */
+      end_date: string
+      /** Impact Units */
+      impact_units: number | null
+    }
+    /** DishEstimate */
+    DishEstimate: {
+      /** Mean Shortage Units */
+      mean_shortage_units: number | null
+      /** Mean Waste Units */
+      mean_waste_units: number | null
+      /** Explanation */
+      explanation: string | null
+    }
+    /** LastEdit */
+    LastEdit: {
+      /** Before Version */
+      before_version: number
+      before_assessment: components['schemas']['ScreenAssessment']
+      /** Before Warnings */
+      before_warnings: string[]
+    }
+    /** OrderScreenPatchResponse */
+    OrderScreenPatchResponse: {
+      order: components['schemas']['OrderResponse']
+      /** Branch Name */
+      branch_name: string
+      /**
+       * As Of
+       * Format: date-time
+       */
+      as_of: string
+      /** Data Version */
+      data_version: string
+      /** Rules Version */
+      rules_version: string
+      /** Scenario Count */
+      scenario_count: number
+      /** Max Shortages */
+      max_shortages: number
+      /** Dishes */
+      dishes: components['schemas']['ScreenDish'][]
+      /** Workshops */
+      workshops: {
+        [key: string]: string
+      }
+      /** Submission Windows */
+      submission_windows: {
+        [key: string]: components['schemas']['SubmissionWindow'] | null
+      }
+      options: components['schemas']['ScreenOptions']
+      /** Recommended Id */
+      recommended_id: ('lean' | 'balance' | 'stock') | null
+      /** Equivalent Ids */
+      equivalent_ids: ('lean' | 'balance' | 'stock')[]
+      /**
+       * Reason Code
+       * @enum {string}
+       */
+      reason_code:
+        | 'highest_margin'
+        | 'lower_waste_cost'
+        | 'equivalent_options'
+        | 'no_popular_dishes'
+        | 'no_eligible_option'
+        | 'unknown_popular_risk'
+        | 'missing_financial_data'
+      /**
+       * Option Id
+       * @enum {string}
+       */
+      option_id: 'lean' | 'balance' | 'stock'
+      assessment: components['schemas']['ScreenAssessment']
+      /** Warnings */
+      warnings: string[]
+      /** Explanation */
+      explanation: string
+      /**
+       * Data Mode
+       * @enum {string}
+       */
+      data_mode: 'demo' | 'live'
+      /** Delivery Time */
+      delivery_time: string | null
+      /** Delivery Times By Workshop */
+      delivery_times_by_workshop: {
+        [key: string]: string | null
+      }
+      /** Comparison Periods */
+      comparison_periods: components['schemas']['ComparisonPeriod'][]
+      /** Demand Factors */
+      demand_factors: components['schemas']['DemandFactor'][] | null
+      last_edit: components['schemas']['LastEdit']
+      before: components['schemas']['ScreenAssessment']
+      /** Before Items */
+      before_items: {
+        [key: string]: components['schemas']['PreviousItem']
+      }
+    }
+    /** ScreenAssessment */
+    ScreenAssessment: {
+      /** Mean Revenue Rub */
+      mean_revenue_rub: string | null
+      /** Mean Margin Rub */
+      mean_margin_rub: string | null
+      /** Mean Waste Cost Rub */
+      mean_waste_cost_rub: string | null
+      /** Shortages */
+      shortages: {
+        [key: string]: number | null
+      }
+      /** Requires Reason */
+      requires_reason: boolean
+      /** Requires Unknown Risk Reason */
+      requires_unknown_risk_reason: boolean
+      /** Mean Potential Revenue Rub */
+      mean_potential_revenue_rub: string | null
+      /** Mean Lost Revenue Rub */
+      mean_lost_revenue_rub: string | null
+      /** Dish Estimates */
+      dish_estimates: {
+        [key: string]: components['schemas']['DishEstimate']
+      }
+    }
+    /** ScreenDish */
+    ScreenDish: {
+      /** Sku */
+      sku: string
+      /** Name */
+      name: string
+      /** Workshop Id */
+      workshop_id: string
+      /** Popular */
+      popular: boolean
+      /** Cost Is Estimated */
+      cost_is_estimated: boolean
+      /** Category */
+      category: string | null
+      /** Demand Units Per Day */
+      demand_units_per_day: number | null
+      /** Available Stock Units */
+      available_stock_units: number | null
+      /** Shelf Life Hours */
+      shelf_life_hours: number | null
+    }
+    /** ScreenOption */
+    ScreenOption: {
+      /** Quantities */
+      quantities: {
+        [key: string]: number
+      }
+      assessment: components['schemas']['ScreenAssessment']
+    }
+    /** ScreenOptions */
+    ScreenOptions: {
+      lean: components['schemas']['ScreenOption']
+      balance: components['schemas']['ScreenOption']
+      stock: components['schemas']['ScreenOption']
+    }
+    /** OrderScreenResponse */
+    OrderScreenResponse: {
+      order: components['schemas']['OrderResponse']
+      /** Branch Name */
+      branch_name: string
+      /**
+       * As Of
+       * Format: date-time
+       */
+      as_of: string
+      /** Data Version */
+      data_version: string
+      /** Rules Version */
+      rules_version: string
+      /** Scenario Count */
+      scenario_count: number
+      /** Max Shortages */
+      max_shortages: number
+      /** Dishes */
+      dishes: components['schemas']['ScreenDish'][]
+      /** Workshops */
+      workshops: {
+        [key: string]: string
+      }
+      /** Submission Windows */
+      submission_windows: {
+        [key: string]: components['schemas']['SubmissionWindow'] | null
+      }
+      options: components['schemas']['ScreenOptions']
+      /** Recommended Id */
+      recommended_id: ('lean' | 'balance' | 'stock') | null
+      /** Equivalent Ids */
+      equivalent_ids: ('lean' | 'balance' | 'stock')[]
+      /**
+       * Reason Code
+       * @enum {string}
+       */
+      reason_code:
+        | 'highest_margin'
+        | 'lower_waste_cost'
+        | 'equivalent_options'
+        | 'no_popular_dishes'
+        | 'no_eligible_option'
+        | 'unknown_popular_risk'
+        | 'missing_financial_data'
+      /**
+       * Option Id
+       * @enum {string}
+       */
+      option_id: 'lean' | 'balance' | 'stock'
+      assessment: components['schemas']['ScreenAssessment']
+      /** Warnings */
+      warnings: string[]
+      /** Explanation */
+      explanation: string
+      /**
+       * Data Mode
+       * @enum {string}
+       */
+      data_mode: 'demo' | 'live'
+      /** Delivery Time */
+      delivery_time: string | null
+      /** Delivery Times By Workshop */
+      delivery_times_by_workshop: {
+        [key: string]: string | null
+      }
+      /** Comparison Periods */
+      comparison_periods: components['schemas']['ComparisonPeriod'][]
+      /** Demand Factors */
+      demand_factors: components['schemas']['DemandFactor'][] | null
+      last_edit: components['schemas']['LastEdit'] | null
+    }
   }
   responses: never
   parameters: never
@@ -522,7 +825,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['PlanResponse']
+          'application/json': components['schemas']['OrderScreenResponse']
         }
       }
       /** @description Нет активной сессии */
@@ -669,7 +972,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['PatchResponse']
+          'application/json': components['schemas']['OrderScreenPatchResponse']
         }
       }
       /** @description Невалидный JSON */
@@ -949,6 +1252,76 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['HttpError']
+        }
+      }
+    }
+  }
+  getSavedPlan: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @example 00000000-0000-4000-8000-000000000001 */
+        order_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Три варианта и текущая редакция */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OrderScreenResponse']
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Нет доступа к филиалу */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Заказ не найден */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Конфликт состояния */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Нарушение правила заказа или ошибка схемы */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json':
+            | components['schemas']['RejectionResponse']
+            | components['schemas']['ValidationError']
         }
       }
     }

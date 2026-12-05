@@ -17,6 +17,7 @@ from backend.planning.models import DailyPlan
 from backend.planning.services import ensure_daily_plan
 from backend.service.confirmation import create_plan_draft
 from backend.service.drafts import popular_risks
+from backend.service.screen_snapshot import screen_snapshot
 from backend.storage.models import (
     BranchManager,
     DeliveryRouting,
@@ -193,6 +194,7 @@ class Command(BaseCommand):
             catalog=catalog,
             original=original,
             current=current,
+            screen_context=screen_snapshot(plan, order, request),
         )
         self.stdout.write(
             f"{code}: {plan.delivery_date}, {len(quantities)} SKUs, order {order.pk}"

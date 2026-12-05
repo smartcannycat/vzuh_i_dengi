@@ -129,6 +129,8 @@ class DraftCalculation(models.Model):
     catalog = models.JSONField()
     original = models.JSONField()
     current = models.JSONField()
+    screen_context = models.JSONField(default=dict)
+    last_edit = models.JSONField(null=True)
     edited_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True
     )

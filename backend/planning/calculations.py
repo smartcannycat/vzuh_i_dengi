@@ -18,6 +18,7 @@ from backend.orders.options import (
     STRATEGY_VERSION,
     generate_options,
 )
+from backend.storage.models import DeliveryRouting
 
 from .models import BranchOrderProfile, DailyPlan, PlanCalculation, PlanningEvent
 from .scenarios import build_demand_scenarios
@@ -42,7 +43,7 @@ def _hhmm(value: time) -> str:
 
 
 def _trading_intervals(
-    profile: BranchOrderProfile, skus: list[str]
+    profile: BranchOrderProfile, skus: list[str], arrivals: dict[str, str]
 ) -> tuple[str, str, dict[str, str], list[str]]:
     opens_at, closes_at = _hhmm(profile.opens_at), _hhmm(profile.closes_at)
     if not opens_at < MARKDOWN_AT < closes_at:
@@ -65,7 +66,7 @@ def _trading_intervals(
             raise CalculationUnavailable("invalid_order_profile")
         expiries[sku] = expiry
 
-    boundaries = {opens_at, *expiries.values()}
+    boundaries = {opens_at, *expiries.values(), *arrivals.values()}
     boundaries.update(f"{hour:02d}:00" for hour in range(24))
     intervals = sorted(at for at in boundaries if opens_at <= at < closes_at)
     return opens_at, closes_at, expiries, intervals
@@ -106,6 +107,25 @@ def _routes_on_delivery(plan: DailyPlan) -> list[DishRoute]:
     )
 
 
+def _workshop_arrivals(plan: DailyPlan) -> dict[str, str]:
+    headers = (
+        DeliveryRouting.objects.filter(
+            branch_id=plan.branch.code, delivery_date=plan.delivery_date
+        )
+        .values_list("workshop_headers", flat=True)
+        .first()
+    )
+    if not isinstance(headers, dict):
+        return {}
+    result = {}
+    for code, header in headers.items():
+        try:
+            result[code] = _hhmm(time.fromisoformat(header["delivery_time"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return result
+
+
 def _calculate(plan: DailyPlan) -> tuple[dict[str, Any], Request]:
     profile = BranchOrderProfile.objects.filter(branch_id=plan.branch_id).first()
     if profile is None:
@@ -115,8 +135,9 @@ def _calculate(plan: DailyPlan) -> tuple[dict[str, Any], Request]:
         raise CalculationUnavailable("empty_assortment")
 
     workshops = {route.dish.sku_code: route.workshop.code for route in assignments}
+    arrivals = _workshop_arrivals(plan)
     opens_at, closes_at, expiries, intervals = _trading_intervals(
-        profile, list(workshops)
+        profile, list(workshops), arrivals
     )
     bundle = build_demand_scenarios(
         plan.branch,
@@ -146,6 +167,11 @@ def _calculate(plan: DailyPlan) -> tuple[dict[str, Any], Request]:
             "markdown_discount_bps": route.dish.markdown_discount_bps,
             "availability_known": route.dish.sku_code not in unknown,
             "expires_at": expiries[route.dish.sku_code],
+            **(
+                {"available_from": arrivals[route.workshop.code]}
+                if route.workshop.code in arrivals
+                else {}
+            ),
         }
         for route in assignments
     ]

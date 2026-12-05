@@ -296,6 +296,8 @@ def confirm_order(
     _require_version(order, version)
     if order.confirmed_at is not None:
         return order, False
+    if not any(order.quantities.values()):
+        raise OrderRejection("invalid", "empty_order")
 
     reason = reason.strip()
     unknown_risk_reason = unknown_risk_reason.strip()

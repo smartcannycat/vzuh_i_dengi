@@ -1,6 +1,7 @@
 """Browser-style requests against the seeded branch, session and real draft store."""
 
 import os
+from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from secrets import token_urlsafe
@@ -9,6 +10,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client, TestCase
+from django.utils import timezone
 
 from backend.catalog.models import Branch, Dish
 from backend.storage.models import BranchManager, Order, TransferJob
@@ -129,6 +131,13 @@ class ManagerFlowTests(TestCase):
         self.assertEqual(edited["order"]["version"], 2)
         self.assertEqual(edited["before"]["shortages"][self.sku], 2)
         self.assertEqual(edited["assessment"]["shortages"][self.sku], 3)
+        self.assertEqual(edited["last_edit"]["before_version"], 1)
+        self.assertEqual(edited["last_edit"]["before_assessment"], edited["before"])
+        self.assertIn(f"shortage_limit_exceeded:{self.sku}", edited["warnings"])
+        self.assertNotIn(
+            f"shortage_limit_exceeded:{self.sku}",
+            edited["last_edit"]["before_warnings"],
+        )
         self.assertTrue(edited["assessment"]["requires_reason"])
         self.assertEqual(edited["options"], self.plan["options"])
         self.assertEqual(set(edited["before_items"]), {self.sku})
@@ -156,6 +165,14 @@ class ManagerFlowTests(TestCase):
         self.assertEqual(repeated.status_code, 200)
         self.assertEqual(repeated.json()["items"], items)
         self.assertEqual(self.client.get(self.url).json()["items"], items)
+        with patch(
+            "django.utils.timezone.now", return_value=timezone.now() + timedelta(days=1)
+        ):
+            saved = self.client.get(self.url + "/plan")
+            self.assertEqual(saved.status_code, 200)
+            self.assertEqual(saved.json()["order"]["items"], items)
+            self.assertEqual(saved.json()["last_edit"], edited["last_edit"])
+            self.assertEqual(saved.json()["delivery_time"], edited["delivery_time"])
         self.assertEqual(TransferJob.objects.count(), 2)
         self.assertEqual(self.edit({self.sku: 9}, 2).status_code, 409)
         self.assertEqual(
@@ -189,11 +206,17 @@ class ManagerFlowTests(TestCase):
         for n in (-1, 1.2, True, "1", None, 2**53):
             self.assertEqual(self.edit({self.sku: n}).status_code, 422)
         self.assertEqual(self.edit({"invalid": 1}).status_code, 422)
-        self.assertEqual(
-            self.edit(dict.fromkeys(self.plan["order"]["quantities"], 0)).status_code,
-            422,
-        )
         self.assertEqual(Order.objects.get().version, 1)
+        zero = self.edit(dict.fromkeys(self.plan["order"]["quantities"], 0))
+        self.assertEqual(zero.status_code, 200)
+        self.assertEqual(zero.json()["order"]["version"], 2)
+        self.assertFalse(any(zero.json()["order"]["quantities"].values()))
+        self.assertIsNone(zero.json()["delivery_time"])
+        blocked = self.write("post", self.url + "/confirm", {"version": 2})
+        self.assertEqual(
+            (blocked.status_code, blocked.json()["code"]), (422, "empty_order")
+        )
+        self.assertFalse(TransferJob.objects.exists())
         branch = Branch.objects.create(name="Waiting", code="waiting")
         BranchManager.objects.create(branch_id=branch.code, user=self.manager)
         waiting = self.client.get("/api/v1/branches/waiting/plan")
@@ -202,6 +225,7 @@ class ManagerFlowTests(TestCase):
         )
         BranchManager.objects.filter(branch_id="demo").delete()
         self.assertEqual(self.client.get(PLAN).status_code, 403)
+        self.assertEqual(self.client.get(self.url + "/plan").status_code, 403)
         self.assertEqual(self.edit({self.sku: 8}).status_code, 403)
 
     def test_unknown_and_elevated_are_independent(self):

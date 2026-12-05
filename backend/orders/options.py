@@ -36,24 +36,25 @@ def generate_options(
     for dish in sorted(dishes, key=lambda item: item["sku"]):
         sku = dish["sku"]
         expiry = dish["expires_at"]
+        available_from = dish.get("available_from", interval_starts[0])
         sellable_totals: list[int] = []
         sellable_daytime: list[int] = []
         avoidable_shortage_thresholds: list[int] = []
         for scenario in scenarios:
-            sellable = daytime = expired_daytime = 0
+            sellable = daytime = unavailable_daytime = 0
             for at, demand in zip(
                 interval_starts, scenario["demand"][sku], strict=True
             ):
-                if at < expiry:
+                if available_from <= at < expiry:
                     sellable += demand
                     if at < MARKDOWN_AT:
                         daytime += demand
                 elif at < MARKDOWN_AT:
-                    expired_daytime += demand
+                    unavailable_daytime += demand
 
             sellable_totals.append(sellable)
             sellable_daytime.append(daytime)
-            if not expired_daytime:
+            if not unavailable_daytime:
                 avoidable_shortage_thresholds.append(daytime)
 
         sellable_totals.sort()
@@ -61,7 +62,7 @@ def generate_options(
         balance[sku] = _percentile(sellable_totals, BALANCE_PERCENTILE)
         if dish["popular"] and dish.get("availability_known", True):
             required_covered = SCENARIO_COUNT - MAX_SHORTAGES
-            # Only days without demand after expiry can meet the risk target.
+            # Extra portions cannot cover demand outside the batch availability window.
             if len(avoidable_shortage_thresholds) >= required_covered:
                 avoidable_shortage_thresholds.sort()
                 balance[sku] = max(

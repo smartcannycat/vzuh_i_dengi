@@ -18,6 +18,7 @@ from backend.service.confirmation import (
     replace_draft,
     store_locked_draft,
 )
+from backend.service.screen_snapshot import screen_snapshot, screen_warnings
 from backend.storage.models import DeliveryRouting, DraftCalculation, Order
 from backend.storage.snapshots import restore_route
 
@@ -30,11 +31,13 @@ class PlanView:
     before: OptionResult | None = None
 
 
-def _view(order: Order) -> PlanView:
+def _view(order: Order, *, missing: str = "plan_not_ready") -> PlanView:
+    if order.daily_plan_id is None:
+        raise OrderRejection("conflict", missing)
     try:
         calc = order.calculation
     except DraftCalculation.DoesNotExist as exc:
-        raise OrderRejection("conflict", "plan_not_ready") from exc
+        raise OrderRejection("conflict", missing) from exc
     if calc.version != order.version or calc.pk != order.calculation_id:
         raise OrderRejection("conflict", "stale_assessment")
     windows = (
@@ -70,6 +73,10 @@ def read_plan(branch_id: str, actor: AbstractBaseUser) -> PlanView:
     if order is None:
         raise OrderRejection("conflict", "plan_not_ready")
     return _view(order)
+
+
+def read_plan_by_order(order_id: str, actor: AbstractBaseUser) -> PlanView:
+    return _view(read_order(order_id, actor), missing="plan_snapshot_unavailable")
 
 
 def popular_risks(result: OptionResult) -> dict[str, int | None]:
@@ -139,6 +146,9 @@ def publish_daily_calculation(calculation: PlanCalculation) -> Order:
         catalog=_display_catalog(calculation),
         original=evaluation,
         current=current,
+        screen_context=screen_snapshot(
+            plan, order, request, calculation.inputs.get("events"), with_history=True
+        ),
     )
     return order
 
@@ -171,8 +181,6 @@ def edit_plan(
     # Totals must round-trip losslessly through JavaScript number.
     if sum(revised.values()) > 2**53 - 1:
         raise OrderRejection("invalid", "invalid_quantity")
-    if not any(revised.values()):
-        raise OrderRejection("invalid", "empty_order")
     candidate = {
         **calc.inputs,
         "options": [
@@ -194,9 +202,16 @@ def edit_plan(
         },
     )
     view.before = calc.current
+    calc.last_edit = {
+        "before_version": version,
+        "before_result": calc.current,
+        "before_warnings": screen_warnings(calc.original, calc.current),
+    }
     calc.option_id = option_id
     calc.current = result
     calc.version = view.order.version
     calc.edited_by = actor
-    calc.save(update_fields=["option_id", "current", "version", "edited_by"])
+    calc.save(
+        update_fields=["option_id", "current", "version", "edited_by", "last_edit"]
+    )
     return view

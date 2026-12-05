@@ -4,6 +4,7 @@ import json
 from copy import deepcopy
 from dataclasses import replace
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,7 +13,13 @@ from django.test import Client, SimpleTestCase, TestCase
 from pydantic import ValidationError
 
 from backend.api.orders import ConfirmRequest, OrderResponse
-from backend.api.plans import Assessment, PatchRequest, PatchResponse, PlanResponse
+from backend.api.plan_estimates import PlanEstimates
+from backend.api.plans import (
+    Assessment,
+    OrderScreenPatchResponse,
+    OrderScreenResponse,
+    PatchRequest,
+)
 from backend.config.urls import api
 from backend.orders import evaluate_orders
 from backend.storage.models import (
@@ -45,7 +52,7 @@ class ContractTests(SimpleTestCase):
             "BranchInfo",
         ):
             self.assertEqual(schemas[name], live["components"]["schemas"][name])
-        for model in (PlanResponse, PatchResponse, PatchRequest):
+        for model in (OrderScreenResponse, OrderScreenPatchResponse, PatchRequest):
             schema = model.model_json_schema(
                 ref_template="#/components/schemas/{model}"
             )
@@ -78,6 +85,35 @@ class ContractTests(SimpleTestCase):
                         action["requestBody"]["content"]["application/json"]["schema"],
                     )
 
+    def test_screen_shortage_counts_demand_after_markdown(self):
+        request = example_request()
+        sku = "roll"
+        for scenario in request["scenarios"]:
+            scenario["demand"][sku] = [0] * (len(request["interval_starts"]) - 1) + [2]
+        request["options"][0]["quantities"][sku] = 0
+        result = evaluate_orders(request)["options"][request["options"][0]["id"]]
+        context = {
+            "opening_stock": dict.fromkeys(
+                (dish["sku"] for dish in request["dishes"]), 0
+            ),
+            "delivery_times_by_workshop": dict.fromkeys(
+                (dish["workshop"] for dish in request["dishes"]), request["opens_at"]
+            ),
+        }
+        expanded = PlanEstimates(request, context).assessment(result)
+        self.assertEqual(expanded.shortages[sku], 0)
+        self.assertEqual(expanded.dish_estimates[sku].mean_shortage_units, 2)
+        self.assertEqual(
+            Decimal(expanded.mean_potential_revenue_rub),
+            Decimal(expanded.mean_revenue_rub)
+            + Decimal(expanded.mean_lost_revenue_rub),
+        )
+
+        context["opening_stock"].pop(sku)
+        unknown = PlanEstimates(request, context).assessment(result)
+        self.assertIsNone(unknown.dish_estimates[sku].mean_shortage_units)
+        self.assertIsNone(unknown.mean_lost_revenue_rub)
+
     def test_request_examples_and_strict_quantities(self):
         for name in ("edit", "switch"):
             PatchRequest.model_validate(EXAMPLES[name])
@@ -94,8 +130,8 @@ class ContractTests(SimpleTestCase):
             PatchRequest.model_validate({**EXAMPLES["edit"], "assessment": {}})
 
     def test_calculated_examples(self):
-        plan = PlanResponse.model_validate(EXAMPLES["plan"])
-        edited = PatchResponse.model_validate(EXAMPLES["edited"])
+        plan = OrderScreenResponse.model_validate(EXAMPLES["plan"])
+        edited = OrderScreenPatchResponse.model_validate(EXAMPLES["edited"])
         fixture = shared_order_fixture()
         for key in (
             "order_id",
@@ -115,7 +151,10 @@ class ContractTests(SimpleTestCase):
         for code, result in initial["options"].items():
             option = getattr(plan.options, code)
             self.assertEqual(option.quantities, fixture["options"][code]["quantities"])
-            self.assertEqual(option.assessment, Assessment.from_result(result))
+            self.assertEqual(
+                Assessment.model_validate(option.assessment.model_dump()),
+                Assessment.from_result(result),
+            )
         self.assertEqual(plan.assessment, plan.options.balance.assessment)
         self.assertEqual(edited.before, plan.assessment)
         self.assertEqual(edited.order.version, plan.order.version + 1)
@@ -124,7 +163,10 @@ class ContractTests(SimpleTestCase):
         balance["quantities"].update(EXAMPLES["edit"]["quantities"])
         self.assertEqual(edited.order.quantities, balance["quantities"])
         result = evaluate_orders(request)["options"]["balance"]
-        self.assertEqual(edited.assessment, Assessment.from_result(result))
+        self.assertEqual(
+            Assessment.model_validate(edited.assessment.model_dump()),
+            Assessment.from_result(result),
+        )
 
         request["dishes"][1].update(
             popular=True, availability_known=False, cost_kopecks=None
@@ -184,6 +226,11 @@ class HttpContractTests(TestCase):
             self.assertEqual(legacy["workshop_id"], "TO_GO")
             self.assertIsNone(legacy["assessment"])
             self.assertIsNone(legacy["price_kopecks"])
+            missing = client.get(url + "/plan")
+            self.assertEqual(
+                (missing.status_code, missing.json()["code"]),
+                (409, "plan_snapshot_unavailable"),
+            )
 
             inputs = example_request()
             revised = deepcopy(inputs)

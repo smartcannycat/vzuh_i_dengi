@@ -143,6 +143,12 @@ class DailyCalculationTests(TestCase):
         plan = response.json()
         self.assertEqual(plan["order"]["delivery_date"], "2027-02-01")
         self.assertEqual(len(plan["dishes"]), 77)
+        periods = {period["days"]: period for period in plan["comparison_periods"]}
+        self.assertEqual(set(periods), {1, 7, 30})
+        self.assertEqual(periods[1]["demand_units_per_day"][self.early_sku], 0)
+        self.assertIsNone(periods[30]["demand_units_per_day"][self.early_sku])
+        self.assertIsNone(periods[1]["ordered_units_per_day"][self.early_sku])
+        self.assertEqual(plan["data_mode"], "live")
         self.assertEqual(plan["scenario_count"], 20)
         items = {item["sku"]: item for item in plan["order"]["items"]}
         self.assertEqual(len(plan["order"]["items"]), 77)

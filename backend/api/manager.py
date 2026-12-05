@@ -8,9 +8,16 @@ from ninja.security import django_auth
 from backend.api.items import ItemAssessment, PreviousItem
 from backend.api.orders import ERRORS, RejectionResponse, order_response, rejection
 from backend.api.orders import router as orders
-from backend.api.plans import Assessment, PatchRequest, PatchResponse, PlanResponse
+from backend.api.plan_estimates import PlanEstimates
+from backend.api.plans import (
+    OrderScreenPatchResponse,
+    OrderScreenResponse,
+    PatchRequest,
+    ScreenDish,
+)
 from backend.service.confirmation import OrderRejection
-from backend.service.drafts import PlanView, edit_plan, read_plan
+from backend.service.drafts import PlanView, edit_plan, read_plan, read_plan_by_order
+from backend.service.screen_snapshot import screen_snapshot, screen_warnings
 
 branches = Router(auth=django_auth)
 REASONS = {
@@ -27,10 +34,20 @@ REASONS = {
 def present(view: PlanView) -> dict:
     calc = view.calculation
     original = calc.original
-    current = Assessment.from_result(calc.current)
+    context = calc.screen_context or screen_snapshot(
+        view.order.daily_plan, view.order, calc.inputs
+    )
+    estimates = PlanEstimates(calc.inputs, context)
+    current = estimates.assessment(calc.current)
     explanation = REASONS[original["reason_code"]]
-    if view.before is not None:
-        old = Assessment.from_result(view.before)
+    last_edit = None
+    if calc.last_edit is not None:
+        old = estimates.assessment(calc.last_edit["before_result"])
+        last_edit = {
+            "before_version": calc.last_edit["before_version"],
+            "before_assessment": old,
+            "before_warnings": calc.last_edit["before_warnings"],
+        }
         parts = []
         for label, field in (
             ("Выручка", "mean_revenue_rub"),
@@ -52,8 +69,17 @@ def present(view: PlanView) -> dict:
     return {
         "order": order_response(view.order, calc),
         "as_of": view.order.daily_plan.as_of,
-        "branch_name": view.order.daily_plan.branch.name,
-        **calc.catalog,
+        "branch_name": context["branch_name"],
+        "dishes": [
+            ScreenDish(
+                **{**dish, "category": dish.get("category")},
+                demand_units_per_day=estimates.demand.get(dish["sku"]),
+                available_stock_units=context["opening_stock"].get(dish["sku"]),
+                shelf_life_hours=estimates.shelf_life(estimates.dishes[dish["sku"]]),
+            )
+            for dish in calc.catalog["dishes"]
+        ],
+        "workshops": calc.catalog["workshops"],
         "submission_windows": view.windows,
         **{
             key: original[key]
@@ -65,45 +91,82 @@ def present(view: PlanView) -> dict:
                 "recommended_id",
                 "equivalent_ids",
                 "reason_code",
-                "warnings",
             )
         },
         "options": {
             o["id"]: {
                 "quantities": o["quantities"],
-                "assessment": Assessment.from_result(original["options"][o["id"]]),
+                "assessment": estimates.assessment(original["options"][o["id"]]),
             }
             for o in calc.inputs["options"]
         },
         "option_id": calc.option_id,
         "assessment": current,
+        "warnings": screen_warnings(original, calc.current),
         "explanation": explanation,
+        "last_edit": last_edit,
+        **{
+            key: context[key]
+            for key in (
+                "data_mode",
+                "delivery_times_by_workshop",
+                "comparison_periods",
+                "demand_factors",
+            )
+        },
+        "delivery_time": _common_delivery_time(
+            view, context["delivery_times_by_workshop"]
+        ),
     }
 
 
-@branches.get("/{branch_id}/plan", response={200: PlanResponse, **ERRORS})
+def _common_delivery_time(
+    view: PlanView, by_workshop: dict[str, str | None]
+) -> str | None:
+    times = {
+        by_workshop.get(dish["workshop"])
+        for dish in view.calculation.inputs["dishes"]
+        if view.order.quantities[dish["sku"]]
+    }
+    return next(iter(times)) if len(times) == 1 else None
+
+
+@branches.get("/{branch_id}/plan", response={200: OrderScreenResponse, **ERRORS})
 def get_plan(
     request: HttpRequest, branch_id: str
-) -> tuple[int, PlanResponse | RejectionResponse]:
+) -> tuple[int, OrderScreenResponse | RejectionResponse]:
     try:
         view = read_plan(branch_id, request.auth)
     except OrderRejection as exc:
         return rejection(exc)
     get_token(request)
-    return 200, PlanResponse(**present(view))
+    return 200, OrderScreenResponse(**present(view))
 
 
-@orders.patch("/{order_id}", response={200: PatchResponse, **ERRORS})
+@orders.get("/{order_id}/plan", response={200: OrderScreenResponse, **ERRORS})
+def get_saved_plan(
+    request: HttpRequest, order_id: str
+) -> tuple[int, OrderScreenResponse | RejectionResponse]:
+    try:
+        view = read_plan_by_order(order_id, request.auth)
+    except OrderRejection as exc:
+        return rejection(exc)
+    get_token(request)
+    return 200, OrderScreenResponse(**present(view))
+
+
+@orders.patch("/{order_id}", response={200: OrderScreenPatchResponse, **ERRORS})
 def patch_order(
     request: HttpRequest, order_id: str, body: PatchRequest
-) -> tuple[int, PatchResponse | RejectionResponse]:
+) -> tuple[int, OrderScreenPatchResponse | RejectionResponse]:
     try:
         view = edit_plan(order_id, request.auth, **body.model_dump())
     except OrderRejection as exc:
         return rejection(exc)
-    return 200, PatchResponse(
-        **present(view),
-        before=Assessment.from_result(view.before),
+    plan = present(view)
+    return 200, OrderScreenPatchResponse(
+        **plan,
+        before=plan["last_edit"]["before_assessment"],
         before_items={
             sku: PreviousItem(
                 quantity=dish["metrics"]["quantity"],

@@ -37,7 +37,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlanResponse"
+                  "$ref": "#/components/schemas/OrderScreenResponse"
                 },
                 "examples": {
                   "plan": {
@@ -233,7 +233,7 @@
       "patch": {
         "operationId": "patchOrder",
         "summary": "Сохранить правку черновика",
-        "description": "В прежнем варианте меняются только перечисленные SKU. При смене варианта основой служит его исходный состав. Явный ноль сохраняется. before и assessment — оценки до и после. В order.items — новый состав, в before_items — прежние оценки и порции изменившихся блюд.",
+        "description": "Меняются перечисленные SKU. При смене варианта основой служит его исходный состав. Черновик может содержать нулевые порции по всем SKU. before и before_items показывают предыдущую оценку и значения изменившихся позиций. last_edit сохраняется при повторном открытии.",
         "x-status": "implemented",
         "tags": [
           "Реализовано"
@@ -288,7 +288,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PatchResponse"
+                  "$ref": "#/components/schemas/OrderScreenPatchResponse"
                 },
                 "examples": {
                   "edited": {
@@ -749,6 +749,117 @@
           }
         ],
         "x-status": "implemented"
+      }
+    },
+    "/api/v1/orders/{order_id}/plan": {
+      "get": {
+        "operationId": "getSavedPlan",
+        "summary": "Получить сохранённый план заказа",
+        "description": "Снимок заказа по постоянному ID. Маршрут работает для подтверждённых заказов и после смены местного дня. 409 plan_snapshot_unavailable означает, что для заказа доступен только краткий ответ.",
+        "x-status": "implemented",
+        "tags": [
+          "Реализовано"
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "required": true,
+            "example": "00000000-0000-4000-8000-000000000001",
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Три варианта и текущая редакция",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderScreenResponse"
+                },
+                "examples": {
+                  "plan": {
+                    "$ref": "#/components/examples/plan"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет доступа к филиалу",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                },
+                "examples": {
+                  "denied": {
+                    "$ref": "#/components/examples/denied"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Заказ не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                },
+                "examples": {
+                  "snapshotUnavailable": {
+                    "$ref": "#/components/examples/snapshotUnavailable"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -1944,6 +2055,908 @@
         ],
         "title": "PreviousItem",
         "type": "object"
+      },
+      "Health": {
+        "properties": {
+          "database": {
+            "title": "Database",
+            "type": "string"
+          }
+        },
+        "required": [
+          "database"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "ComparisonPeriod": {
+        "properties": {
+          "days": {
+            "enum": [
+              1,
+              7,
+              30
+            ],
+            "title": "Days",
+            "type": "integer"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "end_date": {
+            "format": "date",
+            "title": "End Date",
+            "type": "string"
+          },
+          "demand_units_per_day": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Demand Units Per Day",
+            "type": "object"
+          },
+          "ordered_units_per_day": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Ordered Units Per Day",
+            "type": "object"
+          }
+        },
+        "required": [
+          "days",
+          "start_date",
+          "end_date",
+          "demand_units_per_day",
+          "ordered_units_per_day"
+        ],
+        "title": "ComparisonPeriod",
+        "type": "object"
+      },
+      "DemandFactor": {
+        "properties": {
+          "factor_id": {
+            "title": "Factor Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "calendar",
+              "weather",
+              "payday",
+              "event",
+              "campaign",
+              "offer",
+              "social"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sku": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sku"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "end_date": {
+            "format": "date",
+            "title": "End Date",
+            "type": "string"
+          },
+          "impact_units": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impact Units"
+          }
+        },
+        "required": [
+          "factor_id",
+          "kind",
+          "name",
+          "sku",
+          "start_date",
+          "end_date",
+          "impact_units"
+        ],
+        "title": "DemandFactor",
+        "type": "object"
+      },
+      "DishEstimate": {
+        "properties": {
+          "mean_shortage_units": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Shortage Units"
+          },
+          "mean_waste_units": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Waste Units"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          }
+        },
+        "required": [
+          "mean_shortage_units",
+          "mean_waste_units",
+          "explanation"
+        ],
+        "title": "DishEstimate",
+        "type": "object"
+      },
+      "LastEdit": {
+        "properties": {
+          "before_version": {
+            "title": "Before Version",
+            "type": "integer"
+          },
+          "before_assessment": {
+            "$ref": "#/components/schemas/ScreenAssessment"
+          },
+          "before_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Before Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "before_version",
+          "before_assessment",
+          "before_warnings"
+        ],
+        "title": "LastEdit",
+        "type": "object"
+      },
+      "OrderScreenPatchResponse": {
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/OrderResponse"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "data_version": {
+            "title": "Data Version",
+            "type": "string"
+          },
+          "rules_version": {
+            "title": "Rules Version",
+            "type": "string"
+          },
+          "scenario_count": {
+            "maximum": 20,
+            "minimum": 20,
+            "title": "Scenario Count",
+            "type": "integer"
+          },
+          "max_shortages": {
+            "maximum": 2,
+            "minimum": 2,
+            "title": "Max Shortages",
+            "type": "integer"
+          },
+          "dishes": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenDish"
+            },
+            "title": "Dishes",
+            "type": "array"
+          },
+          "workshops": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Workshops",
+            "type": "object"
+          },
+          "submission_windows": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SubmissionWindow"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Submission Windows",
+            "type": "object"
+          },
+          "options": {
+            "$ref": "#/components/schemas/ScreenOptions"
+          },
+          "recommended_id": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lean",
+                  "balance",
+                  "stock"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Id"
+          },
+          "equivalent_ids": {
+            "items": {
+              "enum": [
+                "lean",
+                "balance",
+                "stock"
+              ],
+              "type": "string"
+            },
+            "title": "Equivalent Ids",
+            "type": "array"
+          },
+          "reason_code": {
+            "enum": [
+              "highest_margin",
+              "lower_waste_cost",
+              "equivalent_options",
+              "no_popular_dishes",
+              "no_eligible_option",
+              "unknown_popular_risk",
+              "missing_financial_data"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "option_id": {
+            "enum": [
+              "lean",
+              "balance",
+              "stock"
+            ],
+            "title": "Option Id",
+            "type": "string"
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/ScreenAssessment"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "data_mode": {
+            "enum": [
+              "demo",
+              "live"
+            ],
+            "title": "Data Mode",
+            "type": "string"
+          },
+          "delivery_time": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Time"
+          },
+          "delivery_times_by_workshop": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Delivery Times By Workshop",
+            "type": "object"
+          },
+          "comparison_periods": {
+            "items": {
+              "$ref": "#/components/schemas/ComparisonPeriod"
+            },
+            "title": "Comparison Periods",
+            "type": "array"
+          },
+          "demand_factors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DemandFactor"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demand Factors"
+          },
+          "last_edit": {
+            "$ref": "#/components/schemas/LastEdit"
+          },
+          "before": {
+            "$ref": "#/components/schemas/ScreenAssessment"
+          },
+          "before_items": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PreviousItem"
+            },
+            "title": "Before Items",
+            "type": "object"
+          }
+        },
+        "required": [
+          "order",
+          "branch_name",
+          "as_of",
+          "data_version",
+          "rules_version",
+          "scenario_count",
+          "max_shortages",
+          "dishes",
+          "workshops",
+          "submission_windows",
+          "options",
+          "recommended_id",
+          "equivalent_ids",
+          "reason_code",
+          "option_id",
+          "assessment",
+          "warnings",
+          "explanation",
+          "data_mode",
+          "delivery_time",
+          "delivery_times_by_workshop",
+          "comparison_periods",
+          "demand_factors",
+          "last_edit",
+          "before",
+          "before_items"
+        ],
+        "title": "OrderScreenPatchResponse",
+        "type": "object"
+      },
+      "ScreenAssessment": {
+        "properties": {
+          "mean_revenue_rub": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+\\.[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Revenue Rub"
+          },
+          "mean_margin_rub": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+\\.[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Margin Rub"
+          },
+          "mean_waste_cost_rub": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+\\.[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Waste Cost Rub"
+          },
+          "shortages": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "maximum": 20,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Shortages",
+            "type": "object"
+          },
+          "requires_reason": {
+            "title": "Requires Reason",
+            "type": "boolean"
+          },
+          "requires_unknown_risk_reason": {
+            "title": "Requires Unknown Risk Reason",
+            "type": "boolean"
+          },
+          "mean_potential_revenue_rub": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+\\.[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Potential Revenue Rub"
+          },
+          "mean_lost_revenue_rub": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+\\.[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Lost Revenue Rub"
+          },
+          "dish_estimates": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DishEstimate"
+            },
+            "title": "Dish Estimates",
+            "type": "object"
+          }
+        },
+        "required": [
+          "mean_revenue_rub",
+          "mean_margin_rub",
+          "mean_waste_cost_rub",
+          "shortages",
+          "requires_reason",
+          "requires_unknown_risk_reason",
+          "mean_potential_revenue_rub",
+          "mean_lost_revenue_rub",
+          "dish_estimates"
+        ],
+        "title": "ScreenAssessment",
+        "type": "object"
+      },
+      "ScreenDish": {
+        "properties": {
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "workshop_id": {
+            "title": "Workshop Id",
+            "type": "string"
+          },
+          "popular": {
+            "title": "Popular",
+            "type": "boolean"
+          },
+          "cost_is_estimated": {
+            "title": "Cost Is Estimated",
+            "type": "boolean"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "demand_units_per_day": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demand Units Per Day"
+          },
+          "available_stock_units": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Stock Units"
+          },
+          "shelf_life_hours": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shelf Life Hours"
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "workshop_id",
+          "popular",
+          "cost_is_estimated",
+          "category",
+          "demand_units_per_day",
+          "available_stock_units",
+          "shelf_life_hours"
+        ],
+        "title": "ScreenDish",
+        "type": "object"
+      },
+      "ScreenOption": {
+        "properties": {
+          "quantities": {
+            "additionalProperties": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": "Quantities",
+            "type": "object"
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/ScreenAssessment"
+          }
+        },
+        "required": [
+          "quantities",
+          "assessment"
+        ],
+        "title": "ScreenOption",
+        "type": "object"
+      },
+      "ScreenOptions": {
+        "properties": {
+          "lean": {
+            "$ref": "#/components/schemas/ScreenOption"
+          },
+          "balance": {
+            "$ref": "#/components/schemas/ScreenOption"
+          },
+          "stock": {
+            "$ref": "#/components/schemas/ScreenOption"
+          }
+        },
+        "required": [
+          "lean",
+          "balance",
+          "stock"
+        ],
+        "title": "ScreenOptions",
+        "type": "object"
+      },
+      "OrderScreenResponse": {
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/OrderResponse"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "data_version": {
+            "title": "Data Version",
+            "type": "string"
+          },
+          "rules_version": {
+            "title": "Rules Version",
+            "type": "string"
+          },
+          "scenario_count": {
+            "maximum": 20,
+            "minimum": 20,
+            "title": "Scenario Count",
+            "type": "integer"
+          },
+          "max_shortages": {
+            "maximum": 2,
+            "minimum": 2,
+            "title": "Max Shortages",
+            "type": "integer"
+          },
+          "dishes": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenDish"
+            },
+            "title": "Dishes",
+            "type": "array"
+          },
+          "workshops": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Workshops",
+            "type": "object"
+          },
+          "submission_windows": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SubmissionWindow"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Submission Windows",
+            "type": "object"
+          },
+          "options": {
+            "$ref": "#/components/schemas/ScreenOptions"
+          },
+          "recommended_id": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lean",
+                  "balance",
+                  "stock"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Id"
+          },
+          "equivalent_ids": {
+            "items": {
+              "enum": [
+                "lean",
+                "balance",
+                "stock"
+              ],
+              "type": "string"
+            },
+            "title": "Equivalent Ids",
+            "type": "array"
+          },
+          "reason_code": {
+            "enum": [
+              "highest_margin",
+              "lower_waste_cost",
+              "equivalent_options",
+              "no_popular_dishes",
+              "no_eligible_option",
+              "unknown_popular_risk",
+              "missing_financial_data"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "option_id": {
+            "enum": [
+              "lean",
+              "balance",
+              "stock"
+            ],
+            "title": "Option Id",
+            "type": "string"
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/ScreenAssessment"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "data_mode": {
+            "enum": [
+              "demo",
+              "live"
+            ],
+            "title": "Data Mode",
+            "type": "string"
+          },
+          "delivery_time": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Time"
+          },
+          "delivery_times_by_workshop": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Delivery Times By Workshop",
+            "type": "object"
+          },
+          "comparison_periods": {
+            "items": {
+              "$ref": "#/components/schemas/ComparisonPeriod"
+            },
+            "title": "Comparison Periods",
+            "type": "array"
+          },
+          "demand_factors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DemandFactor"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demand Factors"
+          },
+          "last_edit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "order",
+          "branch_name",
+          "as_of",
+          "data_version",
+          "rules_version",
+          "scenario_count",
+          "max_shortages",
+          "dishes",
+          "workshops",
+          "submission_windows",
+          "options",
+          "recommended_id",
+          "equivalent_ids",
+          "reason_code",
+          "option_id",
+          "assessment",
+          "warnings",
+          "explanation",
+          "data_mode",
+          "delivery_time",
+          "delivery_times_by_workshop",
+          "comparison_periods",
+          "demand_factors",
+          "last_edit"
+        ],
+        "title": "OrderScreenResponse",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -2055,14 +3068,22 @@
               "name": "Ролл",
               "workshop_id": "TO_GO",
               "popular": true,
-              "cost_is_estimated": false
+              "cost_is_estimated": false,
+              "category": "Роллы",
+              "demand_units_per_day": 9.25,
+              "available_stock_units": 0,
+              "shelf_life_hours": 12.0
             },
             {
               "sku": "sandwich",
               "name": "Сэндвич",
               "workshop_id": "FACTORY",
               "popular": false,
-              "cost_is_estimated": false
+              "cost_is_estimated": false,
+              "category": "Сэндвичи",
+              "demand_units_per_day": 4.0,
+              "available_stock_units": 0,
+              "shelf_life_hours": 12.0
             }
           ],
           "workshops": {
@@ -2093,7 +3114,21 @@
                   "roll": 2
                 },
                 "requires_reason": false,
-                "requires_unknown_risk_reason": false
+                "requires_unknown_risk_reason": false,
+                "mean_potential_revenue_rub": "3425.0000",
+                "mean_lost_revenue_rub": "52.5000",
+                "dish_estimates": {
+                  "roll": {
+                    "mean_shortage_units": 0.25,
+                    "mean_waste_units": 0.0,
+                    "explanation": null
+                  },
+                  "sandwich": {
+                    "mean_shortage_units": 0.0,
+                    "mean_waste_units": 0.0,
+                    "explanation": null
+                  }
+                }
               }
             },
             "lean": {
@@ -2109,7 +3144,21 @@
                   "roll": 3
                 },
                 "requires_reason": true,
-                "requires_unknown_risk_reason": false
+                "requires_unknown_risk_reason": false,
+                "mean_potential_revenue_rub": "3425.0000",
+                "mean_lost_revenue_rub": "225.0000",
+                "dish_estimates": {
+                  "roll": {
+                    "mean_shortage_units": 1.25,
+                    "mean_waste_units": 0.0,
+                    "explanation": "Нехватка до уценки в 3 сценариях."
+                  },
+                  "sandwich": {
+                    "mean_shortage_units": 0.0,
+                    "mean_waste_units": 0.0,
+                    "explanation": null
+                  }
+                }
               }
             },
             "stock": {
@@ -2125,7 +3174,21 @@
                   "roll": 0
                 },
                 "requires_reason": false,
-                "requires_unknown_risk_reason": false
+                "requires_unknown_risk_reason": false,
+                "mean_potential_revenue_rub": "3425.0000",
+                "mean_lost_revenue_rub": "15.0000",
+                "dish_estimates": {
+                  "roll": {
+                    "mean_shortage_units": 0.1,
+                    "mean_waste_units": 0.85,
+                    "explanation": null
+                  },
+                  "sandwich": {
+                    "mean_shortage_units": 0.0,
+                    "mean_waste_units": 0.0,
+                    "explanation": null
+                  }
+                }
               }
             }
           },
@@ -2138,9 +3201,72 @@
               "roll": 2
             },
             "requires_reason": false,
-            "requires_unknown_risk_reason": false
+            "requires_unknown_risk_reason": false,
+            "mean_potential_revenue_rub": "3425.0000",
+            "mean_lost_revenue_rub": "52.5000",
+            "dish_estimates": {
+              "roll": {
+                "mean_shortage_units": 0.25,
+                "mean_waste_units": 0.0,
+                "explanation": null
+              },
+              "sandwich": {
+                "mean_shortage_units": 0.0,
+                "mean_waste_units": 0.0,
+                "explanation": null
+              }
+            }
           },
-          "explanation": "У «Баланса» самая высокая средняя маржа среди вариантов с допустимым риском."
+          "explanation": "У «Баланса» самая высокая средняя маржа среди вариантов с допустимым риском.",
+          "data_mode": "demo",
+          "delivery_time": "10:00",
+          "delivery_times_by_workshop": {
+            "FACTORY": "10:00",
+            "TO_GO": "10:00"
+          },
+          "demand_factors": null,
+          "comparison_periods": [
+            {
+              "days": 1,
+              "start_date": "2026-12-04",
+              "end_date": "2026-12-04",
+              "demand_units_per_day": {
+                "roll": null,
+                "sandwich": null
+              },
+              "ordered_units_per_day": {
+                "roll": null,
+                "sandwich": null
+              }
+            },
+            {
+              "days": 7,
+              "start_date": "2026-11-28",
+              "end_date": "2026-12-04",
+              "demand_units_per_day": {
+                "roll": null,
+                "sandwich": null
+              },
+              "ordered_units_per_day": {
+                "roll": null,
+                "sandwich": null
+              }
+            },
+            {
+              "days": 30,
+              "start_date": "2026-11-05",
+              "end_date": "2026-12-04",
+              "demand_units_per_day": {
+                "roll": null,
+                "sandwich": null
+              },
+              "ordered_units_per_day": {
+                "roll": null,
+                "sandwich": null
+              }
+            }
+          ],
+          "last_edit": null
         }
       },
       "edit": {
@@ -2169,7 +3295,7 @@
           "equivalent_ids": [],
           "reason_code": "highest_margin",
           "warnings": [
-            "Для подтверждения укажите причину повышенного риска по роллам."
+            "shortage_limit_exceeded:roll"
           ],
           "order": {
             "order_id": "00000000-0000-4000-8000-000000000001",
@@ -2257,14 +3383,22 @@
               "name": "Ролл",
               "workshop_id": "TO_GO",
               "popular": true,
-              "cost_is_estimated": false
+              "cost_is_estimated": false,
+              "category": "Роллы",
+              "demand_units_per_day": 9.25,
+              "available_stock_units": 0,
+              "shelf_life_hours": 12.0
             },
             {
               "sku": "sandwich",
               "name": "Сэндвич",
               "workshop_id": "FACTORY",
               "popular": false,
-              "cost_is_estimated": false
+              "cost_is_estimated": false,
+              "category": "Сэндвичи",
+              "demand_units_per_day": 4.0,
+              "available_stock_units": 0,
+              "shelf_life_hours": 12.0
             }
           ],
           "workshops": {
@@ -2295,7 +3429,21 @@
                   "roll": 2
                 },
                 "requires_reason": false,
-                "requires_unknown_risk_reason": false
+                "requires_unknown_risk_reason": false,
+                "mean_potential_revenue_rub": "3425.0000",
+                "mean_lost_revenue_rub": "52.5000",
+                "dish_estimates": {
+                  "roll": {
+                    "mean_shortage_units": 0.25,
+                    "mean_waste_units": 0.0,
+                    "explanation": null
+                  },
+                  "sandwich": {
+                    "mean_shortage_units": 0.0,
+                    "mean_waste_units": 0.0,
+                    "explanation": null
+                  }
+                }
               }
             },
             "lean": {
@@ -2311,7 +3459,21 @@
                   "roll": 3
                 },
                 "requires_reason": true,
-                "requires_unknown_risk_reason": false
+                "requires_unknown_risk_reason": false,
+                "mean_potential_revenue_rub": "3425.0000",
+                "mean_lost_revenue_rub": "225.0000",
+                "dish_estimates": {
+                  "roll": {
+                    "mean_shortage_units": 1.25,
+                    "mean_waste_units": 0.0,
+                    "explanation": "Нехватка до уценки в 3 сценариях."
+                  },
+                  "sandwich": {
+                    "mean_shortage_units": 0.0,
+                    "mean_waste_units": 0.0,
+                    "explanation": null
+                  }
+                }
               }
             },
             "stock": {
@@ -2327,7 +3489,21 @@
                   "roll": 0
                 },
                 "requires_reason": false,
-                "requires_unknown_risk_reason": false
+                "requires_unknown_risk_reason": false,
+                "mean_potential_revenue_rub": "3425.0000",
+                "mean_lost_revenue_rub": "15.0000",
+                "dish_estimates": {
+                  "roll": {
+                    "mean_shortage_units": 0.1,
+                    "mean_waste_units": 0.85,
+                    "explanation": null
+                  },
+                  "sandwich": {
+                    "mean_shortage_units": 0.0,
+                    "mean_waste_units": 0.0,
+                    "explanation": null
+                  }
+                }
               }
             }
           },
@@ -2340,7 +3516,21 @@
               "roll": 3
             },
             "requires_reason": true,
-            "requires_unknown_risk_reason": false
+            "requires_unknown_risk_reason": false,
+            "mean_potential_revenue_rub": "3425.0000",
+            "mean_lost_revenue_rub": "225.0000",
+            "dish_estimates": {
+              "roll": {
+                "mean_shortage_units": 1.25,
+                "mean_waste_units": 0.0,
+                "explanation": "Нехватка до уценки в 3 сценариях."
+              },
+              "sandwich": {
+                "mean_shortage_units": 0.0,
+                "mean_waste_units": 0.0,
+                "explanation": null
+              }
+            }
           },
           "explanation": "После правки роллов не хватает в 3 из 20 сценариев вместо 2. Средняя выручка уменьшается на 172,50 ₽. Стоимость списаний остаётся нулевой.",
           "before": {
@@ -2351,7 +3541,21 @@
               "roll": 2
             },
             "requires_reason": false,
-            "requires_unknown_risk_reason": false
+            "requires_unknown_risk_reason": false,
+            "mean_potential_revenue_rub": "3425.0000",
+            "mean_lost_revenue_rub": "52.5000",
+            "dish_estimates": {
+              "roll": {
+                "mean_shortage_units": 0.25,
+                "mean_waste_units": 0.0,
+                "explanation": null
+              },
+              "sandwich": {
+                "mean_shortage_units": 0.0,
+                "mean_waste_units": 0.0,
+                "explanation": null
+              }
+            }
           },
           "before_items": {
             "roll": {
@@ -2369,6 +3573,82 @@
               },
               "quantity": 9
             }
+          },
+          "data_mode": "demo",
+          "delivery_time": "10:00",
+          "delivery_times_by_workshop": {
+            "FACTORY": "10:00",
+            "TO_GO": "10:00"
+          },
+          "demand_factors": null,
+          "comparison_periods": [
+            {
+              "days": 1,
+              "start_date": "2026-12-04",
+              "end_date": "2026-12-04",
+              "demand_units_per_day": {
+                "roll": null,
+                "sandwich": null
+              },
+              "ordered_units_per_day": {
+                "roll": null,
+                "sandwich": null
+              }
+            },
+            {
+              "days": 7,
+              "start_date": "2026-11-28",
+              "end_date": "2026-12-04",
+              "demand_units_per_day": {
+                "roll": null,
+                "sandwich": null
+              },
+              "ordered_units_per_day": {
+                "roll": null,
+                "sandwich": null
+              }
+            },
+            {
+              "days": 30,
+              "start_date": "2026-11-05",
+              "end_date": "2026-12-04",
+              "demand_units_per_day": {
+                "roll": null,
+                "sandwich": null
+              },
+              "ordered_units_per_day": {
+                "roll": null,
+                "sandwich": null
+              }
+            }
+          ],
+          "last_edit": {
+            "before_version": 1,
+            "before_assessment": {
+              "mean_revenue_rub": "3372.5000",
+              "mean_margin_rub": "1432.5000",
+              "mean_waste_cost_rub": "0.0000",
+              "shortages": {
+                "roll": 2
+              },
+              "requires_reason": false,
+              "requires_unknown_risk_reason": false,
+              "mean_potential_revenue_rub": "3425.0000",
+              "mean_lost_revenue_rub": "52.5000",
+              "dish_estimates": {
+                "roll": {
+                  "mean_shortage_units": 0.25,
+                  "mean_waste_units": 0.0,
+                  "explanation": null
+                },
+                "sandwich": {
+                  "mean_shortage_units": 0.0,
+                  "mean_waste_units": 0.0,
+                  "explanation": null
+                }
+              }
+            },
+            "before_warnings": []
           }
         }
       },
@@ -2754,6 +4034,14 @@
       "empty": {
         "value": {
           "code": "empty_order",
+          "skus": [],
+          "workshop_id": null
+        }
+      },
+      "snapshotUnavailable": {
+        "summary": "Для заказа нет снимка",
+        "value": {
+          "code": "plan_snapshot_unavailable",
           "skus": [],
           "workshop_id": null
         }
