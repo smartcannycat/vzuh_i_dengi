@@ -1,11 +1,17 @@
 import { ApiError } from '../../api/http'
 import { offsetDate, vladivostokDate } from '../format'
-import { reasonLabels, type DemandFactor, type DemoOrdersApi, type OrderSnapshot } from '../types'
+import type { DemandFactor, DemoOrdersApi, OrderPlan, OrderSnapshot } from '../types'
 import { createDemoCalculation, workshopNames } from './scenarios'
 
 interface DemoDay {
   draft: OrderSnapshot
 }
+
+const deliverySchedules: Record<string, string | null>[] = [
+  { TO_GO: '10:00', FACTORY: '10:00' },
+  { TO_GO: '09:00', FACTORY: '11:30' },
+  { TO_GO: '10:00', FACTORY: null },
+]
 
 function fail(status: number, code: string): never {
   throw new ApiError(status, code)
@@ -18,13 +24,12 @@ export function createDemoOrders(
 ): DemoOrdersApi {
   const today = vladivostokDate(now)
   const dates = [1, 2, 3].map((day) => offsetDate(today, day))
-  const calculations = dates.map((date) => {
-    const day = Date.parse(date + 'T00:00:00Z') / 86_400_000
-    return createDemoCalculation(date, day % 3)
-  })
+  const dayIndexes = dates.map((date) => (Date.parse(date + 'T00:00:00Z') / 86_400_000) % 3)
+  const calculations = dates.map((date, index) => createDemoCalculation(date, dayIndexes[index]))
   const states = new Map<string, DemoDay>()
   const namespace = 'vzuh-supply-demo-v1:'
   const orderIdFor = (date: string) => 'demo-' + date
+  const calculationIdFor = (orderId: string) => orderId + '-calc-v2'
   const factorKey = namespace + 'factors'
   let addedFactors: DemandFactor[] = []
   try {
@@ -34,36 +39,7 @@ export function createDemoOrders(
     onStorageError?.()
   }
 
-  function factorsFor(date: string): DemandFactor[] {
-    const defaults: DemandFactor[] = [
-      {
-        id: 'calendar',
-        kind: 'calendar',
-        name: 'Календарь поставки',
-        start: date,
-        end: date,
-        sku: null,
-        impact: 0,
-      },
-      {
-        id: 'weather',
-        kind: 'weather',
-        name: 'Облачно, −3 °C',
-        start: date,
-        end: date,
-        sku: null,
-        impact: null,
-      },
-      {
-        id: 'payday',
-        kind: 'payday',
-        name: 'Данных о выплатах нет',
-        start: null,
-        end: null,
-        sku: null,
-        impact: null,
-      },
-    ]
+  function factorsFor(date: string, defaults: DemandFactor[]): DemandFactor[] {
     return [
       ...defaults,
       ...addedFactors.filter(({ start, end }) => start && end && start <= date && end >= date),
@@ -74,8 +50,9 @@ export function createDemoOrders(
     const dateIndex = dates.findIndex((date) => orderIdFor(date) === orderId)
     if (dateIndex < 0) fail(404, 'order_not_found')
     const calculation = calculations[dateIndex]
+    const dayIndex = dayIndexes[dateIndex]
     const cached = states.get(orderId)
-    if (cached) return { state: cached, calculation }
+    if (cached) return { state: cached, calculation, dayIndex }
     let stored: DemoDay | null = null
     try {
       const raw = storage?.getItem(namespace + orderId)
@@ -84,8 +61,34 @@ export function createDemoOrders(
       onStorageError?.()
     }
     if (stored?.draft?.id === orderId) {
+      const draft = stored.draft
+      if (draft.status === 'draft' && draft.calculationId !== calculationIdFor(orderId)) {
+        const option = calculation.options.find(({ id }) => id === draft.optionId)!
+        const manualQuantities = Object.fromEntries(
+          Object.entries(draft.manualQuantities).filter(
+            ([sku, amount]) =>
+              Object.hasOwn(option.quantities, sku) && amount !== option.quantities[sku],
+          ),
+        )
+        const quantities = { ...option.quantities, ...manualQuantities }
+        const { metrics, lines, warnings, reasonKinds } = calculation.evaluate(quantities)
+        stored.draft = {
+          ...draft,
+          version: draft.version + 1,
+          calculationId: calculationIdFor(orderId),
+          quantities,
+          manualQuantities,
+          lines,
+          metrics,
+          warnings,
+          reasonKinds,
+          previousMetrics: null,
+          previousWarnings: null,
+        }
+        store(stored)
+      }
       states.set(orderId, stored)
-      return { state: stored, calculation }
+      return { state: stored, calculation, dayIndex }
     }
 
     const option = calculation.options.find(
@@ -96,7 +99,7 @@ export function createDemoOrders(
       draft: {
         id: orderId,
         version: 1,
-        calculationId: orderId + '-calc',
+        calculationId: calculationIdFor(orderId),
         status: 'draft',
         optionId: option.id,
         quantities: option.quantities,
@@ -111,7 +114,7 @@ export function createDemoOrders(
       },
     }
     states.set(orderId, state)
-    return { state, calculation }
+    return { state, calculation, dayIndex }
   }
 
   function store(state: DemoDay) {
@@ -122,29 +125,69 @@ export function createDemoOrders(
     }
   }
 
+  function planForOrder(orderId: string): OrderPlan {
+    const { state, calculation, dayIndex } = open(orderId)
+    const deliveryDate = orderId.slice('demo-'.length)
+    const archived = state.draft.calculationId !== calculationIdFor(orderId)
+    const schedule = deliverySchedules[archived ? 0 : dayIndex]
+    const times = new Set(
+      state.draft.lines.flatMap(({ sku, workshopId }) =>
+        state.draft.quantities[sku] > 0 && workshopId ? [schedule[workshopId] ?? null] : [],
+      ),
+    )
+    return structuredClone({
+      branchId: 'demo',
+      branchName: 'Тухачевского, 31',
+      orderDate: offsetDate(deliveryDate, -1),
+      deliveryDate,
+      deliveryTime: times.size === 1 ? ([...times][0] ?? null) : null,
+      deliveryTimesByWorkshop: schedule,
+      timezone: 'Asia/Vladivostok',
+      dataMode: 'demo',
+      snapshotAvailable: true,
+      asOf: offsetDate(deliveryDate, -1) + 'T09:00:00+10:00',
+      workshops: workshopNames,
+      options: archived ? [] : calculation.options,
+      recommendedId: archived ? null : calculation.recommendedId,
+      recommendationReason: archived ? null : calculation.recommendationReason,
+      comparisonPeriods: archived ? [] : calculation.periods,
+      factors: archived ? null : factorsFor(deliveryDate, calculation.factors),
+      order: state.draft,
+    })
+  }
+
   return {
     dates,
     async getPlan(branchId, deliveryDate = dates[0]) {
       if (branchId !== 'demo' || !dates.includes(deliveryDate)) return null
-      const { state, calculation } = open(orderIdFor(deliveryDate))
-      return structuredClone({
-        branchId,
-        branchName: 'Тухачевского, 31',
-        orderDate: offsetDate(deliveryDate, -1),
-        deliveryDate,
-        deliveryTime: '10:00',
-        asOf: offsetDate(deliveryDate, -1) + 'T09:00:00+10:00',
-        workshops: workshopNames,
-        options: calculation.options,
-        recommendedId: calculation.recommendedId,
-        recommendationReason: calculation.recommendedId ? null : 'no_eligible_option',
-        comparisonPeriods: calculation.periods,
-        factors: factorsFor(deliveryDate),
-        order: state.draft,
-      })
+      return planForOrder(orderIdFor(deliveryDate))
+    },
+    async getOrderPlan(orderId) {
+      return planForOrder(orderId)
     },
     async getOrder(orderId) {
-      return structuredClone(open(orderId).state.draft)
+      const { state, dayIndex } = open(orderId)
+      const draft = state.draft
+      if (
+        draft.status === 'confirmed' &&
+        draft.submissions.some(({ status }) => status === 'queued')
+      ) {
+        draft.submissions = draft.submissions.map((submission) => {
+          if (submission.status !== 'queued') return submission
+          if (submission.workshopId === 'FACTORY' && dayIndex === 1)
+            return { ...submission, status: 'unknown', errorCode: 'lookup_unavailable' }
+          if (submission.workshopId === 'FACTORY' && dayIndex === 2)
+            return { ...submission, status: 'failed', errorCode: 'key_conflict' }
+          return {
+            ...submission,
+            status: 'registered',
+            documentRef: 'demo-document-' + submission.id,
+            documentNumber: 'ДЕМО-' + submission.workshopId,
+          }
+        })
+        store(state)
+      }
+      return structuredClone(draft)
     },
     async patchDraft(orderId, patch) {
       const { state, calculation } = open(orderId)
@@ -181,24 +224,15 @@ export function createDemoOrders(
         previousWarnings: draft.warnings,
       }
       store(state)
-      return structuredClone(state.draft)
+      return planForOrder(orderId)
     },
-    async confirm(orderId, version, reason) {
+    async confirm(orderId, version, reasons) {
       const { state } = open(orderId)
       const draft = state.draft
       if (draft.version !== version) fail(409, 'version_conflict')
-      if (draft.status === 'confirmed') return structuredClone(draft.submissions)
+      if (draft.status === 'confirmed') return structuredClone(draft)
       if (!Object.values(draft.quantities).some((qty) => qty > 0)) fail(422, 'empty_order')
-      if (
-        draft.reasonKinds.some(
-          (kind) =>
-            !reason?.split('\n').some((line) => {
-              const label = reasonLabels[kind] + ' — '
-              return line.startsWith(label) && line.slice(label.length).trim()
-            }),
-        )
-      )
-        fail(422, 'reason_required')
+      if (draft.reasonKinds.some((kind) => !reasons?.[kind]?.trim())) fail(422, 'reason_required')
       const workshopIds = new Set(
         draft.lines
           .filter(({ sku }) => draft.quantities[sku] > 0)
@@ -206,14 +240,21 @@ export function createDemoOrders(
       )
       draft.submissions = [...workshopIds].map((workshopId) => {
         if (!workshopId) fail(422, 'invalid_workshop')
-        return { id: orderId + '-' + workshopId, workshopId, status: 'queued', documentRef: null }
+        return {
+          id: orderId + '-' + workshopId,
+          workshopId,
+          status: 'queued',
+          documentRef: null,
+          documentNumber: null,
+          errorCode: null,
+        }
       })
       draft.status = 'confirmed'
       store(state)
-      return structuredClone(draft.submissions)
+      return structuredClone(draft)
     },
     addFactor(orderId, factor) {
-      const { state } = open(orderId)
+      const { state, calculation } = open(orderId)
       if (state.draft.status === 'confirmed') fail(409, 'order_confirmed')
       const name = factor.name.trim()
       if (
@@ -233,7 +274,7 @@ export function createDemoOrders(
       } catch {
         onStorageError?.()
       }
-      return structuredClone(factorsFor(deliveryDate))
+      return structuredClone(factorsFor(deliveryDate, calculation.factors))
     },
   }
 }

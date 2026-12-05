@@ -80,7 +80,7 @@ const context = computed(
     :busy="busy"
     @close="emit('close')"
   >
-    <dl class="supply-review-totals">
+    <dl v-if="plan.snapshotAvailable || order.lines.length" class="supply-review-totals">
       <div>
         <dt>К поставке</dt>
         <dd>{{ number(total) }} <small>шт.</small></dd>
@@ -94,6 +94,7 @@ const context = computed(
         <dd>{{ option?.label ?? order.optionId ?? 'Нет данных' }}</dd>
       </div>
     </dl>
+    <p v-if="!plan.snapshotAvailable" class="muted">Для CSV нужен полный план заявки.</p>
     <section v-if="groups.length" class="supply-review-section">
       <h3>По отправителям</h3>
       <details v-for="group in groups" :key="group.id ?? ''" class="supply-shipment">
@@ -110,14 +111,14 @@ const context = computed(
     </section>
     <section v-if="changes.length" class="supply-review-section">
       <h3>Ручные изменения</h3>
-      <p class="muted">Рекомендация → к заказу</p>
+      <p v-if="option" class="muted">Рекомендация → к заказу</p>
       <ul class="supply-review-lines">
         <li v-for="line in changes" :key="line.sku">
-          <span>{{ line.name }}</span
-          ><span
-            >{{ number(recommendation(line.sku)) }} →
-            {{ number(order.manualQuantities[line.sku]) }} шт.</span
-          >
+          <span>{{ line.name }}</span>
+          <span>
+            <template v-if="option">{{ number(recommendation(line.sku)) }} → </template>
+            {{ number(order.manualQuantities[line.sku]) }} шт.
+          </span>
         </li>
       </ul>
     </section>
@@ -175,10 +176,13 @@ const context = computed(
                 :href="documentHref(submission.documentRef)!"
                 target="_blank"
                 rel="noopener noreferrer"
-                >Открыть документ</a
+                >{{ submission.documentNumber || 'Открыть документ' }}</a
               >
             </template>
-            <template v-else-if="submission.documentRef"> · {{ submission.documentRef }}</template>
+            <template v-else-if="submission.documentNumber || submission.documentRef">
+              · {{ submission.documentNumber || submission.documentRef }}
+            </template>
+            <template v-if="submission.errorCode"> · {{ submission.errorCode }}</template>
           </span>
         </li>
       </ul>
@@ -194,11 +198,13 @@ const context = computed(
     <ul v-if="!confirmed && order.warnings.length" class="supply-review-section">
       <li v-for="(warning, index) in order.warnings" :key="index">{{ warning }}</li>
     </ul>
+    <p v-if="!confirmed && order.explanation" class="muted">{{ order.explanation }}</p>
     <label v-for="kind in !confirmed ? order.reasonKinds : []" :key="kind" class="review-reason">
       {{ reasonLabels[kind] }}
       <textarea
         v-model="reasons[kind]"
         rows="2"
+        maxlength="2000"
         :disabled="busy || checkingConfirmation"
         required
       />
@@ -212,7 +218,12 @@ const context = computed(
         <button type="button" class="button" :disabled="busy" @click="emit('refresh')">
           Обновить статусы
         </button>
-        <button type="button" class="button primary" :disabled="busy" @click="emit('download')">
+        <button
+          type="button"
+          class="button primary"
+          :disabled="busy || !plan.snapshotAvailable"
+          @click="emit('download')"
+        >
           <OrderIcon name="download" /> Скачать CSV
         </button>
       </template>

@@ -1,67 +1,176 @@
 import { ApiError, createHttp } from '../api/http'
+import type { components } from '../api/manager-v1'
 import type {
-  ComparisonPeriod,
-  DemandFactor,
+  OrderScreenResponse,
+  ScreenComparisonPeriod,
+  ScreenDemandFactor,
+} from '../api/order-screen'
+import type {
   Metrics,
   OrderLine,
-  OrderOption,
   OrderPlan,
-  OrderSnapshot,
+  OrderState,
   OrdersApi,
-  Quantities,
   ReasonKind,
   Submission,
 } from './types'
 
+type Schemas = components['schemas']
 type JsonObject = Record<string, unknown>
+type OptionId = keyof OrderScreenResponse['options']
 
-const optionLabels: Record<string, string> = {
+const optionLabels = {
   lean: 'Меньше списаний',
   balance: 'Баланс',
   stock: 'Запас ходовых блюд',
-}
+} satisfies Record<OptionId, string>
 
 export function createHttpOrders(request = createHttp()): OrdersApi {
   const orderPath = (id: string) => '/api/v1/orders/' + encodeURIComponent(id)
-  return {
-    async getPlan(branchId) {
-      const path = '/api/v1/branches/' + encodeURIComponent(branchId) + '/plan'
+  let hasOrderPlanRoute = true
+
+  async function read(path: string) {
+    for (let attempt = 0; ; attempt++) {
       try {
-        const { body, status } = await request(path)
-        if (status === 204 || body === null) return null
-        const plan = readPlan(body)
-        return plan.branchId === branchId ? plan : invalid()
+        return (await request(path)).body
       } catch (error) {
-        if (error instanceof ApiError && error.status === 404 && error.code === 'plan_not_found') {
-          return null
+        if (
+          attempt >= 2 ||
+          !(error instanceof ApiError) ||
+          (error.code !== 'network' && error.status !== 429 && (error.status ?? 0) < 500)
+        )
+          throw error
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.max(500 * 2 ** attempt, error.retryAfterMs)),
+        )
+      }
+    }
+  }
+
+  async function getOrder(orderId: string) {
+    const body = await read(orderPath(orderId))
+    return readOrder(body, orderId)
+  }
+
+  async function getPlan(branchId: string) {
+    try {
+      const body = object(await read('/api/v1/branches/' + encodeURIComponent(branchId) + '/plan'))
+      const plan = readPlan(body)
+      if (plan.branchId !== branchId) invalid()
+      if (!Object.hasOwn(body, 'data_mode')) hasOrderPlanRoute = false
+      return plan
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409 && error.code === 'plan_not_ready')
+        return null
+      throw error
+    }
+  }
+
+  return {
+    getPlan,
+    async getOrderPlan(orderId) {
+      let snapshotUnavailable = false
+      if (hasOrderPlanRoute) {
+        try {
+          return readPlan(await read(orderPath(orderId) + '/plan'), orderId)
+        } catch (error) {
+          if (!(error instanceof ApiError)) throw error
+          snapshotUnavailable = error.status === 409 && error.code === 'plan_snapshot_unavailable'
+          if (!snapshotUnavailable && error.status !== 404) throw error
         }
-        throw error
+      }
+      const order = await getOrder(orderId)
+      const current = snapshotUnavailable
+        ? null
+        : await getPlan(order.branchId).catch((error: unknown) => {
+            if (
+              error instanceof ApiError &&
+              (order.state.status === 'confirmed' || error.status === 403 || error.status === 404)
+            )
+              return null
+            throw error
+          })
+      if (
+        current?.order.id === orderId &&
+        current.orderDate === order.orderDate &&
+        current.deliveryDate === order.deliveryDate &&
+        (current.order.version > order.state.version ||
+          (current.order.version === order.state.version &&
+            current.order.calculationId === order.state.calculationId)) &&
+        (order.state.status === 'draft' || current.order.status === 'confirmed')
+      )
+        return current
+
+      const { lines, workshops } = snapshotUnavailable
+        ? { lines: [], workshops: {} }
+        : readOrderItems(order.items, order.state.quantities)
+      return {
+        branchId: order.branchId,
+        branchName: current?.branchName ?? order.branchId,
+        orderDate: order.orderDate,
+        deliveryDate: order.deliveryDate,
+        timezone: order.timezone,
+        dataMode: current?.dataMode ?? null,
+        snapshotAvailable: false,
+        deliveryTime: null,
+        deliveryTimesByWorkshop: {},
+        asOf: null,
+        workshops,
+        options: [],
+        recommendedId: null,
+        recommendationReason: null,
+        comparisonPeriods: [],
+        factors: null,
+        order: {
+          ...order.state,
+          optionId: null,
+          manualQuantities: {},
+          lines,
+          metrics: null,
+          previousMetrics: null,
+          previousWarnings: null,
+          warnings: [],
+          reasonKinds: [],
+        },
       }
     },
     async getOrder(orderId) {
-      const { body } = await request(orderPath(orderId))
-      return snapshotForOrder(body, orderId)
+      return (await getOrder(orderId)).state
     },
     async patchDraft(orderId, patch) {
-      const { body } = await request(orderPath(orderId), {
-        method: 'PATCH',
-        body: {
-          version: patch.version,
-          option_id: patch.optionId,
-          quantities: patch.quantities,
-        },
-      })
-      const snapshot = snapshotForOrder(body, orderId)
-      if (snapshot.version <= patch.version || snapshot.optionId !== patch.optionId) invalid()
-      return snapshot
+      const payload: Schemas['PatchRequest'] = {
+        version: patch.version,
+        option_id: optionId(patch.optionId),
+        quantities: patch.quantities,
+      }
+      const { body } = await request(orderPath(orderId), { method: 'PATCH', body: payload })
+      const plan = readPlan(body, orderId, patch.version)
+      if (
+        plan.order.version <= patch.version ||
+        plan.order.status !== 'draft' ||
+        plan.order.optionId !== patch.optionId
+      )
+        invalid()
+      return plan
     },
-    async confirm(orderId, version, reason) {
+    async confirm(orderId, version, reasons) {
+      const payload: Schemas['ConfirmRequest'] = {
+        version,
+        ...(reasons?.risk_above_threshold ? { reason: reasons.risk_above_threshold } : {}),
+        ...(reasons?.risk_unknown ? { unknown_risk_reason: reasons.risk_unknown } : {}),
+      }
       const { status, body } = await request(orderPath(orderId) + '/confirm', {
         method: 'POST',
-        body: { version, ...(reason ? { reason } : {}) },
+        body: payload,
       })
-      if (status !== 200 && status !== 202) invalid()
-      return list(object(body).submissions, readSubmission)
+      const { state } = readOrder(body, orderId)
+      if (
+        (status !== 200 && status !== 202) ||
+        state.status !== 'confirmed' ||
+        version !== state.version
+      )
+        invalid()
+      return state
     },
   }
 }
@@ -79,36 +188,45 @@ function list<T>(value: unknown, read: (item: unknown) => T): T[] {
   return Array.isArray(value) ? value.map(read) : invalid()
 }
 
-function optionalList<T>(value: unknown, read: (item: unknown) => T): T[] {
-  return value == null ? [] : list(value, read)
+function nullable<T>(value: unknown, read: (item: unknown) => T): T | null {
+  return value === null ? null : read(value)
+}
+
+function string(value: unknown): string {
+  return typeof value === 'string' ? value : invalid()
 }
 
 function text(value: unknown): string {
-  return typeof value === 'string' && value.trim() ? value : invalid()
+  const result = string(value)
+  return result.trim() ? result : invalid()
 }
 
-function optionalText(value: unknown): string | null {
-  return value == null ? null : text(value)
+function boolean(value: unknown): boolean {
+  return typeof value === 'boolean' ? value : invalid()
 }
 
 function integer(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : invalid()
 }
 
-function optionalInteger(value: unknown): number | null {
-  return value == null ? null : integer(value)
+function decimal(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : invalid()
 }
 
-function decimal(value: unknown): number | null {
-  if (value == null) return null
-  if (typeof value !== 'number' || !Number.isFinite(value)) invalid()
-  return value
+function nonnegative(value: unknown): number {
+  const result = decimal(value)
+  return result >= 0 ? result : invalid()
+}
+
+function positive(value: unknown): number {
+  const result = decimal(value)
+  return result > 0 ? result : invalid()
 }
 
 function money(value: unknown): string | null {
-  if (value == null) return null
-  if (typeof value !== 'string' || !/^-?\d+(?:\.\d+)?$/.test(value)) invalid()
-  return value
+  return nullable(value, (amount) =>
+    typeof amount === 'string' && /^-?\d+\.\d{4}$/.test(amount) ? amount : invalid(),
+  )
 }
 
 function date(value: unknown): string {
@@ -119,124 +237,153 @@ function date(value: unknown): string {
   return iso
 }
 
+function time(value: unknown): string {
+  const result = text(value)
+  return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(result) ? result : invalid()
+}
+
 function record<T>(value: unknown, read: (item: unknown) => T): Record<string, T> {
   return Object.fromEntries(Object.entries(object(value)).map(([key, item]) => [key, read(item)]))
 }
 
-function readMetrics(value: unknown): Metrics {
+function optionId(value: unknown): OptionId {
+  if (value === 'lean' || value === 'balance' || value === 'stock') return value
+  return invalid()
+}
+
+function readMetrics(value: unknown, expanded: boolean): Metrics {
   const item = object(value)
   return {
     revenue: money(item.mean_revenue_rub),
     margin: money(item.mean_margin_rub),
-    lostRevenue: money(item.mean_lost_revenue_rub),
+    lostRevenue: expanded ? money(item.mean_lost_revenue_rub) : null,
     wasteCost: money(item.mean_waste_cost_rub),
-    potentialRevenue: money(item.potential_revenue_rub),
-  }
-}
-
-function readOption(value: unknown): OrderOption {
-  const item = object(value)
-  const id = text(item.id)
-  return {
-    id,
-    label: optionalText(item.label) ?? (Object.hasOwn(optionLabels, id) ? optionLabels[id] : id),
-    quantities: record(item.quantities, integer),
-    metrics: readMetrics(item.metrics),
-  }
-}
-
-function readLine(value: unknown): OrderLine {
-  const item = object(value)
-  const risk = item.risk
-  const baseline = item.baseline_demand == null ? {} : object(item.baseline_demand)
-  return {
-    sku: text(item.sku),
-    name: text(item.name),
-    category: optionalText(item.category),
-    workshopId: optionalText(item.workshop_id),
-    availableStock: optionalInteger(item.available_stock_qty),
-    demand: decimal(item.demand_qty),
-    baselineDemand: { 1: decimal(baseline[1]), 7: decimal(baseline[7]), 30: decimal(baseline[30]) },
-    shelfHours: optionalInteger(item.shelf_life_hours),
-    expectedShortage: decimal(item.expected_shortage_qty),
-    expectedWaste: decimal(item.expected_waste_qty),
-    risk:
-      risk === 'above_threshold' || risk === 'unknown' || risk === 'within_threshold' ? risk : null,
-    explanation: optionalText(item.explanation),
+    potentialRevenue: expanded ? money(item.mean_potential_revenue_rub) : null,
   }
 }
 
 function readSubmission(value: unknown): Submission {
   const item = object(value)
-  return {
-    id: text(item.submission_id),
-    workshopId: text(item.workshop_id),
-    status: text(item.status),
-    documentRef: optionalText(item.document_ref),
-  }
-}
-
-function readReasons(item: JsonObject): ReasonKind[] {
-  const known = optionalList(item.reason_kinds, text).filter(
-    (kind) => kind === 'risk_above_threshold' || kind === 'risk_unknown',
-  )
-  const reasons = [...new Set(known)]
-  return reasons.length ? reasons : item.requires_reason === true ? ['other'] : []
-}
-
-function readSnapshot(value: unknown): OrderSnapshot {
-  const item = object(value)
   const status = item.status
-  if (status !== 'draft' && status !== 'confirmed') invalid()
-  const quantities: Quantities = record(item.quantities, integer)
-  const lines = list(item.lines, readLine)
-  const manual = item.manual_quantities == null ? {} : record(item.manual_quantities, integer)
-  const skus = new Set(lines.map(({ sku }) => sku))
   if (
-    skus.size !== lines.length ||
-    Object.keys(quantities).some((sku) => !skus.has(sku)) ||
-    Object.entries(manual).some(
-      ([sku, quantity]) => !Object.hasOwn(quantities, sku) || quantities[sku] !== quantity,
-    )
+    status !== 'queued' &&
+    status !== 'sending' &&
+    status !== 'registered' &&
+    status !== 'unknown' &&
+    status !== 'failed'
   )
     invalid()
   return {
-    id: text(item.order_id),
-    version: integer(item.version),
-    calculationId: text(item.calculation_id),
+    id: text(item.submission_id),
+    workshopId: text(item.workshop_id),
     status,
-    optionId: optionalText(item.option_id),
-    quantities,
-    manualQuantities: manual,
-    lines,
-    metrics: item.evaluation == null ? null : readMetrics(item.evaluation),
-    previousMetrics:
-      item.previous_evaluation == null ? null : readMetrics(item.previous_evaluation),
-    warnings: optionalList(item.warnings, text),
-    previousWarnings: item.previous_warnings == null ? null : list(item.previous_warnings, text),
-    reasonKinds: readReasons(item),
-    submissions: optionalList(item.submissions, readSubmission),
+    documentRef: nullable(item.document_ref, text),
+    documentNumber: nullable(item.document_number, text),
+    errorCode: nullable(item.error_code, text),
   }
 }
 
-function snapshotForOrder(value: unknown, orderId: string) {
-  const order = readSnapshot(value)
-  return order.id === orderId ? order : invalid()
+function readOrder(value: unknown, orderId?: string) {
+  const item = object(value)
+  const status = item.status
+  const id = text(item.order_id)
+  const version = integer(item.version)
+  if (
+    (status !== 'draft' && status !== 'confirmed') ||
+    version === 0 ||
+    (orderId !== undefined && id !== orderId)
+  )
+    invalid()
+  return {
+    state: {
+      id,
+      version,
+      calculationId: text(item.calculation_id),
+      status,
+      quantities: record(item.quantities, integer),
+      submissions: list(item.submissions, readSubmission),
+    } satisfies OrderState,
+    branchId: text(item.branch_id),
+    orderDate: date(item.order_date),
+    deliveryDate: date(item.delivery_date),
+    timezone: text(item.timezone),
+    items: item.items,
+  }
 }
 
-function readPeriod(value: unknown): ComparisonPeriod {
+function readOrderItems(value: unknown, quantities: OrderState['quantities']) {
+  const workshopNames = new Map<string, string>()
+  const seen = new Set<string>()
+  const lines = list(value, (entry): OrderLine => {
+    const item = object(entry)
+    const sku = text(item.sku)
+    if (
+      seen.has(sku) ||
+      !Object.hasOwn(quantities, sku) ||
+      integer(item.quantity) !== quantities[sku]
+    )
+      invalid()
+    seen.add(sku)
+    const workshopId = nullable(item.workshop_id, text)
+    const workshopName = nullable(item.workshop_name, text)
+    if (workshopId && workshopName) workshopNames.set(workshopId, workshopName)
+    const assessment = nullable(item.assessment, object)
+    const waste = assessment ? string(assessment.mean_waste_units) : null
+    if (waste !== null && !/^[0-9]+\.[0-9]{2}$/.test(waste)) invalid()
+    const popular = boolean(item.popular)
+    let risk: OrderLine['risk'] = null
+    if (popular) {
+      switch (assessment?.risk_status ?? 'unknown') {
+        case 'unknown':
+          risk = 'unknown'
+          break
+        case 'within_limit':
+          risk = 'within_threshold'
+          break
+        case 'above_limit':
+          risk = 'above_threshold'
+          break
+        default:
+          invalid()
+      }
+    }
+    return {
+      sku,
+      name: nullable(item.name, text) ?? sku,
+      category: nullable(item.category, string),
+      workshopId,
+      availableStock: null,
+      demand: null,
+      baselineDemand: {},
+      shelfHours: null,
+      expectedShortage: null,
+      expectedWaste: waste === null ? null : nonnegative(Number(waste)),
+      risk,
+      explanation: null,
+    }
+  })
+  if (seen.size !== Object.keys(quantities).length) invalid()
+  return { lines, workshops: Object.fromEntries(workshopNames) }
+}
+
+function readPeriod(value: unknown) {
   const item = object(value)
   const days = item.days
   if (days !== 1 && days !== 7 && days !== 30) invalid()
   return {
     days,
-    start: date(item.start),
-    end: date(item.end),
-    orderQuantities: item.order_quantities == null ? {} : record(item.order_quantities, decimal),
-  }
+    start_date: date(item.start_date),
+    end_date: date(item.end_date),
+    demand_units_per_day: record(item.demand_units_per_day, (value) =>
+      nullable(value, nonnegative),
+    ),
+    ordered_units_per_day: record(item.ordered_units_per_day, (value) =>
+      nullable(value, nonnegative),
+    ),
+  } satisfies ScreenComparisonPeriod
 }
 
-function readFactor(value: unknown): DemandFactor {
+function readFactor(value: unknown) {
   const item = object(value)
   const kind = item.kind
   if (
@@ -249,44 +396,160 @@ function readFactor(value: unknown): DemandFactor {
     kind !== 'payday'
   )
     invalid()
-  return {
-    id: text(item.id),
+  const factor = {
+    factor_id: text(item.factor_id),
     kind,
     name: text(item.name),
-    start: item.start == null ? null : date(item.start),
-    end: item.end == null ? null : date(item.end),
-    sku: optionalText(item.sku),
-    impact: decimal(item.impact_qty),
+    start_date: date(item.start_date),
+    end_date: date(item.end_date),
+    sku: nullable(item.sku, text),
+    impact_units: nullable(item.impact_units, decimal),
+  } satisfies ScreenDemandFactor
+  return {
+    id: factor.factor_id,
+    kind: factor.kind,
+    name: factor.name,
+    start: factor.start_date,
+    end: factor.end_date,
+    sku: factor.sku,
+    impact: factor.impact_units,
   }
 }
 
-function readPlan(value: unknown): OrderPlan {
+function readPlan(value: unknown, orderId?: string, beforeVersion?: number): OrderPlan {
   const item = object(value)
-  const order = readSnapshot(item.order)
-  const options = list(item.options, readOption)
-  const recommendedId = optionalText(item.recommended_id)
+  const order = readOrder(item.order, orderId)
+  const expanded = Object.hasOwn(item, 'data_mode')
+  const selectedId = optionId(item.option_id)
+  const optionsById = object(item.options)
+  const ids = ['lean', 'balance', 'stock'] as const
+  const options = ids.map((id) => {
+    const option = object(optionsById[id])
+    return {
+      id,
+      label: optionLabels[id],
+      quantities: record(option.quantities, integer),
+      metrics: readMetrics(option.assessment, expanded),
+    }
+  })
+  const selected = options[ids.indexOf(selectedId)]
+  const assessment = object(item.assessment)
+  const estimates = expanded ? object(assessment.dish_estimates) : {}
+  const shortages = object(assessment.shortages)
+  const limit = integer(item.max_shortages)
+  const periods = expanded ? list(item.comparison_periods, readPeriod) : []
+  if (expanded && (periods.length !== 3 || new Set(periods.map(({ days }) => days)).size !== 3))
+    invalid()
+
+  const lines: OrderLine[] = expanded
+    ? list(item.dishes, (value) => {
+        const dish = object(value)
+        const sku = text(dish.sku)
+        const estimate = object(Object.hasOwn(estimates, sku) ? estimates[sku] : null)
+        const popular = boolean(dish.popular)
+        const count = popular
+          ? nullable(Object.hasOwn(shortages, sku) ? shortages[sku] : undefined, integer)
+          : null
+        return {
+          sku,
+          name: text(dish.name),
+          category: nullable(dish.category, string),
+          workshopId: text(dish.workshop_id),
+          availableStock: nullable(dish.available_stock_units, integer),
+          demand: nullable(dish.demand_units_per_day, nonnegative),
+          baselineDemand: Object.fromEntries(
+            periods.map(({ days, demand_units_per_day }) => {
+              if (!Object.hasOwn(demand_units_per_day, sku)) invalid()
+              return [days, demand_units_per_day[sku]]
+            }),
+          ),
+          shelfHours: nullable(dish.shelf_life_hours, positive),
+          expectedShortage: nullable(estimate.mean_shortage_units, nonnegative),
+          expectedWaste: nullable(estimate.mean_waste_units, nonnegative),
+          explanation: nullable(estimate.explanation, string),
+          risk: !popular
+            ? null
+            : count === null
+              ? 'unknown'
+              : count > limit
+                ? 'above_threshold'
+                : 'within_threshold',
+        }
+      })
+    : readOrderItems(order.items, order.state.quantities).lines
+  const skus = new Set(lines.map(({ sku }) => sku))
+  const quantities = order.state.quantities
+  for (const map of [quantities, ...options.map((option) => option.quantities)]) {
+    if (Object.keys(map).length !== skus.size || [...skus].some((sku) => !Object.hasOwn(map, sku)))
+      invalid()
+  }
   if (
-    options.length !== 3 ||
-    new Set(options.map(({ id }) => id)).size !== options.length ||
-    [recommendedId, order.optionId].some(
-      (id) => id !== null && !options.some((option) => option.id === id),
+    skus.size !== lines.length ||
+    periods.some(({ ordered_units_per_day }) =>
+      [...skus].some((sku) => !Object.hasOwn(ordered_units_per_day, sku)),
     )
   )
     invalid()
-  const workshops = item.workshops == null ? {} : record(item.workshops, text)
+
+  const reasons: ReasonKind[] = []
+  if (boolean(assessment.requires_reason)) reasons.push('risk_above_threshold')
+  if (boolean(assessment.requires_unknown_risk_reason)) reasons.push('risk_unknown')
+  const lastEdit = expanded ? nullable(item.last_edit, object) : null
+  const dataMode = expanded
+    ? item.data_mode
+    : item.data_version === 'manager-demo-v1'
+      ? 'demo'
+      : null
+  if (expanded && dataMode !== 'demo' && dataMode !== 'live') invalid()
+  const deliveryTimes = expanded
+    ? record(item.delivery_times_by_workshop, (value) => nullable(value, time))
+    : {}
+  if (
+    expanded &&
+    lines.some(({ workshopId }) => !workshopId || !Object.hasOwn(deliveryTimes, workshopId))
+  )
+    invalid()
+  if (beforeVersion !== undefined && expanded && lastEdit?.before_version !== beforeVersion)
+    invalid()
+  const before = beforeVersion === undefined ? null : readMetrics(item.before, expanded)
+
   return {
-    branchId: text(item.branch_id),
-    branchName: optionalText(item.branch_name) ?? text(item.branch_id),
-    orderDate: date(item.order_date),
-    deliveryDate: date(item.delivery_date),
-    deliveryTime: optionalText(item.delivery_time),
-    asOf: optionalText(item.as_of),
-    workshops,
+    branchId: order.branchId,
+    branchName: text(item.branch_name),
+    orderDate: order.orderDate,
+    deliveryDate: order.deliveryDate,
+    timezone: order.timezone,
+    dataMode: dataMode === 'demo' || dataMode === 'live' ? dataMode : null,
+    snapshotAvailable: true,
+    deliveryTime: expanded ? nullable(item.delivery_time, time) : null,
+    deliveryTimesByWorkshop: deliveryTimes,
+    asOf: text(item.as_of),
+    workshops: record(item.workshops, text),
     options,
-    recommendedId,
-    recommendationReason: optionalText(item.reason_code),
-    comparisonPeriods: optionalList(item.comparison_periods, readPeriod),
-    factors: optionalList(item.demand_factors, readFactor),
-    order,
+    recommendedId: nullable(item.recommended_id, optionId),
+    recommendationReason: text(item.reason_code),
+    comparisonPeriods: periods.map(({ days, start_date, end_date, ordered_units_per_day }) => ({
+      days,
+      start: start_date,
+      end: end_date,
+      orderQuantities: ordered_units_per_day,
+    })),
+    factors: expanded ? nullable(item.demand_factors, (value) => list(value, readFactor)) : null,
+    order: {
+      ...order.state,
+      optionId: selectedId,
+      manualQuantities: Object.fromEntries(
+        Object.entries(quantities).filter(
+          ([sku, quantity]) => quantity !== selected.quantities[sku],
+        ),
+      ),
+      lines,
+      metrics: readMetrics(assessment, expanded),
+      previousMetrics: lastEdit ? readMetrics(lastEdit.before_assessment, expanded) : before,
+      previousWarnings: lastEdit ? list(lastEdit.before_warnings, string) : null,
+      warnings: list(item.warnings, string),
+      explanation: string(item.explanation),
+      reasonKinds: reasons,
+    },
   }
 }

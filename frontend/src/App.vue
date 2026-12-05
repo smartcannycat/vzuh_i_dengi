@@ -8,6 +8,7 @@ const params = new URLSearchParams(location.search)
 const isHealth = /^\/health\/?$/.test(location.pathname)
 const isDemo = params.get('mode') === 'demo'
 const branchId = params.get('branch')?.trim() ?? ''
+const orderId = params.get('order') || undefined
 
 const DemoPage = defineAsyncComponent(async () => {
   const { createDemoOrders } = await import('./orders/demo/demoOrders')
@@ -29,5 +30,5 @@ const DemoPage = defineAsyncComponent(async () => {
 <template>
   <HealthPage v-if="isHealth" />
   <DemoPage v-else-if="isDemo" />
-  <SupplyOrderPage v-else :branch-id="branchId" />
+  <SupplyOrderPage v-else :branch-id="branchId" :order-id="orderId" />
 </template>

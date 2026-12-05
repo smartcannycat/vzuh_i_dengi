@@ -3,7 +3,6 @@ import { ApiError } from '../src/api/http'
 import { createDemoOrders } from '../src/orders/demo/demoOrders'
 import { orderCsv } from '../src/orders/exportOrder'
 import { deviationForDisplay } from '../src/orders/format'
-import { reasonLabels } from '../src/orders/types'
 import { useSupplyOrder } from '../src/orders/useSupplyOrder'
 
 const january = new Date('2026-01-30T15:00:00Z')
@@ -56,20 +55,131 @@ test('демо использует местную дату, 77 позиций �
 
   const reloaded = createDemoOrders(storage, undefined, january)
   expect((await reloaded.getPlan('demo'))?.order.quantities[firstSku]).toBe(0)
-  expect((await reloaded.getPlan('demo', api.dates[1]))?.factors.at(-1)?.name).toBe(
+  expect((await reloaded.getPlan('demo', api.dates[1]))?.factors?.at(-1)?.name).toBe(
     'Обеденная акция',
   )
-  expect((await reloaded.getPlan('demo', api.dates[2]))?.factors.at(-1)?.kind).toBe('payday')
+  expect((await reloaded.getPlan('demo', api.dates[2]))?.factors?.at(-1)?.name).toBe(
+    'Обеденная акция на блюдо',
+  )
   expect(
     (await reloaded.getPlan('demo', api.dates[1]))?.order.quantities[firstSku],
   ).toBeGreaterThan(0)
+})
+
+test('демо различает остатки и базы, хранит дневной дефицит и точные суммы', async () => {
+  const api = createDemoOrders(undefined, undefined, january)
+  const plan = (await api.getPlan('demo'))!
+  const [, unknown, stock] = plan.order.lines
+  expect(unknown).toMatchObject({
+    availableStock: null,
+    expectedShortage: null,
+    expectedWaste: null,
+  })
+  expect(stock.availableStock).toBe(2)
+  expect(plan.comparisonPeriods).toHaveLength(3)
+  for (const period of plan.comparisonPeriods) {
+    expect(period.orderQuantities[unknown.sku]).toBeGreaterThan(0)
+    expect(period.orderQuantities[stock.sku]).toBeNull()
+    expect(period.orderQuantities['demo-004']).toBe(0)
+  }
+  const offer = plan.factors?.find(({ kind }) => kind === 'offer')
+  expect(offer).toMatchObject({ sku: 'demo-004', impact: 2 })
+  expect(offer!.start! < plan.deliveryDate && offer!.end! > plan.deliveryDate).toBe(true)
+
+  const { order } = await api.patchDraft(plan.order.id, {
+    version: 1,
+    optionId: 'balance',
+    quantities: { [firstSku]: 100 },
+  })
+  expect(order.lines[0].risk).toBe('within_threshold')
+  expect(order.lines[0].expectedShortage).toBeGreaterThan(0)
+  const { revenue, lostRevenue, potentialRevenue } = order.metrics!
+  for (const sum of [revenue, lostRevenue, potentialRevenue]) expect(sum).toMatch(/^\d+\.\d{4}$/)
+  expect(BigInt(revenue!.replace('.', '')) + BigInt(lostRevenue!.replace('.', ''))).toBe(
+    BigInt(potentialRevenue!.replace('.', '')),
+  )
+})
+
+test('демо показывает время цехов в CSV и возвращает статусы прежних заявок', async () => {
+  const storage = inMemoryStorage()
+  const api = createDemoOrders(storage, undefined, january)
+  const plans = await Promise.all(api.dates.map((date) => api.getPlan('demo', date)))
+  const split = plans.find((plan) => plan?.deliveryTimesByWorkshop.TO_GO === '09:00')!
+  const partial = plans.find((plan) => plan?.deliveryTimesByWorkshop.FACTORY === null)!
+  expect(split.deliveryTime).toBeNull()
+  expect(partial.deliveryTime).toBeNull()
+  expect(plans.some((plan) => plan?.deliveryTime === '10:00')).toBe(true)
+
+  const confirmed = await api.confirm(split.order.id, split.order.version, {
+    risk_unknown: 'Резерв',
+  })
+  expect(confirmed.submissions.map(({ status }) => status)).toEqual(['queued', 'queued'])
+  const refreshed = await api.getOrder(split.order.id)
+  expect(refreshed.submissions.map(({ id }) => id)).toEqual(
+    confirmed.submissions.map(({ id }) => id),
+  )
+  expect(
+    Object.fromEntries(refreshed.submissions.map((item) => [item.workshopId, item])),
+  ).toMatchObject({
+    TO_GO: { status: 'registered', documentNumber: 'ДЕМО-TO_GO' },
+    FACTORY: { status: 'unknown', errorCode: 'lookup_unavailable' },
+  })
+  expect((await api.confirm(split.order.id, split.order.version)).submissions).toEqual(
+    refreshed.submissions,
+  )
+  const saved = await createDemoOrders(storage, undefined, january).getOrderPlan(split.order.id)
+  expect(saved.order.submissions).toEqual(refreshed.submissions)
+  expect(orderCsv(saved)).toContain('"09:00";"Цех роллов"')
+  expect(orderCsv(saved)).toContain('"11:30";"Фабрика"')
+
+  const withoutFactory = Object.fromEntries(
+    partial.order.lines
+      .filter(({ workshopId }) => workshopId === 'FACTORY')
+      .map(({ sku }) => [sku, 0]),
+  )
+  const patched = await api.patchDraft(partial.order.id, {
+    version: partial.order.version,
+    optionId: partial.order.optionId!,
+    quantities: withoutFactory,
+  })
+  expect(patched.deliveryTime).toBe('10:00')
+})
+
+test('обновление демо переносит ручной ноль и сохраняет старый подтверждённый итог', async () => {
+  const storage = inMemoryStorage()
+  const api = createDemoOrders(storage, undefined, january)
+  const { order } = (await api.getPlan('demo'))!
+  const { order: edited } = await api.patchDraft(order.id, {
+    version: 1,
+    optionId: 'balance',
+    quantities: { [firstSku]: 0 },
+  })
+  const key = 'vzuh-supply-demo-v1:' + order.id
+  const previous = { ...edited, calculationId: order.id + '-calc' }
+  storage.setItem(key, JSON.stringify({ draft: previous }))
+
+  const migrated = await createDemoOrders(storage, undefined, january).getOrderPlan(order.id)
+  expect(migrated.order).toMatchObject({
+    version: edited.version + 1,
+    calculationId: edited.calculationId,
+    manualQuantities: { [firstSku]: 0 },
+    previousMetrics: null,
+    previousWarnings: null,
+  })
+  expect(migrated.order.quantities[firstSku]).toBe(0)
+
+  const archived = { ...previous, status: 'confirmed' }
+  storage.setItem(key, JSON.stringify({ draft: archived }))
+  const reopened = await createDemoOrders(storage, undefined, january).getOrderPlan(order.id)
+  expect(reopened.order).toEqual(archived)
+  expect(reopened.deliveryTimesByWorkshop).toEqual({ TO_GO: '10:00', FACTORY: '10:00' })
 })
 
 test('смена варианта сбрасывает предыдущие правки, оценки используют один расчёт', async () => {
   const api = createDemoOrders(undefined, undefined, january)
   const plan = (await api.getPlan('demo'))!
   const original = plan.options.find((item) => item.id === 'balance')!
-  const saved = await api.patchDraft(plan.order.id, {
+  const { order: saved } = await api.patchDraft(plan.order.id, {
     version: 1,
     optionId: 'balance',
     quantities: { [firstSku]: 0, [secondSku]: 2 },
@@ -79,7 +189,7 @@ test('смена варианта сбрасывает предыдущие пр
   expect(saved.manualQuantities[firstSku]).toBe(0)
   expect(saved.reasonKinds).toContain('risk_above_threshold')
 
-  const changed = await api.patchDraft(plan.order.id, {
+  const { order: changed } = await api.patchDraft(plan.order.id, {
     version: 2,
     optionId: 'stock',
     quantities: { [secondSku]: 0 },
@@ -147,21 +257,99 @@ test('недоступная версия при конфликте блокир
   expect(flow.conflict.value).toMatchObject({ compatible: true, version: 2 })
 })
 
+test('итог сохраняет подтверждённые порции без данных предыдущего расчёта', async () => {
+  const api = createDemoOrders(undefined, undefined, january)
+  const original = (await api.getPlan('demo'))!
+  const nextDay = (await api.getPlan('demo', api.dates[1]))!
+  const confirmed = {
+    ...original.order,
+    version: original.order.version + 1,
+    calculationId: 'updated-calc',
+    status: 'confirmed' as const,
+    quantities: { ...original.order.quantities, [firstSku]: 12 },
+    manualQuantities: { [firstSku]: 12 },
+    submissions: [
+      { id: 'submission-1', workshopId: 'FACTORY', status: 'queued', documentRef: null },
+    ],
+  }
+  let availablePlan = original
+  let planUnavailable = false
+  const flow = useSupplyOrder(
+    {
+      ...api,
+      async getOrderPlan(id) {
+        expect(id).toBe(original.order.id)
+        if (planUnavailable) throw new ApiError(503, 'http')
+        return availablePlan
+      },
+      async getOrder() {
+        return confirmed
+      },
+      async confirm() {
+        availablePlan = nextDay
+        throw new ApiError(409, 'version_conflict')
+      },
+    },
+    'demo',
+  )
+  await flow.load()
+  await flow.openReview()
+  flow.reasons.value = { risk_unknown: 'Есть резерв', risk_above_threshold: 'Проверен остаток' }
+  await flow.confirm()
+
+  expect(flow.review.value).toBe(true)
+  expect(flow.order.value).toMatchObject({
+    status: 'confirmed',
+    quantities: confirmed.quantities,
+    lines: [],
+    submissions: confirmed.submissions,
+  })
+  expect(flow.plan.value).toMatchObject({
+    deliveryDate: original.deliveryDate,
+    options: [],
+    recommendedId: null,
+    recommendationReason: null,
+    comparisonPeriods: [],
+    factors: null,
+    snapshotAvailable: false,
+  })
+  expect(flow.selected.value).toBeUndefined()
+  planUnavailable = true
+  await flow.refreshOrder()
+  expect(flow.error.value).toBe('')
+  expect(flow.order.value?.submissions).toEqual(confirmed.submissions)
+
+  planUnavailable = false
+  availablePlan = {
+    ...original,
+    options: original.options.map((option) => ({
+      ...option,
+      quantities: { ...option.quantities, [firstSku]: 10 },
+    })),
+    order: confirmed,
+  }
+  await flow.refreshOrder()
+  expect(flow.order.value?.status).toBe('confirmed')
+  expect(flow.selected.value?.quantities[firstSku]).toBe(10)
+})
+
 test('разные риски требуют отдельных причин, подтверждённая версия закрыта для правок и открывается после перезагрузки', async () => {
   const storage = inMemoryStorage()
   const api = createDemoOrders(storage, undefined, january)
   const plans = await Promise.all(api.dates.map((date) => api.getPlan('demo', date)))
   const plan = plans.find((item) => item?.recommendedId === null)!
+  expect(plan.recommendationReason).toBe('unknown_popular_risk')
   const flow = useSupplyOrder(api, 'demo')
   await flow.load(plan.deliveryDate)
   await flow.switchOption('lean')
   await flow.openReview()
   const revision = flow.order.value!
   expect(revision.reasonKinds).toEqual(['risk_above_threshold', 'risk_unknown'])
-  const reason = reasonLabels.risk_above_threshold + ' — Проверен остаток'
-  await expect(api.confirm(revision.id, revision.version, reason)).rejects.toMatchObject({
-    status: 422,
-  })
+  await expect(
+    api.confirm(revision.id, revision.version, {
+      risk_above_threshold: 'Проверен остаток',
+    }),
+  ).rejects.toMatchObject({ status: 422 })
   flow.reasons.value.risk_above_threshold = 'Проверен остаток'
   await flow.confirm()
   expect(flow.order.value?.status).toBe('draft')
@@ -169,7 +357,9 @@ test('разные риски требуют отдельных причин, п
   await flow.confirm()
   expect(flow.order.value?.status).toBe('confirmed')
   expect(flow.order.value?.submissions).toHaveLength(2)
-  expect(await api.confirm(revision.id, revision.version)).toEqual(flow.order.value?.submissions)
+  expect((await api.confirm(revision.id, revision.version)).submissions).toEqual(
+    flow.order.value?.submissions,
+  )
   await expect(
     api.patchDraft(revision.id, { version: revision.version, optionId: 'lean', quantities: {} }),
   ).rejects.toMatchObject({ status: 409 })
@@ -251,7 +441,7 @@ test('CSV содержит только подтверждённые ненул�
   const api = createDemoOrders(undefined, undefined, january)
   const plan = (await api.getPlan('demo'))!
   expect(orderCsv(plan)).toBeNull()
-  const draft = await api.patchDraft(plan.order.id, {
+  const { order: draft } = await api.patchDraft(plan.order.id, {
     version: 1,
     optionId: 'balance',
     quantities: { [firstSku]: 0, [secondSku]: 1 },
@@ -271,9 +461,13 @@ test('риск 2 из 20 допустим, а пустая заявка посл
   const api = createDemoOrders(undefined, undefined, january)
   const plans = await Promise.all(api.dates.map((date) => api.getPlan('demo', date)))
   const plan = plans.find((item) => item?.recommendedId !== null)!
-  const lean = await api.patchDraft(plan.order.id, { version: 1, optionId: 'lean', quantities: {} })
+  const { order: lean } = await api.patchDraft(plan.order.id, {
+    version: 1,
+    optionId: 'lean',
+    quantities: {},
+  })
   expect(lean.reasonKinds).toContain('risk_above_threshold')
-  const balance = await api.patchDraft(plan.order.id, {
+  const { order: balance } = await api.patchDraft(plan.order.id, {
     version: 2,
     optionId: 'balance',
     quantities: {},
@@ -293,4 +487,43 @@ test('риск 2 из 20 допустим, а пустая заявка посл
     status: 422,
     code: 'empty_order',
   })
+})
+
+test('потерянный PATCH сверяет порции по ID и не отправляет повторный запрос', async () => {
+  const base = createDemoOrders(undefined, undefined, january)
+  let writes = 0
+  let snapshotReady = false
+  let openedId = ''
+  const plan = (await base.getPlan('demo'))!
+  const flow = useSupplyOrder(
+    {
+      ...base,
+      async getOrderPlan(id) {
+        openedId = id
+        if (!snapshotReady) throw new ApiError(503, 'http')
+        return base.getOrderPlan(id)
+      },
+      async patchDraft(id, patch) {
+        writes++
+        await base.patchDraft(id, patch)
+        throw new ApiError(null, 'network')
+      },
+    },
+    'demo',
+  )
+  await flow.load()
+  flow.setQuantity(firstSku, '0')
+  await flow.openReview()
+  expect(flow.pending.value[firstSku]).toBe('0')
+  expect(flow.conflict.value?.pendingCheck).toBe(true)
+  expect(openedId).toBe(plan.order.id)
+
+  snapshotReady = true
+  await flow.refreshOrder()
+  expect(flow.order.value?.quantities[firstSku]).toBe(0)
+  expect(flow.order.value?.version).toBe(plan.order.version + 1)
+  expect(flow.pending.value).toEqual({})
+  await flow.openReview()
+  expect(flow.review.value).toBe(true)
+  expect(writes).toBe(1)
 })

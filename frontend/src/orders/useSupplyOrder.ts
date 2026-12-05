@@ -2,12 +2,13 @@ import { computed, ref, shallowRef } from 'vue'
 import { ApiError } from '../api/http'
 import { quantityInput } from './format'
 import {
-  reasonLabels,
+  type ConfirmReasons,
+  type DraftPatch,
   type OrderPlan,
   type OrderSnapshot,
+  type OrderState,
   type OrdersApi,
   type Quantities,
-  type ReasonKind,
 } from './types'
 
 interface Conflict {
@@ -17,7 +18,18 @@ interface Conflict {
   needsPlan?: boolean
 }
 
-export function useSupplyOrder(api: OrdersApi, branchId: string) {
+const rejectionMessages: Record<string, string> = {
+  empty_order: 'В заявке 0 шт. Укажите количество хотя бы для одной позиции.',
+  risk_reason_required: 'Укажите причину превышения порога риска.',
+  unknown_risk_reason_required: 'Укажите обоснование для блюд с неизвестным риском.',
+  window_closed: 'Окно подачи закрыто.',
+  window_unconfigured: 'Окно подачи не настроено.',
+  route_changed: 'Изменился цех отправления.',
+  routing_unavailable: 'Цех отправления недоступен.',
+  unknown_sku: 'Позиция отсутствует в текущем плане.',
+}
+
+export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: string) {
   const plan = shallowRef<OrderPlan | null>(null)
   const pending = ref<Record<string, string>>({})
   const conflict = ref<Conflict | null>(null)
@@ -26,9 +38,11 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
   const busy = ref(false)
   const checked = ref(false)
   const checkingConfirmation = ref(false)
-  const reasons = ref<Partial<Record<ReasonKind, string>>>({})
+  const reasons = ref<ConfirmReasons>({})
   const review = ref(false)
   let lastDeliveryDate: string | undefined
+  let pendingPatch: { before: OrderSnapshot; patch: DraftPatch; expected: Quantities } | null = null
+  let reading: { id: string; request: Promise<OrderState> } | null = null
 
   const order = computed(() => plan.value?.order)
   const pendingEntries = computed(() => Object.entries(pending.value))
@@ -50,13 +64,55 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
     Object.values(order.value?.quantities ?? {}).reduce((sum, qty) => sum + qty, 0),
   )
 
-  function setOrder(next: OrderSnapshot) {
-    if (plan.value) plan.value = { ...plan.value, order: next }
+  function setOrderState(next: OrderState) {
+    const current = plan.value
+    if (!current) return
+    const { id, version, calculationId, status, quantities, submissions } = next
+    plan.value =
+      current.order.version === version && current.order.calculationId === calculationId
+        ? { ...current, order: { ...current.order, status, quantities, submissions } }
+        : {
+            ...current,
+            snapshotAvailable: false,
+            deliveryTime: null,
+            deliveryTimesByWorkshop: {},
+            options: [],
+            recommendedId: null,
+            recommendationReason: null,
+            comparisonPeriods: [],
+            factors: null,
+            order: {
+              id,
+              version,
+              calculationId,
+              status,
+              quantities,
+              submissions,
+              optionId: null,
+              manualQuantities: {},
+              lines: [],
+              metrics: null,
+              previousMetrics: null,
+              previousWarnings: null,
+              warnings: [],
+              reasonKinds: [],
+            },
+          }
   }
 
   function setError(cause: unknown) {
     if (!(cause instanceof ApiError)) throw cause
-    if (cause.code === 'invalid_response')
+    if (Object.hasOwn(rejectionMessages, cause.code)) {
+      const { skus = [], workshopId } = cause.rejection ?? {}
+      const workshops = plan.value?.workshops ?? {}
+      const labels = skus.map(
+        (sku) => order.value?.lines.find((line) => line.sku === sku)?.name ?? sku,
+      )
+      if (workshopId)
+        labels.push(Object.hasOwn(workshops, workshopId) ? workshops[workshopId] : workshopId)
+      error.value =
+        rejectionMessages[cause.code] + (labels.length ? ' ' + labels.join(', ') + '.' : '')
+    } else if (cause.code === 'invalid_response')
       error.value = 'API вернул неполные или некорректные данные.'
     else if (cause.status === 401 || cause.status === 403)
       error.value = 'Нет доступа к заявке филиала.'
@@ -83,12 +139,13 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
     }
   }
 
-  async function load(deliveryDate = lastDeliveryDate) {
-    if (!branchId || busy.value) return
+  async function load(deliveryDate = lastDeliveryDate, id = orderId) {
+    if ((!branchId && !id) || busy.value) return
     lastDeliveryDate = deliveryDate
     await run(async () => {
-      const next = await api.getPlan(branchId, deliveryDate)
+      const next = id ? await api.getOrderPlan(id) : await api.getPlan(branchId, deliveryDate)
       plan.value = next
+      pendingPatch = null
       pending.value = {}
       conflict.value = null
       checkingConfirmation.value = false
@@ -101,6 +158,7 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
   function setQuantity(sku: string, value: string) {
     if (
       !order.value ||
+      !plan.value?.snapshotAvailable ||
       order.value.status !== 'draft' ||
       busy.value ||
       conflict.value ||
@@ -116,12 +174,10 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
     }
   }
 
-  async function discardConflict() {
+  function discardConflict() {
     if (busy.value || conflict.value?.pendingCheck) return
-    const needsPlan = conflict.value?.needsPlan
     pending.value = {}
-    if (needsPlan) await load()
-    else conflict.value = null
+    conflict.value = null
   }
 
   function keepChanges() {
@@ -131,31 +187,8 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
     }
   }
 
-  async function reconcile(before: OrderSnapshot, failure?: ApiError) {
-    let next = await api.getOrder(before.id)
-    if (
-      next.version < before.version ||
-      (before.status === 'confirmed' && next.status !== 'confirmed')
-    ) {
-      throw new ApiError(null, 'invalid_response')
-    }
-    let compatible = true
-    if (next.calculationId !== before.calculationId) {
-      const updatedPlan = await api.getPlan(branchId, plan.value?.deliveryDate)
-      if (
-        updatedPlan?.order.id === next.id &&
-        updatedPlan.order.calculationId === next.calculationId
-      ) {
-        plan.value = updatedPlan
-        if (updatedPlan.order.version >= next.version) next = updatedPlan.order
-      } else {
-        compatible = false
-      }
-    }
-    if (plan.value && plan.value.order.version > next.version && plan.value.order.id === next.id) {
-      throw new ApiError(null, 'invalid_response')
-    }
-    setOrder(next)
+  function resolveRevision(before: OrderSnapshot, compatible: boolean, failure?: ApiError) {
+    const next = order.value!
     checkingConfirmation.value = false
     if (next.status === 'confirmed') {
       reasons.value = {}
@@ -168,7 +201,12 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
       }
       return
     }
-    if (before.version !== next.version || !compatible) {
+    if (
+      before.version !== next.version ||
+      before.calculationId !== next.calculationId ||
+      conflict.value?.needsPlan ||
+      (!compatible && (failure || hasPending.value))
+    ) {
       review.value = false
       reasons.value = {}
       conflict.value = {
@@ -181,11 +219,46 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
     } else if (failure) {
       if (conflict.value?.pendingCheck) conflict.value = null
       if (failure.status === 409) {
-        error.value = 'Сервер отклонил операцию. Проверьте условия и окно подачи.'
+        if (Object.hasOwn(rejectionMessages, failure.code)) setError(failure)
+        else error.value = 'Сервер отклонил операцию. Проверьте условия и окно подачи.'
       } else {
         notice.value = 'Заказ ещё не подтверждён. Можно повторить подтверждение этой версии.'
       }
     }
+  }
+
+  async function reconcile(before: OrderSnapshot, failure?: ApiError) {
+    const next = await readOrderState(before.id)
+    if (
+      next.id !== before.id ||
+      next.version < before.version ||
+      (next.version === before.version && !sameQuantities(next.quantities, before.quantities)) ||
+      (before.status === 'confirmed' && next.status !== 'confirmed')
+    )
+      throw new ApiError(null, 'invalid_response')
+
+    if (
+      next.calculationId !== before.calculationId ||
+      next.version !== before.version ||
+      !plan.value?.snapshotAvailable
+    ) {
+      const updated = await api.getOrderPlan(before.id).catch((cause: unknown) => {
+        if (next.status === 'confirmed' && cause instanceof ApiError) return null
+        throw cause
+      })
+      if (
+        updated?.order.id === next.id &&
+        updated.order.version >= next.version &&
+        (next.status === 'draft' || updated.order.status === 'confirmed')
+      ) {
+        plan.value = updated
+      } else {
+        setOrderState(next)
+      }
+    } else {
+      setOrderState(next)
+    }
+    resolveRevision(before, !!plan.value?.snapshotAvailable, failure)
   }
 
   async function reloadConflict(before: OrderSnapshot, failure: ApiError) {
@@ -194,27 +267,71 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
     await reconcile(before, failure)
   }
 
+  function applySaved(next: OrderPlan) {
+    plan.value = next
+    pending.value = {}
+    reasons.value = {}
+    conflict.value = null
+  }
+
+  async function reconcilePatch() {
+    if (!pendingPatch) return false
+    const { before, patch, expected } = pendingPatch
+    const next = await api.getOrderPlan(before.id)
+    if (next.order.id !== before.id || next.order.version < before.version)
+      throw new ApiError(null, 'invalid_response')
+    pendingPatch = null
+    if (
+      next.snapshotAvailable &&
+      next.order.version > before.version &&
+      next.order.calculationId === before.calculationId &&
+      next.order.status === 'draft' &&
+      next.order.optionId === patch.optionId &&
+      sameQuantities(next.order.quantities, expected)
+    ) {
+      applySaved(next)
+      return true
+    }
+    plan.value = next
+    if (
+      next.order.version === before.version &&
+      next.order.status === 'draft' &&
+      next.snapshotAvailable
+    ) {
+      conflict.value = null
+      notice.value = 'Правки ещё не сохранены. Можно повторить сохранение.'
+    } else {
+      resolveRevision(before, next.snapshotAvailable)
+    }
+    return false
+  }
+
   async function save(optionId: string, quantities: Quantities) {
     const before = order.value
     if (!before) return false
+    const patch = { version: before.version, optionId, quantities }
     try {
-      const next = await api.patchDraft(before.id, {
-        version: before.version,
-        optionId,
-        quantities,
-      })
-      if (next.calculationId !== before.calculationId) {
+      const next = await api.patchDraft(before.id, patch)
+      if (next.order.calculationId !== before.calculationId) {
         await reconcile(before)
         return false
       }
-      setOrder(next)
-      pending.value = {}
-      reasons.value = {}
+      applySaved(next)
       return true
     } catch (cause) {
-      if (!(cause instanceof ApiError) || cause.status !== 409) throw cause
-      await reloadConflict(before, cause)
-      return false
+      if (!(cause instanceof ApiError)) throw cause
+      if (cause.status === 409) {
+        await reloadConflict(before, cause)
+        return false
+      }
+      if (!uncertainWrite(cause)) throw cause
+      const base =
+        optionId === before.optionId
+          ? before.quantities
+          : plan.value?.options.find((option) => option.id === optionId)?.quantities
+      pendingPatch = { before, patch, expected: { ...base, ...quantities } }
+      conflict.value = { version: before.version, compatible: false, pendingCheck: true }
+      return await reconcilePatch()
     }
   }
 
@@ -269,26 +386,24 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
       return
     const before = order.value
     if (before.reasonKinds.some((kind) => !reasons.value[kind]?.trim())) return
-    const reason = before.reasonKinds
-      .map(
-        (kind) =>
-          reasonLabels[kind] + ' — ' + reasons.value[kind]!.trim().replace(/\s*\n\s*/g, ' '),
-      )
-      .join('\n')
+    const justification = Object.fromEntries(
+      before.reasonKinds.map((kind) => [kind, reasons.value[kind]!.trim()]),
+    )
     await run(async () => {
       try {
-        const submissions = await api.confirm(before.id, before.version, reason || undefined)
-        setOrder({ ...before, status: 'confirmed', submissions })
+        const next = await api.confirm(before.id, before.version, justification)
+        if (
+          next.calculationId !== before.calculationId ||
+          !sameQuantities(next.quantities, before.quantities)
+        )
+          throw new ApiError(null, 'invalid_response')
+        setOrderState(next)
         reasons.value = {}
       } catch (cause) {
         if (!(cause instanceof ApiError)) throw cause
         if (cause.status === 409) {
           await reloadConflict(before, cause)
-        } else if (
-          cause.status === null ||
-          cause.status >= 500 ||
-          cause.code === 'invalid_response'
-        ) {
+        } else if (uncertainWrite(cause)) {
           checkingConfirmation.value = true
           await reloadConflict(before, cause)
         } else {
@@ -302,6 +417,10 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
     const before = order.value
     if (!before) return
     await run(async () => {
+      if (pendingPatch) {
+        if (await reconcilePatch()) notice.value = 'Правки сохранены. Проверьте заявку.'
+        return
+      }
       const failure = checkingConfirmation.value
         ? new ApiError(null, 'network')
         : conflict.value?.pendingCheck
@@ -310,6 +429,35 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
       await reconcile(before, failure)
       if (before.status === 'confirmed') notice.value = 'Статусы обновлены.'
     })
+  }
+
+  function readOrderState(id: string) {
+    if (reading?.id === id) return reading.request
+    const request = api.getOrder(id).finally(() => {
+      if (reading?.request === request) reading = null
+    })
+    reading = { id, request }
+    return request
+  }
+
+  async function pollStatuses() {
+    const before = order.value
+    if (busy.value || before?.status !== 'confirmed') return true
+    try {
+      const next = await readOrderState(before.id)
+      if (
+        order.value === before &&
+        next.id === before.id &&
+        next.version === before.version &&
+        next.calculationId === before.calculationId &&
+        next.status === 'confirmed'
+      )
+        setOrderState(next)
+      return true
+    } catch (cause) {
+      if (!(cause instanceof ApiError)) throw cause
+      return cause.status !== 401 && cause.status !== 403 && cause.status !== 404
+    }
   }
 
   return {
@@ -337,5 +485,19 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
     openReview,
     confirm,
     refreshOrder,
+    pollStatuses,
   }
+}
+
+function sameQuantities(left: Quantities, right: Quantities) {
+  return (
+    Object.keys(left).length === Object.keys(right).length &&
+    Object.entries(left).every(
+      ([sku, quantity]) => Object.hasOwn(right, sku) && right[sku] === quantity,
+    )
+  )
+}
+
+function uncertainWrite(cause: ApiError) {
+  return cause.status === null || cause.status >= 500 || cause.code === 'invalid_response'
 }

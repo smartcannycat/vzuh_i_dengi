@@ -7,7 +7,7 @@ function cell(value: string | number) {
 }
 
 export function orderCsv(plan: OrderPlan) {
-  if (plan.order.status !== 'confirmed') return null
+  if (plan.order.status !== 'confirmed' || !plan.snapshotAvailable) return null
   const records = [
     ['Получатель', 'Дата перемещения', 'Время', 'Отправитель', 'Номенклатура', 'Количество', 'Ед.'],
   ]
@@ -20,7 +20,9 @@ export function orderCsv(plan: OrderPlan) {
     records.push([
       plan.branchName,
       plan.deliveryDate,
-      plan.deliveryTime ?? '',
+      workshopId && Object.hasOwn(plan.deliveryTimesByWorkshop, workshopId)
+        ? (plan.deliveryTimesByWorkshop[workshopId] ?? '')
+        : '',
       workshop ?? '',
       name,
       String(plan.order.quantities[sku]),

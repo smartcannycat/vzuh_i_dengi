@@ -105,7 +105,7 @@ function impactTone(value: number) {
         <span data-icon="plus"><OrderIcon name="plus" /></span>Добавить фактор
       </button>
     </div>
-    <div v-if="plan.factors.length" id="signals">
+    <div v-if="plan.factors?.length" id="signals">
       <div v-for="factor in plan.factors" :key="factor.id" class="signal-line">
         <div class="signal-top">
           <span>{{ factorLabel(factor) }}</span>
@@ -125,7 +125,11 @@ function impactTone(value: number) {
         </small>
       </div>
     </div>
-    <p v-else class="muted">Нет данных о факторах спроса.</p>
+    <p v-else class="muted">
+      {{
+        plan.factors === null ? 'Нет данных о факторах спроса.' : 'Нет факторов на дату поставки.'
+      }}
+    </p>
     <OrderModal
       v-if="showing"
       id="factor-dialog"

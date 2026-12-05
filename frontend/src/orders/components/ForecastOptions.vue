@@ -66,6 +66,7 @@ const profitLabels = {
 const reasonText: Record<string, string> = {
   no_popular_dishes: 'Нет данных о ходовых блюдах.',
   no_eligible_option: 'Нет варианта с подтверждённым допустимым риском.',
+  unknown_popular_risk: 'Не удалось оценить риск дефицита для ходовых блюд.',
   missing_financial_data: 'Недостаточно финансовых данных для сравнения.',
 }
 
@@ -90,7 +91,7 @@ function changeLabel(value: { quantity: number; base: number | null }) {
           Потенциальная выручка · {{ money(plan.order.metrics?.potentialRevenue) }}
         </span>
       </div>
-      <div id="variants" class="forecast-cards">
+      <div v-if="plan.options.length" id="variants" class="forecast-cards">
         <article
           v-for="(option, index) in plan.options"
           :key="option.id"
@@ -116,7 +117,7 @@ function changeLabel(value: { quantity: number; base: number | null }) {
           </header>
           <dl class="scenario-metrics">
             <div class="scenario-profit">
-              <dt>Валовая прибыль</dt>
+              <dt>Финансовый результат</dt>
               <dd>
                 {{ money(option.metrics.margin) }}
                 <span
@@ -139,7 +140,8 @@ function changeLabel(value: { quantity: number; base: number | null }) {
           </dl>
         </article>
       </div>
-      <p v-if="plan.recommendedId === null" class="report-note">
+      <p v-if="!plan.options.length" class="report-note">Варианты прогноза недоступны.</p>
+      <p v-else-if="plan.recommendedId === null" class="report-note">
         Рекомендации нет.
         {{
           plan.recommendationReason && Object.hasOwn(reasonText, plan.recommendationReason)

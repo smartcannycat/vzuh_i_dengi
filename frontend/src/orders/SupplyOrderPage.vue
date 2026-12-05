@@ -12,7 +12,12 @@ import OrderReview from './components/OrderReview.vue'
 import OrderModal from './components/OrderModal.vue'
 import OrderIcon from './components/OrderIcon.vue'
 
-const props = defineProps<{ branchId: string; demo?: DemoOrdersApi; storageError?: boolean }>()
+const props = defineProps<{
+  branchId: string
+  orderId?: string
+  demo?: DemoOrdersApi
+  storageError?: boolean
+}>()
 const {
   plan,
   order,
@@ -37,8 +42,10 @@ const {
   openReview,
   confirm,
   refreshOrder,
-} = useSupplyOrder(props.demo ?? createHttpOrders(), props.branchId)
+  pollStatuses,
+} = useSupplyOrder(props.demo ?? createHttpOrders(), props.branchId, props.orderId)
 
+const isDemoData = computed(() => !!props.demo || plan.value?.dataMode === 'demo')
 const category = ref('')
 const periodDays = ref<ComparisonPeriod['days']>(7)
 const requested = ref<{ kind: 'option' | 'date'; value: string } | null>(null)
@@ -57,6 +64,7 @@ const liveQuantities = computed<Quantities>(() => {
 })
 const items = useTemplateRef('items')
 const reviewButton = useTemplateRef('reviewButton')
+const conflictTitle = useTemplateRef('conflictTitle')
 
 async function tryOpenReview() {
   await openReview()
@@ -69,6 +77,49 @@ function closeReview() {
 }
 
 onMounted(() => void load())
+
+watch(
+  () => order.value?.id,
+  (id) => {
+    if (props.demo || !id) return
+    const url = new URL(location.href)
+    if (url.searchParams.get('order') === id) return
+    url.searchParams.set('order', id)
+    history.replaceState(history.state, '', url)
+  },
+)
+
+watch(
+  () =>
+    !props.demo &&
+    order.value?.status === 'confirmed' &&
+    order.value.submissions.some(
+      ({ status }) => status === 'queued' || status === 'sending' || status === 'unknown',
+    ),
+  (active, _, onCleanup) => {
+    if (!active) return
+    let timer: ReturnType<typeof setTimeout>
+    let stopped = false
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        if ((await pollStatuses()) && !stopped) schedule()
+      }, 5000)
+    }
+    schedule()
+    onCleanup(() => {
+      stopped = true
+      clearTimeout(timer)
+    })
+  },
+)
+
+watch(
+  conflict,
+  (current) => {
+    if (current) conflictTitle.value?.focus()
+  },
+  { flush: 'post' },
+)
 
 watch(plan, (next, previous) => {
   if (next?.deliveryDate !== previous?.deliveryDate) category.value = ''
@@ -125,7 +176,7 @@ function addFactor(factor: NewFactor) {
           />
         </svg>
         <span class="brand">Вжух и Суши</span>
-        <span class="module">{{ demo ? 'Автозаказ · Демо' : 'Автозаказ' }}</span>
+        <span class="module">{{ isDemoData ? 'Автозаказ · Демо' : 'Автозаказ' }}</span>
       </div>
       <nav class="app-nav" aria-label="Основная навигация">
         <a href="#order" aria-current="page">Заявка</a>
@@ -146,6 +197,7 @@ function addFactor(factor: NewFactor) {
       <div>
         <div class="heading-line">
           <h1>Заявка на поставку</h1>
+          <span v-if="isDemoData" class="demo-label muted">Демо</span>
           <span v-if="order" id="status" class="status">{{
             order.status === 'confirmed' ? 'Подтверждена' : 'Черновик'
           }}</span>
@@ -166,7 +218,10 @@ function addFactor(factor: NewFactor) {
               @change="changeDate"
             >
               <option v-for="day in demo.dates" :key="day" :value="day">
-                {{ date(day) }}{{ plan.deliveryTime ? ' · к ' + plan.deliveryTime : '' }}
+                {{ date(day)
+                }}{{
+                  day === plan.deliveryDate && plan.deliveryTime ? ' · к ' + plan.deliveryTime : ''
+                }}
               </option>
             </select>
             <span data-icon="chevron-down"><OrderIcon name="chevron-down" /></span>
@@ -186,7 +241,7 @@ function addFactor(factor: NewFactor) {
           ref="reviewButton"
           type="button"
           class="button primary"
-          :disabled="locked"
+          :disabled="locked || (!plan?.snapshotAvailable && order.status === 'draft')"
           @click="tryOpenReview"
         >
           {{
@@ -206,7 +261,7 @@ function addFactor(factor: NewFactor) {
       </div>
     </header>
 
-    <section v-if="!branchId" class="sheet empty-state">
+    <section v-if="!branchId && !orderId" class="sheet empty-state">
       <h2>Укажите филиал</h2>
       <p>Откройте ссылку заявки с идентификатором филиала в параметре <code>branch</code>.</p>
     </section>
@@ -232,9 +287,22 @@ function addFactor(factor: NewFactor) {
         class="sheet overview-panel order-state"
         aria-labelledby="conflict-title"
       >
-        <h2 id="conflict-title">Версия заявки изменилась</h2>
-        <p v-if="conflict.pendingCheck">Загрузите актуальную версию, чтобы продолжить.</p>
-        <p v-else>Актуальная версия — {{ conflict.version }}. Проверьте состав заявки.</p>
+        <h2
+          id="conflict-title"
+          ref="conflictTitle"
+          tabindex="-1"
+          aria-describedby="conflict-description"
+        >
+          Версия заявки изменилась
+        </h2>
+        <p id="conflict-description">
+          <template v-if="conflict.pendingCheck">
+            Загрузите актуальную версию, чтобы продолжить.
+          </template>
+          <template v-else>
+            Актуальная версия — {{ conflict.version }}. Проверьте состав заявки.
+          </template>
+        </p>
         <ul v-if="pendingNames.length">
           <li v-for="line in pendingNames" :key="line.sku">
             {{ line.name }} · {{ line.value || 'Пустое поле' }}
@@ -266,13 +334,7 @@ function addFactor(factor: NewFactor) {
             :disabled="busy"
             @click="discardConflict"
           >
-            {{
-              hasPending
-                ? 'Отбросить мой ввод'
-                : conflict.needsPlan
-                  ? 'Обновить план'
-                  : 'Закрыть сообщение'
-            }}
+            {{ hasPending ? 'Отбросить мой ввод' : 'Закрыть сообщение' }}
           </button>
         </div>
       </section>
@@ -286,7 +348,17 @@ function addFactor(factor: NewFactor) {
           Проверить статус
         </button>
       </div>
+      <section v-if="!plan.snapshotAvailable" class="sheet empty-state" role="status">
+        <p>
+          Полный план заявки недоступен.
+          <template v-if="order.lines.length">Доступен сохранённый состав.</template>
+        </p>
+        <button type="button" class="text-button" :disabled="busy" @click="refreshOrder">
+          Обновить план
+        </button>
+      </section>
       <ForecastOptions
+        v-if="plan.snapshotAvailable"
         :plan="plan"
         :quantities="liveQuantities"
         :period="period"
@@ -295,14 +367,17 @@ function addFactor(factor: NewFactor) {
         @select="changeOption"
         @category="filterCategory"
       />
-      <div class="workspace">
+      <div
+        v-if="plan.snapshotAvailable || order.lines.length"
+        :class="{ workspace: plan.snapshotAvailable }"
+      >
         <OrderItems
           ref="items"
           :key="plan.deliveryDate"
           v-model:category="category"
           v-model:period-days="periodDays"
           :plan="plan"
-          :pending="pending"
+          :pending="plan.snapshotAvailable ? pending : {}"
           :invalid-skus="invalidSkus"
           :recommendations="selected?.quantities"
           :locked="locked || !selected"
@@ -310,6 +385,7 @@ function addFactor(factor: NewFactor) {
           @quantity="setQuantity"
         />
         <DemandFactors
+          v-if="plan.snapshotAvailable"
           :plan="plan"
           :disabled="locked || order.status === 'confirmed'"
           :add-factor="demo ? addFactor : undefined"
@@ -331,7 +407,7 @@ function addFactor(factor: NewFactor) {
         @close="closeReview"
         @confirm="confirm"
         @refresh="refreshOrder"
-        @download="downloadOrder(plan, !!demo)"
+        @download="downloadOrder(plan, isDemoData)"
       />
     </template>
 

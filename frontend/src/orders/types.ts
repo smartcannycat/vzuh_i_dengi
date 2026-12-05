@@ -1,5 +1,6 @@
 export type Quantities = Record<string, number>
-export type ReasonKind = 'risk_above_threshold' | 'risk_unknown' | 'other'
+export type ReasonKind = 'risk_above_threshold' | 'risk_unknown'
+export type ConfirmReasons = Partial<Record<ReasonKind, string>>
 
 export interface Metrics {
   revenue: string | null
@@ -43,23 +44,29 @@ export interface Submission {
   workshopId: string
   status: string
   documentRef: string | null
+  documentNumber?: string | null
+  errorCode?: string | null
 }
 
-export interface OrderSnapshot {
+export interface OrderState {
   id: string
   version: number
   calculationId: string
   status: 'draft' | 'confirmed'
-  optionId: string | null
   quantities: Quantities
+  submissions: Submission[]
+}
+
+export interface OrderSnapshot extends OrderState {
+  optionId: string | null
   manualQuantities: Quantities
   lines: OrderLine[]
   metrics: Metrics | null
   previousMetrics: Metrics | null
   previousWarnings: string[] | null
   warnings: string[]
+  explanation?: string
   reasonKinds: ReasonKind[]
-  submissions: Submission[]
 }
 
 export interface DemandFactor {
@@ -84,13 +91,17 @@ export interface OrderPlan {
   orderDate: string
   deliveryDate: string
   deliveryTime: string | null
+  deliveryTimesByWorkshop: Record<string, string | null>
+  timezone: string
+  dataMode: 'demo' | 'live' | null
+  snapshotAvailable: boolean
   asOf: string | null
   workshops: Record<string, string>
   options: OrderOption[]
   recommendedId: string | null
   recommendationReason: string | null
   comparisonPeriods: ComparisonPeriod[]
-  factors: DemandFactor[]
+  factors: DemandFactor[] | null
   order: OrderSnapshot
 }
 
@@ -102,9 +113,10 @@ export interface DraftPatch {
 
 export interface OrdersApi {
   getPlan(branchId: string, deliveryDate?: string): Promise<OrderPlan | null>
-  getOrder(orderId: string): Promise<OrderSnapshot>
-  patchDraft(orderId: string, patch: DraftPatch): Promise<OrderSnapshot>
-  confirm(orderId: string, version: number, reason?: string): Promise<Submission[]>
+  getOrderPlan(orderId: string): Promise<OrderPlan>
+  getOrder(orderId: string): Promise<OrderState>
+  patchDraft(orderId: string, patch: DraftPatch): Promise<OrderPlan>
+  confirm(orderId: string, version: number, reasons?: ConfirmReasons): Promise<OrderState>
 }
 
 export interface DemoOrdersApi extends OrdersApi {
@@ -115,5 +127,4 @@ export interface DemoOrdersApi extends OrdersApi {
 export const reasonLabels: Record<ReasonKind, string> = {
   risk_above_threshold: 'Превышение порога риска',
   risk_unknown: 'Риск популярного блюда неизвестен',
-  other: 'Обоснование подтверждения',
 }
