@@ -1,0 +1,42 @@
+#!/bin/sh
+# Acceptance check on an isolated development stack. This stops and restarts db.
+set -eu
+url="http://127.0.0.1:${WEB_PORT:-5173}/api/health"
+body=$(mktemp)
+trap 'rm -f "$body"' EXIT
+expect() {
+  count=0
+  until [ "$count" -ge 30 ]; do
+    code=$(curl -sS --max-time 4 -o "$body" -w '%{http_code}' "$url" 2>/dev/null) || code=000
+    if [ "$code" = "$1" ] && grep -Eq "^\{[[:space:]]*\"database\"[[:space:]]*:[[:space:]]*\"$2\"[[:space:]]*\}$" "$body"; then
+      printf '%s %s\n' "$code" "$2"
+      return 0
+    fi
+    count=$((count + 1))
+    sleep 1
+  done
+  echo "Expected HTTP $1 ($2), got $code" >&2
+  return 1
+}
+page_status() {
+  [ -n "${BROWSER_BIN:-}" ] || return 0
+  for attempt in 1 2 3; do
+    if "$BROWSER_BIN" --headless --disable-gpu --disable-dev-shm-usage \
+        --virtual-time-budget=5000 --dump-dom "http://127.0.0.1:${WEB_PORT:-5173}/" 2>/dev/null | grep -F "$1"; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Vue did not render: $1" >&2
+  return 1
+}
+expect 200 ok
+page_status "API и PostgreSQL доступны"
+docker compose stop db
+trap 'docker compose start db >/dev/null; rm -f "$body"' EXIT
+expect 503 unavailable
+page_status "API доступен, PostgreSQL недоступен"
+docker compose up -d --wait db
+expect 200 ok
+page_status "API и PostgreSQL доступны"
+trap 'rm -f "$body"' EXIT
