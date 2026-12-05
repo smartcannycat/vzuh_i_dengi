@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+subject=$(sed -n '1p' "$1")
+if ! printf '%s\n' "$subject" | grep -Eq '^[a-z][a-z0-9-]*\([a-z0-9][a-z0-9._/-]*\)!?: [^[:space:]].*$'; then
+  echo 'Ожидается заголовок вида feat(api): add health endpoint' >&2
+  exit 1
+fi

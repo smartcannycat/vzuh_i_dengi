@@ -8,3 +8,11 @@ __pycache__/
 # Fetched weather and generated synthetic datasets (reproducible via vzuh_synth CLI)
 data/raw/
 data/synthetic/
+
+# Local development
+.env
+.env.*
+!.env.example
+*.py[cod]
+node_modules/
+dist/

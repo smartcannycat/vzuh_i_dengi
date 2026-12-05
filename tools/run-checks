@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+# Give Lefthook a private index. The actual checkout is mounted read-only.
+export GIT_DIR=/tmp/check-index/.git GIT_WORK_TREE=/repo GIT_LITERAL_PATHSPECS=1
+mkdir -p /tmp/check-index
+git init -q
+git add -f --pathspec-from-file=/tmp/selected-paths --pathspec-file-nul
+exec lefthook run pre-commit

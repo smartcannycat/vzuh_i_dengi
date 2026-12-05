@@ -1,0 +1,10 @@
+services:
+  checks:
+    build: .
+    network_mode: none
+    volumes:
+      - ../:/repo:ro
+      - type: bind
+        source: ${VZUH_PATHS:?Run scripts/check-code}
+        target: /tmp/selected-paths
+        read_only: true
