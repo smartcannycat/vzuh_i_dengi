@@ -44,10 +44,11 @@ jobs:
             test ! -e "$1/.env.local"
             test ! -e "$1/nested/.env"
           ' sh "/app/$probe"
-      - name: Type-check and build Vue
+      - name: Check Vue types, build and test
         run: |
           docker compose exec -T web bun --bun run typecheck
           docker compose exec -T web bun --bun run build
+          docker compose exec -T web bun test
       - name: Test API through Vue during database outage and recovery
         env:
           BROWSER_BIN: google-chrome
