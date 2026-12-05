@@ -46,3 +46,15 @@ class InvalidConfigurationError(FreshAutoorderError):
     """Raised when branch, supplier, or training YAML configuration is invalid."""
 
     code = "INVALID_CONFIGURATION"
+
+
+class IdempotencyConflictError(FreshAutoorderError):
+    """Raised when an Idempotency-Key is reused with a different request payload."""
+
+    code = "IDEMPOTENCY_CONFLICT"
+
+
+class ResourceNotFoundError(FreshAutoorderError):
+    """Raised when a requested forecast run or model version does not exist."""
+
+    code = "NOT_FOUND"

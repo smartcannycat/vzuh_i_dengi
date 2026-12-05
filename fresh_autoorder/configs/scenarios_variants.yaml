@@ -1,0 +1,17 @@
+# Product strategies for 3-option order planning (lean / balance / stock)
+variants:
+  lean:
+    cu_multiplier: 0.60
+    goodwill_kopecks: 0
+    popular_goodwill_kopecks: 0
+    popular_goodwill_bps_of_price: 0
+  balance:
+    cu_multiplier: 1.00
+    goodwill_kopecks: 0
+    popular_goodwill_kopecks: 0
+    popular_goodwill_bps_of_price: 0
+  stock:
+    cu_multiplier: 1.00
+    goodwill_kopecks: 2500
+    popular_goodwill_kopecks: 0
+    popular_goodwill_bps_of_price: 5000

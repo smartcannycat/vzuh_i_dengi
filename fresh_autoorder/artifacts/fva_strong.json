@@ -1,0 +1,371 @@
+{
+  "scenario": "strong",
+  "backend": "lightgbm",
+  "best_iterations": {
+    "0.05": 400,
+    "0.15": 239,
+    "0.25": 247,
+    "0.35": 400,
+    "0.45": 396,
+    "0.55": 371,
+    "0.65": 340,
+    "0.75": 396,
+    "0.85": 400,
+    "0.95": 346
+  },
+  "dq_gates": [
+    {
+      "code": "DQ-01",
+      "passed": true,
+      "failed": 0
+    },
+    {
+      "code": "DQ-02",
+      "passed": true,
+      "failed": 0
+    },
+    {
+      "code": "DQ-03",
+      "passed": true,
+      "failed": 0
+    },
+    {
+      "code": "DQ-04",
+      "passed": true,
+      "failed": 0
+    },
+    {
+      "code": "DQ-05",
+      "passed": true,
+      "failed": 0
+    },
+    {
+      "code": "DQ-06",
+      "passed": true,
+      "failed": 0
+    }
+  ],
+  "n_train": 31311,
+  "n_cal": 2885,
+  "n_test": 22667,
+  "champion_gate_passed": true,
+  "champion_gate_reason": "PROMOTED",
+  "saved_bundle_path": null,
+  "ladder": [
+    {
+      "step_id": "L0_AS_IS",
+      "label": "AS-IS Historical Orders",
+      "nv_loss_kopecks": 927118379,
+      "nv_loss_rub": "9271183.79",
+      "fva_vs_as_is_pct": 0.0,
+      "fva_vs_baseline_pct": 29.91,
+      "step_delta_pct": 0.0,
+      "osa_pct": 71.86,
+      "mean_q_star_pct": 86.88,
+      "osa_gap_pp": 15.02,
+      "fill_rate_pct": 79.49,
+      "waste_rate_pct": 35.01,
+      "pinball_loss": null,
+      "constraint_violations": 0,
+      "l1_rate_pct": null
+    },
+    {
+      "step_id": "L1_BASELINE",
+      "label": "Seasonal DOW 4w Baseline",
+      "nv_loss_kopecks": 713666164,
+      "nv_loss_rub": "7136661.64",
+      "fva_vs_as_is_pct": -23.02,
+      "fva_vs_baseline_pct": 0.0,
+      "step_delta_pct": -23.02,
+      "osa_pct": 84.38,
+      "mean_q_star_pct": 86.88,
+      "osa_gap_pp": 2.5,
+      "fill_rate_pct": 88.2,
+      "waste_rate_pct": 46.59,
+      "pinball_loss": 0.17813,
+      "constraint_violations": 0,
+      "l1_rate_pct": null
+    },
+    {
+      "step_id": "L2_GBDT_CORE",
+      "label": "GBDT Core (Lag + Promo + Price)",
+      "nv_loss_kopecks": 664998043,
+      "nv_loss_rub": "6649980.43",
+      "fva_vs_as_is_pct": -28.27,
+      "fva_vs_baseline_pct": -6.82,
+      "step_delta_pct": -6.82,
+      "osa_pct": 82.54,
+      "mean_q_star_pct": 86.88,
+      "osa_gap_pp": 4.34,
+      "fill_rate_pct": 87.18,
+      "waste_rate_pct": 42.1,
+      "pinball_loss": 0.166,
+      "constraint_violations": 0,
+      "l1_rate_pct": null
+    },
+    {
+      "step_id": "L3_CALENDAR",
+      "label": "+ Calendar (Holidays + Maslenitsa)",
+      "nv_loss_kopecks": 663431763,
+      "nv_loss_rub": "6634317.63",
+      "fva_vs_as_is_pct": -28.44,
+      "fva_vs_baseline_pct": -7.04,
+      "step_delta_pct": -0.24,
+      "osa_pct": 82.62,
+      "mean_q_star_pct": 86.88,
+      "osa_gap_pp": 4.26,
+      "fill_rate_pct": 87.19,
+      "waste_rate_pct": 42.07,
+      "pinball_loss": 0.16606,
+      "constraint_violations": 0,
+      "l1_rate_pct": null
+    },
+    {
+      "step_id": "L4_PAYDAYS",
+      "label": "+ Paydays (Income Window + Index)",
+      "nv_loss_kopecks": 658097842,
+      "nv_loss_rub": "6580978.42",
+      "fva_vs_as_is_pct": -29.02,
+      "fva_vs_baseline_pct": -7.79,
+      "step_delta_pct": -0.8,
+      "osa_pct": 82.7,
+      "mean_q_star_pct": 86.88,
+      "osa_gap_pp": 4.18,
+      "fill_rate_pct": 87.32,
+      "waste_rate_pct": 42.17,
+      "pinball_loss": 0.1658,
+      "constraint_violations": 0,
+      "l1_rate_pct": null
+    },
+    {
+      "step_id": "L5_WEATHER",
+      "label": "+ Weather (T+1 + Delta7d + Walk)",
+      "nv_loss_kopecks": 660753375,
+      "nv_loss_rub": "6607533.75",
+      "fva_vs_as_is_pct": -28.73,
+      "fva_vs_baseline_pct": -7.41,
+      "step_delta_pct": 0.4,
+      "osa_pct": 82.51,
+      "mean_q_star_pct": 86.88,
+      "osa_gap_pp": 4.37,
+      "fill_rate_pct": 87.2,
+      "waste_rate_pct": 42.01,
+      "pinball_loss": 0.16588,
+      "constraint_violations": 0,
+      "l1_rate_pct": null
+    },
+    {
+      "step_id": "L6_SMM_NOVELTY",
+      "label": "+ SMM & Novelty Lifecycle (All Features)",
+      "nv_loss_kopecks": 660222372,
+      "nv_loss_rub": "6602223.72",
+      "fva_vs_as_is_pct": -28.79,
+      "fva_vs_baseline_pct": -7.49,
+      "step_delta_pct": -0.08,
+      "osa_pct": 82.62,
+      "mean_q_star_pct": 86.88,
+      "osa_gap_pp": 4.26,
+      "fill_rate_pct": 87.22,
+      "waste_rate_pct": 42.22,
+      "pinball_loss": 0.16583,
+      "constraint_violations": 0,
+      "l1_rate_pct": null
+    },
+    {
+      "step_id": "L7_CQR",
+      "label": "+ CQR Calibration (workshop_id)",
+      "nv_loss_kopecks": 633161327,
+      "nv_loss_rub": "6331613.27",
+      "fva_vs_as_is_pct": -31.71,
+      "fva_vs_baseline_pct": -11.28,
+      "step_delta_pct": -4.1,
+      "osa_pct": 84.59,
+      "mean_q_star_pct": 86.88,
+      "osa_gap_pp": 2.29,
+      "fill_rate_pct": 88.92,
+      "waste_rate_pct": 45.01,
+      "pinball_loss": 0.16392,
+      "constraint_violations": 0,
+      "l1_rate_pct": null
+    },
+    {
+      "step_id": "L8_HIGHS_MILP",
+      "label": "+ HiGHS MILP (Full Production)",
+      "nv_loss_kopecks": 633161327,
+      "nv_loss_rub": "6331613.27",
+      "fva_vs_as_is_pct": -31.71,
+      "fva_vs_baseline_pct": -11.28,
+      "step_delta_pct": 0.0,
+      "osa_pct": 84.59,
+      "mean_q_star_pct": 86.88,
+      "osa_gap_pp": 2.29,
+      "fill_rate_pct": 88.92,
+      "waste_rate_pct": 45.01,
+      "pinball_loss": 0.16392,
+      "constraint_violations": 0,
+      "l1_rate_pct": 100
+    }
+  ],
+  "holdout_breakdown": {
+    "SEEN_SKUS": {
+      "rows": 17885,
+      "baseline_rub": "5415280.45",
+      "l8_milp_rub": "4738499.28",
+      "fva_vs_baseline_pct": -12.5,
+      "baseline_osa_pct": 85.36,
+      "l8_osa_pct": 86.09
+    },
+    "NEW_2026_SKUS": {
+      "rows": 4782,
+      "baseline_rub": "1721381.19",
+      "l8_milp_rub": "1593113.99",
+      "fva_vs_baseline_pct": -7.45,
+      "baseline_osa_pct": 80.7,
+      "l8_osa_pct": 78.96
+    }
+  },
+  "cv_folds": [
+    {
+      "fold": "Q2_2025",
+      "as_is_rub": "1602514.82",
+      "baseline_rub": "1264101.43",
+      "l8_milp_rub": "1159825.47",
+      "fva_vs_as_is_pct": -27.62,
+      "fva_vs_baseline_pct": -8.25,
+      "osa_pct": 85.04,
+      "violations": 0
+    },
+    {
+      "fold": "Q3_2025",
+      "as_is_rub": "1703734.89",
+      "baseline_rub": "1273841.42",
+      "l8_milp_rub": "1139921.51",
+      "fva_vs_as_is_pct": -33.09,
+      "fva_vs_baseline_pct": -10.51,
+      "osa_pct": 85.07,
+      "violations": 0
+    },
+    {
+      "fold": "Q4_2025",
+      "as_is_rub": "1771892.73",
+      "baseline_rub": "1388629.02",
+      "l8_milp_rub": "1237635.03",
+      "fva_vs_as_is_pct": -30.15,
+      "fva_vs_baseline_pct": -10.87,
+      "osa_pct": 84.95,
+      "violations": 0
+    }
+  ],
+  "shap_samples": [
+    {
+      "date": "2026-02-20",
+      "sku_id": "SKU_001",
+      "sku_name": "Бенто Карри",
+      "drivers": [
+        {
+          "feature": "roll_mean_14d",
+          "label": "Скользящий спрос за 14 дней",
+          "impact_pct": -24.8
+        },
+        {
+          "feature": "same_dow_log_mean_4w",
+          "label": "Средний спрос этого дня недели (4 нед.)",
+          "impact_pct": 12.65
+        },
+        {
+          "feature": "roll_std_14d",
+          "label": "Колебания спроса за 14 дней",
+          "impact_pct": -4.14
+        }
+      ]
+    },
+    {
+      "date": "2026-02-20",
+      "sku_id": "SKU_002",
+      "sku_name": "Бенто Фиш",
+      "drivers": [
+        {
+          "feature": "same_dow_log_mean_4w",
+          "label": "Средний спрос этого дня недели (4 нед.)",
+          "impact_pct": 36.59
+        },
+        {
+          "feature": "roll_mean_14d",
+          "label": "Скользящий спрос за 14 дней",
+          "impact_pct": -20.82
+        },
+        {
+          "feature": "roll_std_14d",
+          "label": "Колебания спроса за 14 дней",
+          "impact_pct": -3.92
+        }
+      ]
+    },
+    {
+      "date": "2026-02-20",
+      "sku_id": "SKU_003",
+      "sku_name": "Бенто с Рваной Говядиной",
+      "drivers": [
+        {
+          "feature": "roll_mean_14d",
+          "label": "Скользящий спрос за 14 дней",
+          "impact_pct": -23.42
+        },
+        {
+          "feature": "same_dow_log_mean_4w",
+          "label": "Средний спрос этого дня недели (4 нед.)",
+          "impact_pct": 15.37
+        },
+        {
+          "feature": "roll_stockout_rate_28d",
+          "label": "Частота дефицита за 28 дней",
+          "impact_pct": 4.29
+        }
+      ]
+    },
+    {
+      "date": "2026-02-20",
+      "sku_id": "SKU_005",
+      "sku_name": "Боул с креветкой и киноа",
+      "drivers": [
+        {
+          "feature": "roll_mean_14d",
+          "label": "Скользящий спрос за 14 дней",
+          "impact_pct": -13.65
+        },
+        {
+          "feature": "roll_std_14d",
+          "label": "Колебания спроса за 14 дней",
+          "impact_pct": -3.12
+        },
+        {
+          "feature": "subcat",
+          "label": "Подкатегория блюда",
+          "impact_pct": -2.72
+        }
+      ]
+    },
+    {
+      "date": "2026-02-20",
+      "sku_id": "SKU_011",
+      "sku_name": "Куриная грудка с картофельным пюре",
+      "drivers": [
+        {
+          "feature": "same_dow_log_mean_4w",
+          "label": "Средний спрос этого дня недели (4 нед.)",
+          "impact_pct": -19.23
+        },
+        {
+          "feature": "roll_mean_14d",
+          "label": "Скользящий спрос за 14 дней",
+          "impact_pct": 8.44
+        },
+        {
+          "feature": "roll_stockout_rate_28d",
+          "label": "Частота дефицита за 28 дней",
+          "impact_pct": 3.39
+        }
+      ]
+    }
+  ]
+}
