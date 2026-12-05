@@ -1,0 +1,11 @@
+pre-commit:
+  parallel: true
+  commands:
+    ruff-check:
+      root: synthetic_generator/
+      glob: "*.py"
+      run: uv run ruff check {staged_files}
+    ruff-format:
+      root: synthetic_generator/
+      glob: "*.py"
+      run: uv run ruff format --check {staged_files}

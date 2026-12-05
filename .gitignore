@@ -1,0 +1,10 @@
+# Python / uv / ruff
+.venv/
+__pycache__/
+*.pyc
+.ruff_cache/
+*.egg-info/
+
+# Fetched weather and generated synthetic datasets (reproducible via vzuh_synth CLI)
+data/raw/
+data/synthetic/

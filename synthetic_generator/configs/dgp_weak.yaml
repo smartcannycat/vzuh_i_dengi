@@ -1,0 +1,6 @@
+# Weak V2 scenario: inherits base structure with 0.5x external V2 signal amplitude
+# Purpose: stress-test ML against overfitting when holiday/payday/weather/SMM signals are weak
+inherits: dgp_base.yaml
+scenario_name: weak
+seed: 202611
+v2_amplitude_scale: 0.5
