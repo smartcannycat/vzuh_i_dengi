@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { ApiError } from '../src/api/http'
 import { createDemoOrders } from '../src/orders/demo/demoOrders'
 import { orderCsv } from '../src/orders/exportOrder'
+import { deviationForDisplay } from '../src/orders/format'
 import { reasonLabels } from '../src/orders/types'
 import { useSupplyOrder } from '../src/orders/useSupplyOrder'
 
@@ -16,6 +17,17 @@ function inMemoryStorage() {
     setItem: (key: string, value: string) => entries.set(key, value),
   }
 }
+
+test('отклонения меньше 0,6 по модулю показаны как ноль', () => {
+  expect(deviationForDisplay(0.59)).toBe(0)
+  expect(deviationForDisplay(-0.59)).toBe(0)
+  expect(deviationForDisplay(0.6)).toBe(0.6)
+  expect(deviationForDisplay(-0.61)).toBe(-0.61)
+  expect(deviationForDisplay(8, 7.41)).toBe(0)
+  expect(deviationForDisplay(8, 8.59)).toBe(0)
+  expect(deviationForDisplay(8, 7.4)).toBeCloseTo(0.6)
+  expect(deviationForDisplay(8, 8.6)).toBeCloseTo(-0.6)
+})
 
 test('демо использует местную дату, 77 позиций и сохраняет состояние отдельно для каждой поставки', async () => {
   const storage = inMemoryStorage()
@@ -193,6 +205,46 @@ test('если ответ подтверждения потерян, черно�
   await flow.refreshOrder()
   expect(flow.checkingConfirmation.value).toBe(false)
   expect(flow.order.value?.status).toBe('confirmed')
+})
+
+test('после потери ответа чтение той же версии черновика разрешает повторное подтверждение', async () => {
+  const base = createDemoOrders(undefined, undefined, january)
+  let confirmations = 0
+  let reads = 0
+  const flow = useSupplyOrder(
+    {
+      ...base,
+      async confirm(id, version, reason) {
+        confirmations++
+        if (confirmations === 1) throw new ApiError(null, 'network')
+        return base.confirm(id, version, reason)
+      },
+      getOrder(id) {
+        reads++
+        return base.getOrder(id)
+      },
+    },
+    'demo',
+  )
+  await flow.load()
+  await flow.openReview()
+  flow.reasons.value = { risk_unknown: 'Есть резерв', risk_above_threshold: 'Проверен остаток' }
+  const version = flow.order.value?.version
+
+  await flow.confirm()
+
+  expect(flow.order.value).toMatchObject({ status: 'draft', version })
+  expect(flow.checkingConfirmation.value).toBe(false)
+  expect(flow.conflict.value).toBeNull()
+  expect(flow.error.value).toBe('')
+  expect(flow.notice.value).toContain('Можно повторить подтверждение')
+  expect(reads).toBe(1)
+  expect(confirmations).toBe(1)
+
+  await flow.openReview()
+  await flow.confirm()
+  expect(flow.order.value).toMatchObject({ status: 'confirmed', version })
+  expect(confirmations).toBe(2)
 })
 
 test('CSV содержит только подтверждённые ненулевые порции и экранирует имена', async () => {

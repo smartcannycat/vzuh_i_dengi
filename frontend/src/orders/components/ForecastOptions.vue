@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { dateRange, itemCount, money, number, roundedRubles, signed } from '../format'
+import {
+  dateRange,
+  deviationForDisplay,
+  itemCount,
+  money,
+  number,
+  roundedRubles,
+  signed,
+} from '../format'
 import { demoCategories, orderCategory } from '../categories'
 import type { ComparisonPeriod, OrderPlan, Quantities } from '../types'
 
@@ -63,8 +71,9 @@ const reasonText: Record<string, string> = {
 
 function changeLabel(value: { quantity: number; base: number | null }) {
   if (value.base === null) return 'Нет базы'
-  const difference = value.quantity - value.base
-  return difference ? signed(difference) + ' шт.' : 'На уровне базы'
+  return value.quantity === value.base
+    ? 'На уровне базы'
+    : signed(deviationForDisplay(value.quantity, value.base), 2) + ' шт.'
 }
 </script>
 

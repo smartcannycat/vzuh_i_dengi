@@ -56,10 +56,16 @@ const liveQuantities = computed<Quantities>(() => {
   return { ...saved, ...Object.fromEntries(quantities) }
 })
 const items = useTemplateRef('items')
+const reviewButton = useTemplateRef('reviewButton')
 
 async function tryOpenReview() {
   await openReview()
   if (invalidSkus.value.length) await items.value?.focusInvalid(invalidSkus.value[0])
+}
+
+function closeReview() {
+  review.value = false
+  void nextTick(() => reviewButton.value?.focus())
 }
 
 onMounted(() => void load())
@@ -177,6 +183,7 @@ function addFactor(factor: NewFactor) {
       <div v-if="order" class="overview-actions">
         <button
           id="review"
+          ref="reviewButton"
           type="button"
           class="button primary"
           :disabled="locked"
@@ -321,7 +328,7 @@ function addFactor(factor: NewFactor) {
         :busy="busy"
         :error="error"
         :checking-confirmation="checkingConfirmation"
-        @close="review = false"
+        @close="closeReview"
         @confirm="confirm"
         @refresh="refreshOrder"
         @download="downloadOrder(plan, !!demo)"

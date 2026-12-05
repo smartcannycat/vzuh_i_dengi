@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ApiError } from '../../api/http'
-import { dateRange, signed } from '../format'
+import { dateRange, deviationForDisplay, signed } from '../format'
 import type { DemandFactor, NewFactor, OrderPlan } from '../types'
 import OrderModal from './OrderModal.vue'
 import OrderIcon from './OrderIcon.vue'
@@ -81,10 +81,11 @@ function factorLabel(factor: DemandFactor) {
 function impactLabel(factor: DemandFactor) {
   if (factor.impact === null)
     return isEvent(factor) && props.addFactor ? 'Вне расчёта поставки' : 'Нет оценки'
-  return factor.impact ? signed(factor.impact) + ' шт.' : 'Без изменений'
+  return factor.impact ? signed(deviationForDisplay(factor.impact), 2) + ' шт.' : 'Без изменений'
 }
 function impactTone(value: number) {
-  return value > 0 ? 'green' : value < 0 ? 'red' : 'amber'
+  const impact = deviationForDisplay(value)
+  return impact > 0 ? 'green' : impact < 0 ? 'red' : 'amber'
 }
 </script>
 

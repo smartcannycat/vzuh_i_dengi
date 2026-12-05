@@ -38,6 +38,11 @@ export function signed(value: number, digits: 0 | 1 | 2 = 0) {
   return signedNumbers[digits].format(value).replace('-', '−')
 }
 
+export function deviationForDisplay(value: number, baseline = 0) {
+  const threshold = 0.6
+  return baseline > value - threshold && baseline < value + threshold ? 0 : value - baseline
+}
+
 export function roundedRubles(value: string) {
   const [whole, fraction] = value.replace(/^-/, '').split('.')
   const amount = BigInt(whole) + (fraction && fraction[0] >= '5' ? 1n : 0n)

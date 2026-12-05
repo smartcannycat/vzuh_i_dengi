@@ -178,11 +178,13 @@ export function useSupplyOrder(api: OrdersApi, branchId: string) {
           pendingEntries.value.every(([sku]) => next.lines.some((line) => line.sku === sku)),
         needsPlan: !compatible,
       }
-    } else if (failure?.status === 409) {
-      if (conflict.value?.pendingCheck) conflict.value = null
-      error.value = 'Сервер отклонил операцию. Проверьте условия и окно подачи.'
     } else if (failure) {
-      notice.value = 'Заказ ещё не подтверждён. Можно повторить подтверждение этой версии.'
+      if (conflict.value?.pendingCheck) conflict.value = null
+      if (failure.status === 409) {
+        error.value = 'Сервер отклонил операцию. Проверьте условия и окно подачи.'
+      } else {
+        notice.value = 'Заказ ещё не подтверждён. Можно повторить подтверждение этой версии.'
+      }
     }
   }
 
