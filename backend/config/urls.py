@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import DatabaseError, connection
 from django.urls import path
 from ninja import NinjaAPI, Schema
@@ -7,7 +8,11 @@ from backend.api.analytics import router as analytics_router
 from backend.api.manager import branches, orders
 from backend.api.session import router as session_router
 
-api = NinjaAPI(title="Вжух и Суши")
+api = NinjaAPI(
+    title="Вжух и Суши",
+    docs_url="/docs" if settings.ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if settings.ENABLE_API_DOCS else None,
+)
 
 
 class Health(Schema):

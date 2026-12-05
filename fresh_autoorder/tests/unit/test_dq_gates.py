@@ -183,7 +183,7 @@ class DQGatesTests(unittest.TestCase):
             for f in valid_facts
         }
         skus["SKU_011"] = replace(base_ds.skus["SKU_001"], sku_id="SKU_011")
-        ds = replace(base_ds, skus=skus, facts=tuple([*valid_facts, bad_fact]))
+        ds = replace(base_ds, skus=skus, facts=(*valid_facts, bad_fact))
         report = DataQualityGateEngine().validate(ds)
         self.assertFalse(report.gates[0].passed)
         self.assertFalse(report.block_training)

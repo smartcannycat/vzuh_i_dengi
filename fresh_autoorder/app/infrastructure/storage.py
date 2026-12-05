@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import hmac
 import json
 import os
 import pickle
@@ -47,8 +49,29 @@ class TrainedArtifactBundle:
 class LocalArtifactStore:
     """Persists trained ML bundles and metadata JSON on local volume."""
 
-    def __init__(self, artifacts_dir: Path) -> None:
+    def __init__(self, artifacts_dir: Path, signing_key: str | None = None) -> None:
         self.artifacts_dir = artifacts_dir
+        raw_key = (
+            signing_key
+            if signing_key is not None
+            else os.environ.get("ML_ARTIFACT_SIGNING_KEY", "")
+        )
+        self._signing_key = raw_key.encode("utf-8") if raw_key else None
+
+    def _compute_hmac(self, payload: bytes) -> str:
+        assert self._signing_key is not None
+        return hmac.new(self._signing_key, payload, hashlib.sha256).hexdigest()
+
+    def _atomic_write_bytes(self, target: Path, payload: bytes, suffix: str) -> None:
+        fd, tmp_path = tempfile.mkstemp(dir=self.artifacts_dir, suffix=suffix)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(payload)
+            os.replace(tmp_path, target)
+        except Exception:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+            raise
 
     def list_model_versions(self) -> list[str]:
         """Return saved model_version stems ordered newest-first by mtime."""
@@ -86,19 +109,16 @@ class LocalArtifactStore:
         return loaded if isinstance(loaded, dict) else {}
 
     def save_bundle(self, bundle: TrainedArtifactBundle) -> Path:
-        """Atomically write bundle pickle and human-readable metadata JSON."""
+        """Atomically write bundle pickle, optional HMAC signature, and metadata."""
         self.artifacts_dir.mkdir(parents=True, exist_ok=True)
         pkl_path = self.artifact_path(bundle.model_version, ".pkl")
+        sig_path = self.artifact_path(bundle.model_version, ".pkl.sig")
         meta_path = self.artifact_path(bundle.model_version, ".meta.json")
-        fd, tmp_pkl = tempfile.mkstemp(dir=self.artifacts_dir, suffix=".pkl.tmp")
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                pickle.dump(bundle, handle)
-            os.replace(tmp_pkl, pkl_path)
-        except Exception:
-            if os.path.exists(tmp_pkl):
-                os.unlink(tmp_pkl)
-            raise
+        raw_bytes = pickle.dumps(bundle)
+        self._atomic_write_bytes(pkl_path, raw_bytes, ".pkl.tmp")
+        if self._signing_key is not None:
+            sig_bytes = (self._compute_hmac(raw_bytes) + "\n").encode("ascii")
+            self._atomic_write_bytes(sig_path, sig_bytes, ".sig.tmp")
         meta = {
             "model_version": bundle.model_version,
             "cal_date": bundle.cal_date.isoformat(),
@@ -106,22 +126,28 @@ class LocalArtifactStore:
             "train_end": bundle.train_end.isoformat(),
             "metrics": bundle.metrics,
         }
-        m_fd, tmp_meta = tempfile.mkstemp(dir=self.artifacts_dir, suffix=".meta.tmp")
-        try:
-            with os.fdopen(m_fd, "w", encoding="utf-8") as handle:
-                handle.write(json.dumps(meta, indent=2))
-            os.replace(tmp_meta, meta_path)
-        except Exception:
-            if os.path.exists(tmp_meta):
-                os.unlink(tmp_meta)
-            raise
+        self._atomic_write_bytes(
+            meta_path, json.dumps(meta, indent=2).encode("utf-8"), ".meta.tmp"
+        )
         return pkl_path
 
     def load_bundle(self, model_version: str) -> TrainedArtifactBundle:
-        """Load serialized bundle by model_version."""
+        """Load serialized bundle by model_version, verifying HMAC if configured."""
         pkl_path = self.artifact_path(model_version, ".pkl")
-        with pkl_path.open("rb") as handle:
-            bundle = pickle.load(handle)
+        raw_bytes = pkl_path.read_bytes()
+        if self._signing_key is not None:
+            sig_path = self.artifact_path(model_version, ".pkl.sig")
+            if not sig_path.exists():
+                raise InvalidConfigurationError(
+                    f"Missing HMAC signature for artifact: {model_version!r}"
+                )
+            expected_sig = sig_path.read_text(encoding="ascii").strip()
+            actual_sig = self._compute_hmac(raw_bytes)
+            if not hmac.compare_digest(expected_sig, actual_sig):
+                raise InvalidConfigurationError(
+                    f"HMAC signature mismatch for artifact: {model_version!r}"
+                )
+        bundle = pickle.loads(raw_bytes)
         if not isinstance(bundle, TrainedArtifactBundle):
             raise TypeError(f"Unexpected artifact type in {pkl_path}")
         return bundle

@@ -3,6 +3,7 @@ x-backend-common: &backend-common
   build:
     context: .
     dockerfile: backend/Dockerfile
+    target: dev
   environment:
     DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Copy .env.example to .env}
     CSRF_TRUSTED_ORIGINS: "http://localhost:${WEB_PORT:-5173} http://127.0.0.1:${WEB_PORT:-5173}"
@@ -27,7 +28,9 @@ services:
       db:
         condition: service_healthy
   web:
-    build: ./frontend
+    build:
+      context: ./frontend
+      target: dev
     networks:
       - frontend_net
     depends_on:

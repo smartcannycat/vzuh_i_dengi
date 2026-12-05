@@ -648,7 +648,7 @@ class ForecastOrderService:
         ]
         if store_closed:
             zero_q = {s.sku_id: 0 for s in skus_with_avail}
-            options_q = {v: zero_q for v in ("lean", "balance", "stock")}
+            options_q = dict.fromkeys(("lean", "balance", "stock"), zero_q)
             unit_q = np.zeros_like(unit_q)
             eve_demands = zero_q
         else:

@@ -13,6 +13,7 @@ data/synthetic/
 .env
 .env.*
 !.env.example
+!.env.prod.example
 *.py[cod]
 node_modules/
 dist/

@@ -1,0 +1,288 @@
+x-backend-prod: &backend-prod
+  image: vzuh-backend:prod
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+    target: prod
+  security_opt:
+    - no-new-privileges:true
+  environment:
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env.prod}
+    DJANGO_ALLOWED_HOSTS: "${VZUH_DOMAIN:?Set VZUH_DOMAIN in .env.prod} api localhost 127.0.0.1"
+    CSRF_TRUSTED_ORIGINS: "https://${VZUH_DOMAIN:?Set VZUH_DOMAIN in .env.prod}"
+    USE_HTTPS_PROXY: "true"
+    SESSION_COOKIE_SECURE: "true"
+    CSRF_COOKIE_SECURE: "true"
+    ENABLE_API_DOCS: ${ENABLE_API_DOCS:-false}
+    POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env.prod}
+    POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
+    CELERY_BROKER_URL: "redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.prod}@redis:6379/0"
+    ML_SERVICE_URL: ${ML_SERVICE_URL:-}
+    ML_API_TOKEN: ${ML_API_TOKEN:-}
+
+services:
+  migrate:
+    <<: *backend-prod
+    command: ["python", "-m", "django", "migrate", "--noinput"]
+    restart: "no"
+    mem_limit: 256m
+    networks:
+      - backend_net
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    image: vzuh-web:prod
+    build:
+      context: ./frontend
+      target: prod
+    restart: unless-stopped
+    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - traefik-net
+      - edge_net
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik-net"
+      - "traefik.http.routers.vzuh-web.rule=Host(`${VZUH_DOMAIN:?Set VZUH_DOMAIN in .env.prod}`)"
+      - "traefik.http.routers.vzuh-web.entrypoints=websecure"
+      - "traefik.http.routers.vzuh-web.tls=true"
+      - "traefik.http.routers.vzuh-web.tls.certresolver=letsencrypt"
+      - "traefik.http.services.vzuh-web.loadbalancer.server.port=8080"
+
+  api:
+    <<: *backend-prod
+    restart: unless-stopped
+    mem_limit: 512m
+    networks:
+      - edge_net
+      - backend_net
+      - ml_net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *backend-prod
+    command:
+      [
+        "celery",
+        "-A",
+        "backend.config",
+        "worker",
+        "--loglevel=info",
+        "--concurrency=1",
+        "--max-tasks-per-child=100",
+      ]
+    restart: unless-stopped
+    mem_limit: 384m
+    networks:
+      - backend_net
+      - ml_net
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  beat:
+    <<: *backend-prod
+    command:
+      [
+        "celery",
+        "-A",
+        "backend.config",
+        "beat",
+        "--loglevel=info",
+        "--schedule=/tmp/celerybeat-schedule",
+      ]
+    restart: unless-stopped
+    mem_limit: 192m
+    networks:
+      - backend_net
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  onec-worker:
+    <<: *backend-prod
+    command:
+      [
+        "python",
+        "-m",
+        "django",
+        "run_onec_worker",
+        "--database-file",
+        "/simulator/onec.sqlite",
+      ]
+    restart: unless-stopped
+    mem_limit: 192m
+    networks:
+      - backend_net
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - onec_data:/simulator
+
+  db:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: unless-stopped
+    mem_limit: 384m
+    networks:
+      - backend_net
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env.prod}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\"",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    mem_limit: 192m
+    networks:
+      - backend_net
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.prod}
+    command:
+      [
+        "sh",
+        "-ec",
+        "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory 128mb --maxmemory-policy allkeys-lru",
+      ]
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ml-autoorder:
+    profiles: ["ml"]
+    image: vzuh-ml:prod
+    build:
+      context: ./fresh_autoorder
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: 768m
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - ml_net
+      - ml_db_net
+    environment:
+      ML_POSTGRES_HOST: ml-db
+      ML_POSTGRES_PORT: 5432
+      ML_POSTGRES_DB: ${ML_POSTGRES_DB:-fresh_autoorder}
+      ML_POSTGRES_USER: ${ML_POSTGRES_USER:-fresh_autoorder}
+      ML_POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:?Set ML_POSTGRES_PASSWORD in .env.prod}
+      ML_USE_POSTGRES: "true"
+      ML_BACKEND_CONTRACT: "v2_target"
+      ML_API_TOKEN: ${ML_API_TOKEN:?Set ML_API_TOKEN in .env.prod}
+      ML_ARTIFACT_SIGNING_KEY: ${ML_ARTIFACT_SIGNING_KEY:?Set ML_ARTIFACT_SIGNING_KEY in .env.prod}
+      ML_CONFIG_DIR: /app/configs
+      ML_DATA_DIR: /app/data
+      ML_ARTIFACTS_DIR: /app/artifacts/models
+      ML_FVA_DIR: /app/artifacts
+    depends_on:
+      ml-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/ready', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+      start_period: 10s
+    volumes:
+      - ml_artifacts:/app/artifacts
+      - ./data:/app/data:ro
+
+  ml-db:
+    profiles: ["ml"]
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: unless-stopped
+    mem_limit: 256m
+    networks:
+      - ml_db_net
+    environment:
+      POSTGRES_DB: ${ML_POSTGRES_DB:-fresh_autoorder}
+      POSTGRES_USER: ${ML_POSTGRES_USER:-fresh_autoorder}
+      POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:?Set ML_POSTGRES_PASSWORD in .env.prod}
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\"",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - ml_pgdata:/var/lib/postgresql/data
+
+networks:
+  traefik-net:
+    external: true
+  edge_net:
+    internal: true
+  backend_net:
+    internal: true
+  ml_net:
+    internal: true
+  ml_db_net:
+    internal: true
+
+volumes:
+  pgdata:
+  onec_data:
+  ml_pgdata:
+  ml_artifacts:
