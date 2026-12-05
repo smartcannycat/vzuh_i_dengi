@@ -48,3 +48,12 @@ docker compose down
 ## Проверки pull request
 
 GitHub Actions запускает проверки при открытии и обновлении PR. В чистой среде workflow проверяет код, выполняет тесты Python, проверяет типы и сборку Vue. Затем проверяет ответы API через Vite при работающей базе, после её остановки и после восстановления. Если шаг упал, откройте его лог в Checks. Перед локальным `push` тесты автоматически не запускаются.
+
+## ML-микросервис автозаказа (`fresh-autoorder-service`)
+
+Документация по проектированию, обучению и интеграции отдельного ML-микросервиса автозаказа (Quantile Grid GBDT + CQR + HiGHS MILP) поверх синтетических данных `vzuh-synth` (без изменения генератора) и с поддержкой 3 вариантов заказа и 20 сценариев для `backend/orders`:
+
+- [Техническое задание (`FRESH_AUTOORDER_TZ.md`)](docs/ml/FRESH_AUTOORDER_TZ.md) — границы Фазы 1 (MVP) и Фазы 2 (Scale), функциональные и нефункциональные требования, экономика (`Cu`/`Co_eff`), три режима уценки, тесты и критерии приёмки Go/No-Go.
+- [Детальное описание реализации (`FRESH_AUTOORDER_IMPLEMENTATION.md`)](docs/ml/FRESH_AUTOORDER_IMPLEMENTATION.md) — чистая архитектура (DDD, DI, async FastAPI), алгоритмы честного `OrderStatProfileEstimator` для $W(h)$, `LT_safe`, `HiGHS MILP`, генерации 3 стратегий и 20 сценариев, `Fallback` и итеративный план кода.
+- [Техническая документация датаконтрактов (`FRESH_AUTOORDER_DATA_CONTRACTS.md`)](docs/ml/FRESH_AUTOORDER_DATA_CONTRACTS.md) — точные схемы 4 таблиц `vzuh-synth`, маппинг на 7 канонических сущностей, 6 Data Quality Gates, 8 таблиц PostgreSQL и контракты REST API `/api/v1/*`.
+- [Подход к обучению модели (`MODEL_TRAINING_APPROACH.md`)](docs/ml/MODEL_TRAINING_APPROACH.md) — разбор особенностей данных `vzuh-synth`, пресеты GBDT, калибровка CQR, ступенчатая лестница FVA на `weak`/`base`/`strong` и защита от утечек.
