@@ -31,6 +31,8 @@ page_status() {
   return 1
 }
 expect 200 ok
+curl -fsS --max-time 10 -o "$body" "${url%/health}/docs"
+grep -q 'SwaggerUIBundle' "$body" || { echo "Swagger UI is missing at /api/docs" >&2; exit 1; }
 page_status "API и PostgreSQL доступны"
 docker compose stop db
 trap 'docker compose start db >/dev/null; rm -f "$body"' EXIT

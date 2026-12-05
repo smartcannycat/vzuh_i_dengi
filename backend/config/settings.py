@@ -7,6 +7,9 @@ DEBUG = False
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "api", "[::1]"]
 ROOT_URLCONF = "backend.config.urls"
 INSTALLED_APPS = ["django.contrib.contenttypes", "django.contrib.auth"]
+TEMPLATES = [
+    {"BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True}
+]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
