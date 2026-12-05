@@ -1,0 +1,134 @@
+# Base scenario configuration for 3-year synthetic dataset (Tukhachevskogo, 31)
+scenario_name: base
+seed: 202611
+start_date: "2024-01-01"
+end_date: "2026-12-31"
+calibration_year: 2026
+calibration_month: 11
+
+# Global scaling of V2 external factor amplitudes (0.5 = weak, 1.0 = base, 1.4 = strong)
+v2_amplitude_scale: 1.0
+
+# Trend and stochasticity (~15-20% unexplained store-day variance)
+organic_growth_yoy: 0.07          # +7% YoY smooth organic growth
+seasonal_amplitude: 0.06          # mild autumn-winter vs summer seasonality
+latent_traffic_sigma: 0.19        # normalized shared store-day LogNormal shock
+dept_shock_sigma: 0.08            # normalized dept-level daily shock (TO_GO vs FACTORY)
+negbin_dispersion_fast: 10.0      # dispersion r for fast movers (>= 4/day)
+negbin_dispersion_med: 6.5        # dispersion r for medium movers (1.5-4/day)
+negbin_dispersion_slow: 4.0       # dispersion r for slow movers (< 1.5/day)
+
+# RetailSynth-style SKU heterogeneity
+sku_heterogeneity_sigma: 0.25     # individual SKU sensitivity ~ N(1, 0.25^2), clipped >= 0
+secondary_zero_response_prob: 0.15 # 15% of SKUs ignore a given secondary factor
+
+# Day-of-week multipliers (Mon=0 .. Sun=6)
+dow_multipliers:
+  TO_GO:   [0.78, 0.80, 0.86, 0.94, 1.32, 1.28, 1.02]
+  FACTORY: [1.06, 1.08, 1.08, 1.05, 1.02, 0.86, 0.85]
+
+# Weather 24h forecast noise (T+1)
+weather_forecast_noise:
+  temp_sigma_c: 1.7
+  precip_mult_sigma: 0.25
+  precip_false_alarm_prob: 0.12
+  precip_miss_prob: 0.15
+  wind_sigma_ms: 1.8
+
+# Weather DGP effects (actual weather)
+weather_effects:
+  drizzle_traffic_adj: -0.03      # 0.5-5mm buffered by Samberi/DDX roof
+  heavy_storm_traffic_adj: -0.22  # >15mm or typhoon
+  ice_snow_traffic_adj: -0.18     # snow/ice on Vladivostok hills
+  wind_gust_traffic_adj: -0.07    # wind > 15 m/s
+  cold_soup_boost: 0.26           # apparent_temp < 5C
+  cold_hot_main_boost: 0.14
+  cold_walk_drop: -0.12           # tube rolls / walk-on-the-go
+  heat_soup_drop: -0.24           # apparent_temp > 24C
+  heat_cold_fresh_boost: 0.16
+  temp_drop_shock_boost: 0.10     # sudden drop >= 6C vs 7d avg for soups/hot
+
+# Holiday effects (base amplitudes before v2_amplitude_scale and SKU heterogeneity)
+holiday_effects:
+  super_peak_t0_sets: 0.65
+  super_peak_t0_rolls: 0.25
+  super_peak_t0_tubes: 0.10
+  super_peak_t0_breakfasts: -0.25
+  super_peak_t0_factory_fresh: -0.16 # DDX Fitness counter-phase
+  super_peak_t0_factory_hot: -0.05
+  super_peak_t_minus_1_sets: 0.35
+  super_peak_t_minus_2_sets: 0.15
+  super_peak_t_plus_1_dip_sets: -0.24
+  super_peak_t_plus_1_dip_rolls: -0.12
+  recovery_jan2_soups: 0.55
+  recovery_jan2_hot: 0.25
+  recovery_jan2_sets: 0.22
+  local_city_sets: 0.10
+  local_city_factory: -0.08
+  commercial_sets: 0.22
+  commercial_rolls: 0.10
+  maslenitsa_bliny: 0.65
+
+# Payday & income cycle effects (by price_tier)
+payday_effects:
+  premium_900+:
+    payday_main: 0.14
+    advance: 0.09
+    mid_lull: -0.06
+    month_end_lean: -0.18
+    shifted_friday_bonus: 0.12
+  mid_450_900:
+    payday_main: 0.06
+    advance: 0.04
+    mid_lull: -0.02
+    month_end_lean: -0.05
+    shifted_friday_bonus: 0.06
+  base_under_450:
+    payday_main: 0.01
+    advance: 0.00
+    mid_lull: 0.01
+    month_end_lean: 0.04          # down-trading resilience
+    shifted_friday_bonus: 0.02
+
+# Promo, SMM & Novelty effects
+promo_smm_effects:
+  price_cut_elasticity: 1.6       # V1 direct price elasticity (not scaled by v2_amplitude_scale)
+  dish_of_day_lift: 0.35
+  basket_threshold_lift: 0.08
+  promo_cooldown_dip: -0.18       # 1-5 days after long promo (>= 10 days) ends
+  cannibalization_subcat_drag: -0.10
+  smm_organic_zero_prob: 0.45     # 45% of organic mentions have 0 lift (noise)
+  smm_organic_lift: 0.08
+  smm_spotlight_lift: 0.18
+  smm_giveaway_lift: 0.22
+  novelty_launch_lift: 0.32       # days 1-7
+  novelty_decay_laggard: 0.62     # decay after day 10 for weak retention SKUs (e.g. Kimchi Tyakhan)
+
+# Two-channel discount physics (research/02: KKT discount = daytime loyalty/promos + evening -50%)
+discount_physics:
+  daytime_loyalty_pct: 0.09       # ~9% avg daytime loyalty/bonus/combo discount on non-tube SKUs
+  evening_md_demand_ratio: 1.10   # finite 21:00-22:00 hunter demand (bounded at ~1.1x daytime intensity)
+
+# AS-IS "Living Manager" ordering policy (faithful to 1C:UNF observable total sales, <= t-1 only)
+as_is_policy:
+  rolling_dow_weeks: 4            # last 4 same weekdays (28 days)
+  base_safety_buffer: 0.05        # modest 5% safety cushion on clean days (0% for non-markdown tube rolls)
+  pull_to_center_premium: -0.04   # slightly lower cushion on expensive sets >= 900 RUB
+  pull_to_center_slow: 0.04       # slightly higher cushion on slow movers
+  recency_wo_threshold: 0.20      # >20% writeoff yesterday -> pendulum cut
+  recency_wo_cut: -0.15
+  recency_stockout_boost: 0.14    # stockout yesterday -> pendulum boost
+  super_peak_reaction_sets: 0.28  # partial human anticipation of 31.12 / 08.03 / 23.02
+  manager_noise_sigma: 0.08       # human execution jitter
+  discrepancy_prob: 0.025         # short-shipment probability in 1C
+  delay_base_prob: 0.025          # delivery delay > 0 min after 10:00
+  delay_storm_mult: 3.0           # 3x higher delay prob in ice/snow or heavy storm
+
+# H2 cumulative evening markdown habit
+h2_markdown_habit:
+  window_days: 10
+  md_share_threshold: 0.35        # chronic overstock threshold (fires on true overstock streaks)
+  max_shift_pct: 0.07
+
+# Newsvendor markdown soft overage penalty (fraction of unit_cost; strictly < 1.0)
+newsvendor_md_overage_cost_frac: 0.35
