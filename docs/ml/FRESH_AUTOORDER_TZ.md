@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | **Охват** | 1 филиал (`branch_id = "tukhachevskogo-31"`, `Asia/Vladivostok`), 77 SKU (`31 TO_GO + 46 FACTORY`, 13 подкатегорий) | Мультифилиальность, разные `store_format` и города, > 25 000 рядов |
 | **Поставка и маршруты** | `delivery_date = order_date + 1` (`LT=1`, `cut_off=14:00`), поштучно (`pack_size=1`), без `MOV` и `ShelfCapacity`; в проде `workshop_id` из `DishRoute` | `LT >= 2`, `pack_size > 1`, `MOV`, `ShelfCapacity`, `committed_shelf_reservations` (`/commit` только в Standalone ERP-режиме) |
-| **Стек исполнения** | FastAPI + Uvicorn, Polars + DuckDB, LightGBM/CatBoost, SciPy HiGHS, SHAP, PostgreSQL 17, Docker Compose (`:8001`) | Prefect/Celery + Redis, MLflow + S3/MinIO, Evidently AI, Prometheus + Grafana, Kubernetes/Helm, Chronos-2 |
+| **Стек исполнения** | FastAPI + Uvicorn, Polars (чтение Parquet), LightGBM/CatBoost, SciPy HiGHS, SHAP, PostgreSQL 17, Docker Compose (`:8001`) | Prefect/Celery + Redis, MLflow + S3/MinIO, Evidently AI, Prometheus + Grafana, Kubernetes/Helm, Chronos-2 |
 | **Профиль $W(h)$** | `OrderStatProfileEstimator` (оценка по `last_sale_hour` и $S$ чистых дней без почасовых чеков) | `HourlyReceiptsProfileEstimator` по `fact_sales_hourly` |
 
 ### 1.3. Словарь терминов и экономическая математика
@@ -72,7 +72,7 @@
 1. **Дневные продажи до уценки:** `qty_sold_daytime = qty_full_price + qty_promo`, с сохранением раздельных `qty_full_price`, `qty_promo` и `promo_type` (включая кейс `basket_threshold_gift`, где `promo_discount_pct == 0.0` и продажи лежат в `qty_full_price`).
 2. **Маска валидности (`is_valid_target`):** `store_open == True`, `qty_received > 0`, `delivery_delay_min <= 120`, пройден `DQ-01`, `date >= launch_date`.
 3. **Два сменных оценщика $W(h)$ строго внутри `Train`:**
-   - `OrderStatProfileEstimator` (для `vzuh-synth`): по `(last_sale_hour, qty_sold_daytime)` в чистые дни через статистику максимума $P(h_{\text{last}} \le h \mid S) = W(h)^S$ по иерархии `(dept, subcat)` $\to$ `(dept)`.
+   - `OrderStatProfileEstimator` (для `vzuh-synth`): по `(last_sale_hour, qty_sold_daytime)` в чистые дни через статистику максимума $P(h_{\text{last}} \le h \mid S) = W(h)^S$ по иерархии `(workshop_id, subcat, is_weekend)` $\to$ `(workshop_id, subcat)` $\to$ `(workshop_id)` $\to$ весь филиал.
    - `HourlyReceiptsProfileEstimator` (для боевой 1С с `fact_sales_hourly`): иерархия `(store_format, category, is_weekend, hour)`.
 4. **Demand Uncensoring и веса:** $\hat{D}_{i,t} = \min(S / \max(W(h_{\text{last}}), 1/M_{\text{cap}}),\ M_{\text{cap}} \cdot S)$ с $M_{\text{cap}} \in [1{,}8;\ 2{,}2]$, `sample_weight` = `1.0` (чистый день) / `0.8` (поздний стоп-лист $W \ge 0{,}70$) / `0.45` (ранний стоп-лист), лог-таргет $z = \ln(1 + \hat{D})$.
 
@@ -85,24 +85,25 @@
 
 ### FR-04..FR-05. Quantile Grid GBDT, Rolling-Origin CV и CQR
 
-- 10 (и опционально 20) глобальных моделей LightGBM/CatBoost с `Pinball Loss` в лог-шкале $z$ + изотоническая сортировка (`Rearrangement`).
+- 20 глобальных моделей LightGBM/CatBoost (сетка $\tau_s = (s - 0{,}5)/20$, режим `Anchor-Residual`) с `Pinball Loss` в лог-шкале $z$ + изотоническая сортировка (`Rearrangement`).
 - `Rolling-Origin CV` внутри `2024–2025` (`2026` — строгий holdout), отбор `Champion vs Challenger`.
-- Ежедневная логарифмическая калибровка `CQR` на 30-дневном окне (стратификация на 1 точке по `dept` или `price_tier`, на сети — по `store_format`).
+- Скользящая логарифмическая калибровка `CQR` на 30-дневном окне (ежедневно в проде через `/calibration/refresh`, помесячно в оффлайн-бэктесте; стратификация по `workshop_id` и отдельной страте `COLD_START` при `< 28` дн. истории).
 
 ### FR-06. HiGHS MILP, 3 стратегии, 20 сценариев и Fallback
 
 - Совместная оптимизация `scipy.optimize.milp` по активным позициям филиала.
 - Генерация **3 вариантов (`lean`, `balance`, `stock`)** через параметризацию $C_u$, **без** принятия финальной продуктовой рекомендации на стороне ML-сервиса.
-- Генерация **20 часовых сценариев** для `backend/orders/evaluate_orders()` через `/api/v1/scenarios/generate`:
-  - цены и себестоимости в целых копейках (`price_kopecks`, `cost_kopecks`);
+- Генерация **20 часовых сценариев** для `backend/orders/evaluate_orders()` через `/api/v1/scenarios/generate` с поддержкой `backend_contract = "v1_legacy" | "v2_target"`:
+  - цены и себестоимости в целых копейках (`price_kopecks`, `cost_kopecks`; в `v1_legacy` нечётная цена уценяемого SKU округляется до `p + (p % 2)` для прохождения `price_kopecks % 2 == 0`);
   - `workshop` на `delivery_date` берётся из `DishRoute` (fallback `dept` для `vzuh-synth`);
   - при `op_override == "no_evening_discount"` (`31.12`) принудительно выставляется `discountable: false` для всех блюд;
-  - при `cold_start_mode == true` (`< 14` дн. истории) выставляется `availability_known: false`.
+  - в `v2_target` при `cold_start_mode == true` (`< 14` дн. истории) выставляется `availability_known: false` (в `v1_legacy` поле не передаётся);
+  - вечерний слот `21:00–22:00` оценивается по историческому спросу со скидкой 50% (`0` в дни без уценки).
 - 3-уровневый каскадный Fallback (`OPTIMAL_MILP` $\to$ `RELAXED_MILP / QUANTILE_ROUND` $\to$ `BASELINE_FALLBACK`).
 
 ### FR-07..FR-10. SHAP, обратная связь правок, мониторинг и What-If
 
-- **FR-07:** `SHAP TreeExplainer` (топ-3 фактора на русском) + пассивный приём правок от Django через `POST /api/v1/feedback/overrides` для расчёта `FVA`.
+- **FR-07:** `SHAP TreeExplainer` на индивидуальном целевом квантиле $q^*_i$ каждого SKU (топ-3 фактора на русском) + пассивный приём правок от Django через `POST /api/v1/feedback/overrides` для расчёта `FVA`.
 - **FR-08:** Ежедневный мониторинг `NV_Loss`, `FVA`, `Mean Pinball Loss`, `OSA vs q*`, `Fill Rate`, `% списаний`, `DATA_DRIFT`, `CALIBRATION_DRIFT`, `CONCEPT_DRIFT`.
 - **FR-09:** `dry_run = true` (What-If и кривая Парето без записи в БД и без `Idempotency-Key`).
 - **FR-10:** Интеграция с `adapters.forecast` основного бэкенда (`branch_id`, `delivery_date`, `data_version`, `warnings`, откат на базовый расчёт при недоступности ML-сервиса).

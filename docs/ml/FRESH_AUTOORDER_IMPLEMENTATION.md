@@ -12,7 +12,7 @@
 flowchart LR
     Synth["vzuh-synth (Parquet/CSV)"] -->|Очищающий адаптер| Ingest["Ingestion & DQ Engine (DQ-01..06)"]
     ERP["1С:УНФ / ККТ (через Django)"] -->|Канонический батч| Ingest
-    Ingest --> FeatureStore["LT-Safe Feature Store (Polars)"]
+    Ingest --> FeatureStore["LT-Safe Feature Store (Python)"]
     Ingest --> TargetBuilder["Target Builder + W(h) + Uncensoring"]
     TargetBuilder --> Trainer["Quantile Grid GBDT (20 моделей)"]
     FeatureStore --> Trainer
@@ -66,7 +66,7 @@ fresh_autoorder/
 │   │   ├── cqr.py                   # Rolling 30-дневный CQR + страты (dept/COLD_START)
 │   │   ├── scenarios.py             # Мост в 20 сценариев (v1_legacy / v2_target, 31.12, 21:00 уценка)
 │   │   ├── explain.py               # SHAP TreeExplainer на целевом q* (топ-3 фактора) + русские метки
-│   │   └── evaluation.py            # Rolling-Origin CV, FVA-лестница (L0..L8), изолированный отчёт
+│   │   ├── evaluation.py            # Rolling-Origin CV, FVA-лестница (L0..L8), изолированный отчёт
 │   │   └── backtest_fva.py          # Полный оффлайн-прогон CV 2025 + Holdout 2026
 │   ├── optimizer/
 │   │   ├── highs_milp.py            # Разреженный HiGHS MILP (scipy.optimize.milp) + soft-slack
@@ -80,7 +80,7 @@ fresh_autoorder/
 │   │   │   └── onec_ingest.py       # Адаптер канонических таблиц 1С (Фаза 2)
 │   │   ├── db/                      # SQLAlchemy 2.0 async + PostgreSQL 17 + Alembic
 │   │   └── storage.py               # Локальные артефакты (artifacts/models) / S3 + MLflow (Фаза 2)
-│   ├── application/                 # Use-cases (asyncio.to_thread): ingest, train, calibrate, calculate, scenarios, feedback
+│   ├── application/                 # Use-cases: asyncio.to_thread (calculate/scenarios/predict), sync (ingest/train/calibrate)
 │   └── api/
 │       ├── health.py                # Внутренние пробы /health/live, /health/ready (ping БД)
 │       ├── demo.py                  # Playground UI (/) и /api/v1/demo/summary
@@ -112,7 +112,7 @@ $$P(h_{\text{last}} \le h \mid S) = W(h)^S.$$
 
 Строго внутри `Train`-окна для каждого часа $h \in \{11, \dots, 20\}$ решается бисекцией уравнение:
 $$\frac{1}{M}\sum_{m=1}^{M} w^{S_m} = \frac{1}{M}\sum_{m=1}^{M} \mathbb{I}(h_{\text{last}, m} \le h),$$
-после чего применяется изотоническая проекция (Pool Adjacent Violators) по $h$. Иерархия групп: `(workshop_id, subcat)` (при $\ge 150$ чистых наблюдений в `Train`) $\to$ `(workshop_id)` $\to$ весь филиал. При наличии `fact_sales_hourly` включается `HourlyReceiptsProfileEstimator`.
+после чего применяется изотоническая проекция (Pool Adjacent Violators) по $h$. Иерархия групп: `(workshop_id, subcat, is_weekend)` $\to$ `(workshop_id, subcat)` (при $\ge 150$ чистых наблюдений в `Train`) $\to$ `(workshop_id)` $\to$ весь филиал; границы торгового дня (`opens_at`, `markdown_at`) читаются динамически из `BranchProfile`. При наличии `fact_sales_hourly` включается `HourlyReceiptsProfileEstimator`.
 
 ### 3.3. Безопасный сдвиг $\text{LT}_{\text{safe}}$ и очистка метео-признаков
 
@@ -122,11 +122,11 @@ $$\frac{1}{M}\sum_{m=1}^{M} w^{S_m} = \frac{1}{M}\sum_{m=1}^{M} \mathbb{I}(h_{\t
 
 ### 3.4. Реализация `HiGHS MILP`, 3 стратегий и 20 сценариев
 
-- **MILP (`scipy.optimize.milp`):** решает целочисленную задачу с `N + 2NK` переменными (`77 × 10` решается за `10–40 мс`). Ограничения `MOV`, `PackSize`, `DisplayMin`, `ShelfCapacity` поддерживаются в матрице как опциональные (*Post-MVP / Optional* для пилота с `pack_size=1`).
+- **MILP (`scipy.optimize.milp`):** решает целочисленную задачу с `N + 2NK` переменными (`77 × 20` решается за `10–40 мс`). Ограничения `MOV`, `PackSize`, `DisplayMin`, `ShelfCapacity` поддерживаются в матрице как опциональные (*Post-MVP / Optional* для пилота с `pack_size=1`). В режиме `RELAXED_MILP` используются отдельные slack-переменные MOV на каждый цех и мягкий slack для `display_min_qty` в единой рублёвой шкале.
 - **3 стратегии (`lean` / `balance` / `stock`):** вычисляются изменением `cu_multiplier` / `goodwill_penalty` без переобучения GBDT. Итоговый выбор `recommended_id` **не делается** на стороне ML-сервиса — он остаётся за `backend/orders/evaluate_orders()`.
 - **Мост в 20 сценариев (`/api/v1/scenarios/generate`):**
-  1. Берёт 20 откалиброванных квантилей ($\tau_s = (s - 0{,}5)/20$) и раскладывает суточный спрос по часам `[10:00..21:00]` согласно $\Delta W(h)$ с сохранением точной целочисленной суммы.
-  2. Формирует `dishes` с целыми `price_kopecks`, `cost_kopecks`, `workshop` (из `DishRoute` или `dept`), `availability_known = False` для новинок (`< 14` дн.) и **`discountable = False` для всех блюд в дату `31.12` (`op_override == "no_evening_discount"`)**.
+  1. Берёт 20 откалиброванных квантилей ($\tau_s = (s - 0{,}5)/20$) с линейной экстраполяцией крайних хвостов и раскладывает суточный спрос по часам `[opens_at..markdown_at)` согласно $\Delta W(h)$ с сохранением точной целочисленной суммы; последний слот `21:00–22:00` оценивается по историческому спросу вечерней уценки (`0` в дни без уценки).
+  2. Поддерживает `backend_contract = "v1_legacy" | "v2_target"`: формирует `dishes` с целыми `price_kopecks`, `cost_kopecks`, `workshop` (из `DishRoute` или `dept`), в `v1_legacy` округляет нечётные уценяемые цены до `p + (p % 2)` и не добавляет `availability_known`; в `v2_target` сохраняет точные нечётные копейки и выставляет `availability_known = False` для новинок (`< 14` дн.). Для `31.12` (`op_override == "no_evening_discount"`) в обоих режимах ставится **`discountable = False`** для всех блюд.
   3. Проверяет готовую структуру валидатором [backend/orders/validation.py](../../backend/orders/validation.py) в интеграционных тестах.
 
 ### 3.5. Реализация 3-уровневого Fallback
@@ -142,7 +142,7 @@ $$\frac{1}{M}\sum_{m=1}^{M} w^{S_m} = \frac{1}{M}\sum_{m=1}^{M} \mathbb{I}(h_{\t
 ### 4.1. Изолированный Docker-стек (`fresh_autoorder/compose.yaml`)
 
 Микросервис имеет собственное изолированное Docker-окружение (Database-per-Service), не затрагивающее корневой [compose.yaml](../../compose.yaml) и CI основного репозитория:
-- [fresh_autoorder/compose.yaml](../../fresh_autoorder/compose.yaml) поднимает контейнер `ml-autoorder` (порт `8001`, read-only монтирование `../data:/app/data:ro` и `./configs:/app/configs:ro`, том артефактов `ml_artifacts`) и изолированную БД `ml-db` (`postgres:17-alpine`, том `ml_pgdata`).
+- [fresh_autoorder/compose.yaml](../../fresh_autoorder/compose.yaml) поднимает контейнер `ml-autoorder` (порт `8001`, read-only монтирование `../data:/app/data:ro`, `./configs:/app/configs:ro`, `./alembic.ini:/app/alembic.ini:ro`, bind-mount артефактов `./artifacts:/app/artifacts`) и изолированную БД `ml-db` (`postgres:17-alpine`, том `ml_pgdata`).
 - При совместном запуске с основным стеком Django `api` обращается к микросервису по HTTP (`http://ml-autoorder:8001/api/v1/...`).
 
 ### 4.2. Итеративный план написания кода
@@ -150,8 +150,8 @@ $$\frac{1}{M}\sum_{m=1}^{M} w^{S_m} = \frac{1}{M}\sum_{m=1}^{M} \mathbb{I}(h_{\t
 | Итерация | Что реализуем | Проверка готовности |
 | --- | --- | --- |
 | **1. Каркас, адаптер `vzuh-synth`, DQ и экономика (Выполнено)** | `domain/`, `infrastructure/adapters/vzuh_synth.py`, `dq/gates.py`, `branch_tukhachevskogo.yaml`, `compose.yaml`, `app/main.py` | Unit-тесты $C_u, C_{o,\text{eff}}, q^*$, прогон 6 DQ Gates на 77 SKU, тест бана `actual_*` |
-| **2. Таргет, `OrderStat` профиль $W(h)$ и Feature Store** | `ml/target.py`, `ml/profile_wh.py`, `ml/features.py` | Unit-тесты `OrderStatProfileEstimator` и `Data Leakage Tests` ($\text{LT}_{\text{safe}}$, `temp_delta_7d` $\le t-2$, Масленица, `basket_threshold_gift`) |
-| **3. Baseline + Quantile Grid GBDT + CQR** | `ml/quantile_gbdt.py`, `ml/cqr.py`, `ml/evaluation.py` | Rolling-Origin CV внутри `2024–2025`, непересечение квантилей, `Pinball Loss`, покрытие CQR |
-| **4. HiGHS MILP + 3 варианта + Fallback + 20 сценариев** | `optimizer/{highs_milp,variants,fallback}.py`, `ml/scenarios.py` | 500+ property-тестов MILP; сквозной тест 20 сценариев (вкл. `31.12` и новинки) в `backend/orders/evaluate_orders` |
-| **5. Честный бэктест FVA и SHAP** | `ml/explain.py`, полный прогон `L0..L8` на `weak`/`base`/`strong` (`2026` holdout) | Выполнение Go/No-Go: $\le -15\%$ vs `AS-IS`, $\le -5\%$ vs `Baseline`, $0\%$ нарушений |
-| **6. PostgreSQL, FastAPI `/api/v1/*` и сквозная проверка в Docker** | `db/`, `application/`, `api/v1/` (`/scenarios/generate`, `/orders/calculate`, `/feedback/overrides`, `/forecast/predict`) | Контрактные тесты на PostgreSQL, `Idempotency-Key`/`dry_run`, сборка `fresh_autoorder/compose.yaml` |
+| **2. Таргет, `OrderStat` профиль $W(h)$ и Feature Store (Выполнено)** | `ml/target.py`, `ml/profile_wh.py`, `ml/features.py` | Unit-тесты `OrderStatProfileEstimator` и `Data Leakage Tests` ($\text{LT}_{\text{safe}}$, `temp_delta_7d` $\le t-2$, Масленица, `basket_threshold_gift`) |
+| **3. Baseline + Quantile Grid GBDT + CQR (Выполнено)** | `ml/quantile_gbdt.py`, `ml/cqr.py`, `ml/evaluation.py` | Rolling-Origin CV внутри `2024–2025`, непересечение квантилей, `Pinball Loss`, покрытие CQR |
+| **4. HiGHS MILP + 3 варианта + Fallback + 20 сценариев (Выполнено)** | `optimizer/{highs_milp,variants,fallback}.py`, `ml/scenarios.py` | 500+ property-тестов реального HiGHS; сквозной тест 77 SKU и 20 сценариев (`v1_legacy`/`v2_target`) в `backend/orders/evaluate_orders` |
+| **5. Офлайн-бэктест FVA и SHAP (Выполнено с замечаниями)** | `ml/explain.py`, `ml/backtest_fva.py`, прогон `L0..L8` на `weak`/`base`/`strong` (`2026` holdout) | Критерии Go/No-Go пройдены, но требуются исправления утечек `AUDIT-V2-01` / `AUDIT-V2-02` ([FRESH_AUTOORDER_AUDIT_V2.md](FRESH_AUTOORDER_AUDIT_V2.md)) |
+| **6. PostgreSQL, FastAPI `/api/v1/*` и Docker (Выполнено в MVP)** | `db/`, `application/`, `api/v1/`, `api/demo.py` | Реализованы `PostgresStateRepository`, Alembic, Playground, `/metrics`; требуются интеграционные тесты на реальной `ml-db` ([FRESH_AUTOORDER_AUDIT_V2.md](FRESH_AUTOORDER_AUDIT_V2.md)) |

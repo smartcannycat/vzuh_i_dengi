@@ -102,11 +102,14 @@
 ```json
 {
   "gate_code": "DQ-01",
+  "passed": false,
   "severity": "WARN_ISOLATE",
   "failed_rows_cnt": 12,
   "failed_ratio": 0.0002,
   "action_taken": "MARKED_INVALID_TARGET",
-  "sample_keys": [{"date": "2025-04-12", "sku_id": "SKU_051"}]
+  "details": {
+    "sample_keys": ["2025-04-12:SKU_051"]
+  }
 }
 ```
 
@@ -115,7 +118,7 @@
 - **`DQ-03` (Защита от утечки на каноническом слое):** проверяется **после** очистки `dim_calendar_features` адаптером `VzuhSynthAdapter`. Любое появление `actual_*`, `true_*`, `latent_traffic_shock`, `*_newsvendor_loss_rub` в `fact_daily_1c`, `dim_sku` или прямом 1С-батче, а также `forecast_issued_date > delivery_date - lead_time_days` немедленно отклоняется с `HTTP 422 (LEAKAGE_ATTEMPT)`.
 - **`DQ-04` (Причины списаний):** допускаются только коды просрочки 24 ч (`EXPIRED`, `05 Списание TO GO`, `21 ТСП фабрика`). Неизвестные/нецелевые статьи отклоняются.
 - **`DQ-05` (Геометрия полки — *Post-MVP / Optional* для лимита витрины):** `pack_size >= 1` и (когда задан `shelf_capacity_vol`) $\sum \lceil \text{display\_min}_i / \text{pack\_size}_i \rceil \cdot \text{pack\_size}_i \cdot \text{unit\_volume}_i \le \text{shelf\_capacity\_vol}$. При нарушении — `RELAXED_MILP`.
-- **`DQ-06` (Непрерывность панели):** отсутствие `NULL` в продажах открытых дней с `qty_received > 0` и строго нулевые продажи/приёмка в закрытые дни (`store_closed`, `01.01`).
+- **`DQ-06` (Непрерывность панели):** проверка отрицательных значений и `NULL`-sentinel `-1` в числовых полях, пропусков открытых рабочих дней в панели (`missing_dates`) и строго нулевых продаж/приёмки в закрытые дни (`store_closed`, `01.01`). Нарушившие строки изолируются в `invalid_target_keys`; при доле сбоев $> 10\%$ за день обучение блокируется (`block_training = True`).
 
 ---
 
@@ -163,7 +166,7 @@
 | `POST` | `/api/v1/feedback/overrides` | Пассивный приём факта ручной правки из Django (`branch_id`, `delivery_date`, `sku_id`, `system_qty`, `manual_qty`, `reason`) для расчёта FVA |
 | `POST` | `/api/v1/calibration/refresh` | Пересчёт сдвигов `CQR` на 30-дневном окне |
 | `POST` | `/api/v1/training/trigger` | Пересчёт $W(h)$, переобучение ансамбля и проверка `Champion vs Challenger` |
-| `GET` | `/api/v1/monitoring/metrics` | Агрегированные `NV_Loss`, `FVA`, `OSA vs q*`, `Override Rate`, статусы дрейфа |
+| `GET` | `/api/v1/monitoring/metrics` | Агрегированные метрики чемпиона (`champion_nv_loss_rub`, `champion_fva_vs_baseline_rub`), `mean_cqr_coverage`, `total_runs`, `total_forecast_items`, `override_events`, `override_rate` (онлайн-расчёт флагов `detect_drift` запланирован следующим шагом) |
 | `GET` | `/`, `/api/v1/demo/summary` | Веб-Playground UI и JSON-сводка артефактов бэктеста (`fva_{base,weak,strong}.json`) |
 | `GET` | `/health/live`, `/health/ready`, `/metrics` | Внутренние пробы готовности контейнера ML-сервиса и метрики Prometheus (`:8001`) |
 
@@ -225,9 +228,9 @@
           "availability_known": true,
           "cold_start_mode": false,
           "top_shap_drivers": [
-            {"feature": "same_dow_mean_4w", "impact_pct": 14.2, "label": "Стабильный спрос по вторникам"},
-            {"feature": "payout_intensity_index", "impact_pct": 6.1, "label": "Начало зарплатного окна"},
-            {"feature": "forecast_precip_bucket", "impact_pct": -2.4, "label": "Небольшие осадки"}
+            {"feature": "trend_vs_anchor", "impact_pct": 14.2, "label": "Тренд за 14 дн. к базе дня недели"},
+            {"feature": "payout_intensity_index", "impact_pct": 6.1, "label": "Период выплат (ЗП / аванс)"},
+            {"feature": "forecast_drizzle", "impact_pct": -2.4, "label": "Прогноз небольших осадков"}
           ]
         }
       ]
@@ -240,7 +243,7 @@
 ### 5.4. Пример: `POST /api/v1/scenarios/generate` (мост к `backend/orders/evaluate.py`)
 
 Поддерживает параметр **`backend_contract: "v1_legacy" | "v2_target"`** (по умолчанию управляется `ML_BACKEND_CONTRACT=v1_legacy` для совместимости с текущей веткой основного бэкенда):
-- **`v1_legacy`:** формирует словарь `dishes` со строгими ключами `backend/orders/validation.py` (без лишнего поля `availability_known`) и округляет нечётные в копейках цены уценяемых блюд вверх до ближайшего чётного (`p + (p % 2)`), чтобы пройти текущую валидацию `price_kopecks % 2 == 0` без правок `backend/orders/`. Оценка вечерней уценки на `21:00` опирается на исторический спрос после `21:00`.
+- **`v1_legacy`:** формирует словарь `dishes` со строгими ключами `backend/orders/validation.py` (без поля `availability_known`) и округляет нечётные в копейках цены уценяемых блюд вверх до ближайшего чётного (`p + (p % 2)` — то есть `+1` копейка к полной цене), чтобы пройти текущую валидацию `price_kopecks % 2 == 0` без правок `backend/orders/`. Оценка вечерней уценки на `21:00` опирается на исторический спрос после `21:00`.
 - **`v2_target`:** сохраняет точные нечётные `price_kopecks` (под правило `(p + 1) // 2`) и выставляет `availability_known: false` для новинок (`cold_start_mode == true` / `< 14` дн. истории).
 - В день отмены вечерней скидки (`op_override == "no_evening_discount"`, т.е. `31.12`) адаптер в обоих контрактах принудительно выставляет **`discountable: false`** для всех блюд (и `co_kopecks = cost_kopecks`), так как `markdown_at` в `evaluate.py` фиксирован на `"21:00"`.
 
@@ -272,7 +275,7 @@
     {"id": "stock", "quantities": {"SKU_051": 14}}
   ],
   "scenarios": [
-    {"id": "s01", "demand": {"SKU_051": [0, 0, 1, 0, 0, 1, 0, 1, 1, 1, 1, 0]}}
+    {"id": "s01", "demand": {"SKU_051": [0, 0, 1, 0, 0, 1, 0, 1, 1, 1, 1, 2]}}
   ]
 }
 ```

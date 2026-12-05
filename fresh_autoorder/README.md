@@ -9,6 +9,8 @@
 - [Датаконтракты и REST API](../docs/ml/FRESH_AUTOORDER_DATA_CONTRACTS.md)
 - [Подход к обучению модели](../docs/ml/MODEL_TRAINING_APPROACH.md)
 - [Отчёт о бэктесте FVA (`weak` / `base` / `strong`)](artifacts/fva_backtest_report.md)
+- [Аудит реализации (первичный)](../docs/ml/FRESH_AUTOORDER_AUDIT_ISSUES.md)
+- [Повторный аудит реализации V2](../docs/ml/FRESH_AUTOORDER_AUDIT_V2.md)
 
 ## Основные возможности
 
@@ -23,11 +25,22 @@
 Из корня репозитория `vzuh_i_dengi`:
 
 ```sh
+cp fresh_autoorder/.env.example fresh_autoorder/.env
 docker compose -f fresh_autoorder/compose.yaml up --build -d
 docker compose -f fresh_autoorder/compose.yaml ps
 ```
 
 При старте контейнера `ml-autoorder` (порт `:8001`) автоматически применяются миграции `alembic upgrade head` в `ml-db`, загружается Champion-модель из `artifacts/models/` и запускается Uvicorn.
+
+### Ключевые переменные окружения
+
+| Переменная | По умолчанию (локально / Docker) | Назначение |
+| --- | --- | --- |
+| `ML_USE_POSTGRES` | `false` / `"true"` | Включает `PostgresStateRepository` вместо `InMemoryStateRepository` |
+| `ML_BACKEND_CONTRACT` | `"v1_legacy"` | Формат ответа `/api/v1/scenarios/generate` (`"v1_legacy"` или `"v2_target"`) |
+| `ML_API_TOKEN` | пусто (`None`) | При задании требует `Authorization: Bearer <token>` на `/api/v1/*` |
+| `ML_ARTIFACTS_DIR` | `fresh_autoorder/artifacts/models` / `/app/artifacts/models` | Каталог сохранённых `.pkl` и `.meta.json` моделей |
+| `ML_FVA_DIR` | `fresh_autoorder/artifacts` / `/app/artifacts` | Каталог с `fva_{base,weak,strong}.json` для Playground |
 
 ## Локальный запуск тестов и бэктеста
 
