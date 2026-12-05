@@ -1,5 +1,6 @@
 """Payloads for prepared manager plans and draft edits."""
 
+from datetime import date
 from typing import Annotated, Literal
 
 from ninja import Schema
@@ -101,3 +102,80 @@ class PlanResponse(Schema):
 class PatchResponse(PlanResponse):
     before: Assessment
     before_items: dict[str, PreviousItem]
+
+
+Nonnegative = Annotated[float, Field(ge=0)]
+LocalTime = Annotated[str, Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+
+
+class ScreenDish(DishInfo):
+    category: str | None
+    demand_units_per_day: Nonnegative | None
+    available_stock_units: Portions | None
+    shelf_life_hours: Annotated[float, Field(gt=0)] | None
+
+
+class DishEstimate(Schema):
+    mean_shortage_units: Nonnegative | None
+    mean_waste_units: Nonnegative | None
+    explanation: str | None
+
+
+class ScreenAssessment(Assessment):
+    mean_potential_revenue_rub: Rubles | None
+    mean_lost_revenue_rub: Rubles | None
+    dish_estimates: dict[str, DishEstimate]
+
+
+class ScreenOption(OrderOption):
+    assessment: ScreenAssessment
+
+
+class ScreenOptions(Options):
+    lean: ScreenOption
+    balance: ScreenOption
+    stock: ScreenOption
+
+
+class ComparisonPeriod(Schema):
+    days: Literal[1, 7, 30]
+    start_date: date
+    end_date: date
+    demand_units_per_day: dict[str, Nonnegative | None]
+    ordered_units_per_day: dict[str, Nonnegative | None]
+
+
+class DemandFactor(Schema):
+    factor_id: str
+    kind: Literal[
+        "calendar", "weather", "payday", "event", "campaign", "offer", "social"
+    ]
+    name: str
+    sku: str | None
+    start_date: date
+    end_date: date
+    impact_units: float | None
+
+
+class LastEdit(Schema):
+    before_version: int
+    before_assessment: ScreenAssessment
+    before_warnings: list[str]
+
+
+class OrderScreenResponse(PlanResponse):
+    data_mode: Literal["demo", "live"]
+    delivery_time: LocalTime | None
+    delivery_times_by_workshop: dict[str, LocalTime | None]
+    dishes: list[ScreenDish]
+    options: ScreenOptions
+    assessment: ScreenAssessment
+    comparison_periods: list[ComparisonPeriod]
+    demand_factors: list[DemandFactor] | None
+    last_edit: LastEdit | None
+
+
+class OrderScreenPatchResponse(OrderScreenResponse):
+    before: ScreenAssessment
+    before_items: dict[str, PreviousItem]
+    last_edit: LastEdit

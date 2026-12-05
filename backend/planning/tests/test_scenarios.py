@@ -47,6 +47,21 @@ class IntradayDisaggregationTests(SimpleTestCase):
         self.assertEqual(sum(series[:11]), 11)
         self.assertEqual(series[11], 3)
 
+    def test_evening_demand_is_weighted_by_interval_duration(self) -> None:
+        series, _ = reconstruct_day_intervals(
+            sale_date=date(2026, 11, 10),
+            sku_code="SKU_001",
+            qty_full_price=7,
+            qty_markdown=10,
+            is_stockout=False,
+            unavailable_from_hour=None,
+            profile_name="togo",
+            interval_starts=(*DEFAULT_INTERVAL_STARTS, "21:15", "22:00"),
+            closes_at="22:15",
+        )
+        self.assertEqual(sum(series[:11]), 7)
+        self.assertEqual(series[11:], [2, 6, 2])
+
     def test_stockout_marks_unavailable_intervals_and_uncensors_demand(self) -> None:
         series, gap = reconstruct_day_intervals(
             sale_date=date(2026, 11, 10),

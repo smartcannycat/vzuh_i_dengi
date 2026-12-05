@@ -4,7 +4,7 @@
 
 ## Правила передачи данных
 
-- Один origin для Vue и API. Django-сессия передаётся в cookie `sessionid`. Перед каждым POST и PATCH передавайте актуальный `csrftoken` в заголовке `X-CSRFToken`. Для запросов с JSON используйте `Content-Type: application/json`.
+- Один origin для Vue и API. Django-сессия передаётся в cookie `sessionid`. Перед каждым POST, PATCH и PUT передавайте актуальный `csrftoken` в заголовке `X-CSRFToken`. Для запросов с JSON используйте `Content-Type: application/json`.
 - `Id` и `SKU` — строки. Кодируйте идентификаторы как отдельные сегменты URL. `LocalDate` — `YYYY-MM-DD` в часовом поясе филиала. `DateTime` — ISO 8601 со смещением или `Z`. Дата поставки в пилоте — следующий календарный день после местной даты подачи.
 - `Portions` — целые числа от нуля. Строки, дроби, булевы значения и `null` в количествах запроса недопустимы. Сумма порций заказа не превышает `Number.MAX_SAFE_INTEGER`.
 - `Rubles` — десятичная строка в рублях с четырьмя знаками после точки, например `"3372.5000"`. Для вычислений используйте десятичную арифметику. `null` означает неизвестное значение, числовой или строковый ноль — известный ноль.
@@ -23,8 +23,8 @@
 | `PATCH /orders/{order_id}` | `PatchRequest` | `200 PatchResponse` | `200 OrderScreenPatchResponse` |
 | `POST /orders/{order_id}/confirm` | `ConfirmRequest` | `202 OrderResponse`, повтор `200 OrderResponse` | — |
 
-- `GET /session` устанавливает CSRF-cookie и возвращает `{"username":null,"branches":[]}` до входа. Успешный login создаёт сессию, меняет CSRF-токен и возвращает доступные филиалы. Logout завершает сессию и возвращает пустую сессию.
-- Операции плана и заказа проверяют доступ к филиалу, включая повтор подтверждения. Успешные GET плана и заказа устанавливают CSRF-cookie.
+- `GET /session` устанавливает CSRF-cookie и возвращает `{"username":null,"role":null,"branches":[]}` до входа. Успешный login создаёт сессию, меняет CSRF-токен и возвращает роль и доступные филиалы. Logout завершает сессию и возвращает пустую сессию.
+- Операции плана и заказа требуют роль `manager` и проверяют доступ к филиалу, включая повтор подтверждения. Успешные GET плана и заказа устанавливают CSRF-cookie. Роль `administrator` позволяет [управлять аккаунтами и назначениями](MANAGER_API.md#роли-и-выдача-аккаунтов).
 - GET по филиалу читает готовый план текущего местного дня подачи. В проекте экран по филиалу получает `order.order_id` из этого ответа и сохраняет его в постоянном URL заявки. При открытии сохранённого URL, в том числе после полуночи, экран загружает `GET /orders/{order_id}/plan`. Краткий GET по ID используется для сверки подтверждения и опроса статусов.
 - PATCH того же варианта меняет переданные SKU. При смене варианта сервер начинает с его исходных порций. `quantities: {}` выбирает другой вариант без новой ручной правки. Исходные варианты сохраняются. Состав и пересчитанная оценка сохраняются атомарно.
 - PATCH отклоняет неизвестные SKU. На стенде PATCH возвращает `422 empty_order`, если все порции итогового состава равны нулю. В проекте PATCH сохраняет такой черновик, увеличивает версию и возвращает его оценку. Экран показывает «0 шт.» и блокирует подтверждение. Прямой вызов подтверждения актуальной версии такого черновика возвращает `422 empty_order` без создания заявок. Версию, вариант и порции задаёт клиент. Оценку, цеха, реквизиты и дату поставки определяет сервер.
@@ -53,7 +53,11 @@ type ReasonCode =
 
 type Credentials = { username: string; password: string }
 type BranchInfo = { branch_id: Id; name: string; timezone: string }
-type SessionInfo = { username: string | null; branches: BranchInfo[] }
+type SessionInfo = {
+  username: string | null
+  role: 'administrator' | 'manager' | null
+  branches: BranchInfo[]
+}
 
 type PatchRequest = { version: number; option_id: OptionId; quantities: Quantities }
 type ConfirmRequest = { version: number; reason?: string; unknown_risk_reason?: string }

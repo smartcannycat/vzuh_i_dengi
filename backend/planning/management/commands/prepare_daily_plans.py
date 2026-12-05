@@ -6,11 +6,11 @@ from datetime import datetime
 
 from django.core.management.base import BaseCommand, CommandError
 
-from backend.planning.services import prepare_daily_plans
+from backend.jobs.daily_plans import prepare_daily_drafts
 
 
 class Command(BaseCommand):
-    help = "Create T+1 daily plans for all active branches (idempotent)."
+    help = "Prepare T+1 calculations and publish manager drafts for active branches."
 
     def add_arguments(self, parser) -> None:
         parser.add_argument(
@@ -36,12 +36,23 @@ class Command(BaseCommand):
                 raise CommandError(f"Invalid --as-of timestamp: {as_of_raw}") from exc
 
         try:
-            results = prepare_daily_plans(as_of=as_of, branch_code=options["branch"])
+            drafts = prepare_daily_drafts(as_of=as_of, branch_code=options["branch"])
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
 
-        created = sum(1 for item in results if item.created)
+        results = [draft.calculation_result for draft in drafts]
+        created = sum(item.daily_plan.created for item in results)
         self.stdout.write(
             f"Prepared {len(results)} branch plan(s): {created} created, "
             f"{len(results) - created} existing."
         )
+
+        for draft in drafts:
+            item = draft.calculation_result
+            branch = item.daily_plan.plan.branch.code
+            if item.calculation is not None:
+                self.stdout.write(f"{branch} calculation_id={item.calculation.pk}")
+            if draft.order is not None:
+                self.stdout.write(f"{branch} order_id={draft.order.pk}")
+            elif draft.issue is not None:
+                self.stderr.write(f"{branch}: {draft.issue}")

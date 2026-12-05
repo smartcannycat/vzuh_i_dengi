@@ -129,6 +129,91 @@ class DraftCalculation(models.Model):
     catalog = models.JSONField()
     original = models.JSONField()
     current = models.JSONField()
+    screen_context = models.JSONField(default=dict)
+    last_edit = models.JSONField(null=True)
     edited_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True
     )
+
+
+class ReconciliationDay(models.Model):
+    """Local trading day and the authoritative feed for each kind of fact."""
+
+    branch = models.ForeignKey("catalog.Branch", on_delete=models.PROTECT)
+    date = models.DateField()
+    revision = models.PositiveIntegerField()
+    recorded_at = models.DateTimeField()
+    is_open = models.BooleanField()
+    is_final = models.BooleanField()
+    feeds = models.JSONField()
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=("branch", "date"), name="unique_reconciliation_trading_day"
+            ),
+        )
+
+
+class TradingFact(models.Model):
+    """One normalized sale, write-off or unavailable interval."""
+
+    day = models.ForeignKey(
+        ReconciliationDay, on_delete=models.PROTECT, related_name="facts"
+    )
+    dish = models.ForeignKey("catalog.Dish", on_delete=models.PROTECT)
+    source = models.CharField(max_length=64)
+    external_id = models.CharField(max_length=128)
+    revision = models.PositiveIntegerField()
+    occurred_at = models.DateTimeField()
+    stream = models.CharField(max_length=16)
+    basis = models.CharField(max_length=8)
+    category = models.CharField(max_length=32)
+    quantity = models.IntegerField(null=True)
+    amount_kopecks = models.BigIntegerField(null=True)
+    ended_at = models.DateTimeField(null=True)
+    voided = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=("source", "external_id"),
+                name="unique_reconciliation_trading_fact",
+            ),
+        )
+
+
+class MovementFact(models.Model):
+    """A shipment or acceptance line matched to a frozen submission."""
+
+    submission = models.ForeignKey(
+        TransferJob, on_delete=models.PROTECT, related_name="movement_facts"
+    )
+    sku = models.CharField(max_length=128)
+    source = models.CharField(max_length=64)
+    external_id = models.CharField(max_length=128)
+    revision = models.PositiveIntegerField()
+    occurred_at = models.DateTimeField()
+    kind = models.CharField(max_length=8)
+    quantity = models.PositiveIntegerField(null=True)
+    voided = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=("source", "external_id"),
+                name="unique_reconciliation_movement_fact",
+            ),
+        )
+
+
+class MovementClose(models.Model):
+    """Closing evidence for the two independent streams of a submission."""
+
+    submission = models.OneToOneField(
+        TransferJob, on_delete=models.PROTECT, related_name="movement_close"
+    )
+    revision = models.PositiveIntegerField()
+    recorded_at = models.DateTimeField()
+    shipment_closed_at = models.DateTimeField(null=True)
+    receipt_closed_at = models.DateTimeField(null=True)

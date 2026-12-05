@@ -7,11 +7,18 @@ from django.db import transaction
 from django.utils import timezone
 
 from backend.access import can_manage_branch
-from backend.catalog.models import Branch
+from backend.catalog.models import Branch, Dish, Workshop
 from backend.orders import evaluate_orders
 from backend.orders.models import RULES_VERSION, OptionResult
+from backend.planning.models import DailyPlan, PlanCalculation
 from backend.planning.services import resolve_order_and_delivery_dates
-from backend.service.confirmation import OrderRejection, read_order, replace_draft
+from backend.service.confirmation import (
+    OrderRejection,
+    read_order,
+    replace_draft,
+    store_locked_draft,
+)
+from backend.service.screen_snapshot import screen_snapshot, screen_warnings
 from backend.storage.models import DeliveryRouting, DraftCalculation, Order
 from backend.storage.snapshots import restore_route
 
@@ -24,11 +31,13 @@ class PlanView:
     before: OptionResult | None = None
 
 
-def _view(order: Order) -> PlanView:
+def _view(order: Order, *, missing: str = "plan_not_ready") -> PlanView:
+    if order.daily_plan_id is None:
+        raise OrderRejection("conflict", missing)
     try:
         calc = order.calculation
     except DraftCalculation.DoesNotExist as exc:
-        raise OrderRejection("conflict", "plan_not_ready") from exc
+        raise OrderRejection("conflict", missing) from exc
     if calc.version != order.version or calc.pk != order.calculation_id:
         raise OrderRejection("conflict", "stale_assessment")
     windows = (
@@ -66,10 +75,82 @@ def read_plan(branch_id: str, actor: AbstractBaseUser) -> PlanView:
     return _view(order)
 
 
+def read_plan_by_order(order_id: str, actor: AbstractBaseUser) -> PlanView:
+    return _view(read_order(order_id, actor), missing="plan_snapshot_unavailable")
+
+
 def popular_risks(result: OptionResult) -> dict[str, int | None]:
     return {
         sku: d["shortage_count"] for sku, d in result["dishes"].items() if d["popular"]
     }
+
+
+def _display_catalog(calculation: PlanCalculation) -> dict:
+    if "catalog" in calculation.inputs:
+        return calculation.inputs["catalog"]
+    request = calculation.inputs["request"]
+    workshops = {dish["workshop"] for dish in request["dishes"]}
+    labels = Dish.objects.in_bulk(
+        [dish["sku"] for dish in request["dishes"]], field_name="sku_code"
+    )
+    workshop_labels = Workshop.objects.in_bulk(workshops, field_name="code")
+    routes = calculation.inputs["sources"]["routes_by_sku"]
+    return {
+        "dishes": [
+            {
+                "sku": dish["sku"],
+                "name": labels[dish["sku"]].name,
+                "category": labels[dish["sku"]].subcat,
+                "workshop_id": dish["workshop"],
+                "popular": dish["popular"],
+                "cost_is_estimated": routes[dish["sku"]]["cost_is_estimated"],
+            }
+            for dish in request["dishes"]
+        ],
+        "workshops": {code: workshop_labels[code].name for code in sorted(workshops)},
+    }
+
+
+@transaction.atomic
+def publish_daily_calculation(calculation: PlanCalculation) -> Order:
+    """Make the saved calculation available to the manager without replacing edits."""
+    plan = (
+        DailyPlan.objects.select_related("branch")
+        .select_for_update(of=("self",))
+        .get(pk=calculation.plan_id)
+    )
+    existing = (
+        Order.objects.filter(daily_plan=plan).select_related("calculation").first()
+    )
+    if existing is not None:
+        return _view(existing).order
+
+    request = calculation.inputs["request"]
+    evaluation = calculation.evaluation
+    selected = evaluation["recommended_id"] or "balance"
+    option = next(option for option in request["options"] if option["id"] == selected)
+    current = evaluation["options"][selected]
+    order = store_locked_draft(
+        plan,
+        calculation_id=str(calculation.pk),
+        quantities=option["quantities"],
+        popular_risk_cases=popular_risks(current),
+        planned_routes=calculation.inputs["sources"]["routes_by_sku"],
+    )
+    DraftCalculation.objects.create(
+        id=order.calculation_id,
+        order=order,
+        version=order.version,
+        option_id=selected,
+        inputs=request,
+        catalog=_display_catalog(calculation),
+        original=evaluation,
+        current=current,
+        screen_context=screen_snapshot(
+            plan, order, request, calculation.inputs.get("events"), with_history=True
+        ),
+    )
+    return order
 
 
 @transaction.atomic
@@ -100,8 +181,6 @@ def edit_plan(
     # Totals must round-trip losslessly through JavaScript number.
     if sum(revised.values()) > 2**53 - 1:
         raise OrderRejection("invalid", "invalid_quantity")
-    if not any(revised.values()):
-        raise OrderRejection("invalid", "empty_order")
     candidate = {
         **calc.inputs,
         "options": [
@@ -123,9 +202,16 @@ def edit_plan(
         },
     )
     view.before = calc.current
+    calc.last_edit = {
+        "before_version": version,
+        "before_result": calc.current,
+        "before_warnings": screen_warnings(calc.original, calc.current),
+    }
     calc.option_id = option_id
     calc.current = result
     calc.version = view.order.version
     calc.edited_by = actor
-    calc.save(update_fields=["option_id", "current", "version", "edited_by"])
+    calc.save(
+        update_fields=["option_id", "current", "version", "edited_by", "last_edit"]
+    )
     return view

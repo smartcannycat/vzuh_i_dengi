@@ -1,6 +1,6 @@
 """Translate dated catalog assignments into the transfer document contract."""
 
-from collections.abc import Mapping
+from collections.abc import Collection
 from datetime import time
 
 from django.db.models import Q
@@ -13,10 +13,9 @@ from backend.transfers import CatalogRoute, TransferHeader
 
 
 def selected_catalog_routes(
-    plan: DailyPlan, routing: DeliveryRouting, quantities: Mapping[str, int]
+    plan: DailyPlan, routing: DeliveryRouting, selected: Collection[str]
 ) -> dict[str, CatalogRoute]:
     """Resolve and lock the current assignments for the selected items."""
-    selected = [sku for sku, quantity in quantities.items() if quantity]
     assignments = (
         DishRoute.objects.select_related("dish", "workshop")
         .filter(
@@ -33,6 +32,8 @@ def selected_catalog_routes(
     routes = {}
     for assignment in assignments:
         sku = assignment.dish.sku_code
+        if sku in routes:
+            raise InvalidSelection("ambiguous_route", sku)
         workshop = assignment.workshop
         settings = (
             routing.workshop_headers.get(workshop.code)
