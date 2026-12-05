@@ -161,6 +161,9 @@ class DQGatesTests(unittest.TestCase):
         self.assertFalse(report.gates[0].passed)
         self.assertTrue(report.block_training)
         self.assertIn((dt.date(2026, 11, 15), "SKU_001"), report.invalid_target_keys)
+        self.assertEqual(
+            report.gates[0].details.get("sample_keys"), ["2026-11-15:SKU_001"]
+        )
 
     def test_dq01_isolates_single_row_without_blocking_under_10_pct(self) -> None:
         base_ds = _make_dataset(
@@ -210,6 +213,7 @@ class DQGatesTests(unittest.TestCase):
         ds = _make_dataset(writeoff_reason_code="11 TO GO брак кухни")
         report = DataQualityGateEngine().validate(ds)
         self.assertFalse(report.gates[3].passed)
+        self.assertIn((dt.date(2026, 11, 15), "SKU_001"), report.invalid_target_keys)
 
     def test_dq05_flags_tight_shelf_and_invalid_pack_size(self) -> None:
         ds = _make_dataset(shelf_capacity_vol=3.0, display_min_qty=3, pack_size=2)
@@ -239,3 +243,14 @@ class DQGatesTests(unittest.TestCase):
         )
         ok_ds = replace(ds, facts=(closed_zero,))
         self.assertTrue(DataQualityGateEngine().validate(ok_ds).all_passed)
+
+    def test_dq06_detects_negative_quantities_and_calendar_gap(self) -> None:
+        ds_neg = _make_dataset(qty_writeoff=-1)
+        rep_neg = DataQualityGateEngine().validate(ds_neg)
+        self.assertFalse(rep_neg.gates[5].passed)
+        self.assertIn((dt.date(2026, 11, 15), "SKU_001"), rep_neg.invalid_target_keys)
+
+        cal_gap = replace(ds_neg, calendar={})
+        rep_gap = DataQualityGateEngine().validate(cal_gap)
+        self.assertFalse(rep_gap.gates[5].passed)
+        self.assertGreaterEqual(rep_gap.gates[5].failed_rows_cnt, 1)

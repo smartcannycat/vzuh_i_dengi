@@ -160,8 +160,19 @@ class HighsMilpSolver:
     ) -> SolverOutcome:
         n = len(items)
         k_len = len(items[0].quantile_demands)
+        by_ws: dict[str, list[int]] = {}
+        for i, item in enumerate(items):
+            by_ws.setdefault(item.workshop_id, []).append(i)
+        active_mov_ws = [
+            ws_id
+            for ws_id, mov_kop in mov_map.items()
+            if mov_kop > 0 and ws_id in by_ws
+        ]
+
         n_core = n + 2 * n * k_len
-        n_vars = n_core + (2 if relax_soft_constraints else 0)
+        n_mov = len(active_mov_ws) if relax_soft_constraints else 0
+        n_disp = n if relax_soft_constraints else 0
+        n_vars = n_core + (1 + n_mov + n_disp if relax_soft_constraints else 0)
 
         c_obj = np.zeros(n_vars, dtype=np.float64)
         lb_vec = np.zeros(n_vars, dtype=np.float64)
@@ -180,8 +191,11 @@ class HighsMilpSolver:
                 c_obj[o_idx] = (item.co_kopecks / 100.0) / k_len
 
         if relax_soft_constraints:
-            c_obj[n_core] = 1e6  # shelf slack penalty
-            c_obj[n_core + 1] = 1e4  # mov slack penalty
+            c_obj[n_core] = 1e6  # shelf slack penalty (RUB / vol unit)
+            for w_pos in range(n_mov):
+                c_obj[n_core + 1 + w_pos] = 1e4  # per-workshop MOV slack (RUB)
+            for i in range(n_disp):
+                c_obj[n_core + 1 + n_mov + i] = 1e3  # display_min slack (RUB)
 
         rows: list[int] = []
         cols: list[int] = []
@@ -224,14 +238,21 @@ class HighsMilpSolver:
             con_ub.append(float(shelf_capacity_vol))
             r_idx += 1
 
-        by_ws: dict[str, list[int]] = {}
-        for i, item in enumerate(items):
-            by_ws.setdefault(item.workshop_id, []).append(i)
+        if relax_soft_constraints:
+            for i, item in enumerate(items):
+                if item.display_min_qty <= 0:
+                    continue
+                pack = float(max(1, item.pack_size))
+                disp_slack_idx = n_core + 1 + n_mov + i
+                rows.extend([r_idx, r_idx])
+                cols.extend([i, disp_slack_idx])
+                data.extend([pack, 1.0])
+                con_lb.append(float(item.display_min_qty))
+                con_ub.append(np.inf)
+                r_idx += 1
 
-        active_mov_ws: list[str] = []
-        for ws_id, mov_kop in mov_map.items():
-            if mov_kop <= 0 or ws_id not in by_ws:
-                continue
+        for w_pos, ws_id in enumerate(active_mov_ws):
+            mov_kop = mov_map[ws_id]
             idxs = by_ws[ws_id]
             max_cost = sum(
                 _compute_bounds(items[i], relax_display=relax_soft_constraints)[1]
@@ -241,17 +262,16 @@ class HighsMilpSolver:
             )
             if not relax_soft_constraints and max_cost < mov_kop:
                 return self._infeasible_outcome(items, mov_map)
-            active_mov_ws.append(ws_id)
             for i in idxs:
                 pack = float(max(1, items[i].pack_size))
                 rows.append(r_idx)
                 cols.append(i)
-                data.append(pack * items[i].cost_kopecks)
+                data.append(pack * (items[i].cost_kopecks / 100.0))
             if relax_soft_constraints:
                 rows.append(r_idx)
-                cols.append(n_core + 1)
+                cols.append(n_core + 1 + w_pos)
                 data.append(1.0)
-            con_lb.append(float(mov_kop))
+            con_lb.append(mov_kop / 100.0)
             con_ub.append(np.inf)
             r_idx += 1
 

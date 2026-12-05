@@ -7,7 +7,22 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from app.ml.features import FeatureRow
 from app.ml.quantile_gbdt import enforce_non_crossing
+
+
+def resolve_cqr_stratum(
+    row: FeatureRow,
+    base_key: str = "workshop_id",
+    *,
+    cold_start_age_days: int = 28,
+) -> str:
+    """Assign COLD_START stratum to recently launched SKUs, else categorical key."""
+    if row.cold_start_mode or row.features.get("sku_age_days", 90.0) < float(
+        cold_start_age_days
+    ):
+        return "COLD_START"
+    return row.categorical.get(base_key, "global")
 
 
 def _weighted_quantile(values: np.ndarray, weights: np.ndarray, tau: float) -> float:
@@ -20,11 +35,12 @@ def _weighted_quantile(values: np.ndarray, weights: np.ndarray, tau: float) -> f
     total = float(cum_w[-1])
     if total <= 0.0:
         return float(np.quantile(values, tau))
-    # Finite-sample conformal adjustment scaled by effective sample count.
+    # Symmetric finite-sample conformal adjustment scaled by effective samples.
     n_eff = max(1.0, (total**2) / max(1e-12, float(np.sum(s_w**2))))
-    adj_tau = min(1.0, max(0.0, tau * (n_eff + 1.0) / n_eff)) if tau >= 0.5 else max(
-        0.0, tau * (n_eff - 1.0) / n_eff
-    )
+    if tau >= 0.5:
+        adj_tau = min(1.0, max(0.0, tau * (n_eff + 1.0) / n_eff))
+    else:
+        adj_tau = max(0.0, (tau * (n_eff + 1.0) - 1.0) / n_eff)
     idx = int(np.searchsorted(cum_w, adj_tau * total, side="left"))
     return float(s_vals[min(idx, len(s_vals) - 1)])
 
@@ -40,13 +56,13 @@ class CQRCalibrationState:
 
 
 class CQRCalibrator:
-    """Computes and applies logarithmic CQR shifts on a rolling calibration window."""
+    """Computes and applies logarithmic CQR shifts on a rolling window."""
 
     def __init__(
         self,
         quantiles: Sequence[float],
         *,
-        min_stratum_samples: int = 200,
+        min_stratum_samples: int = 60,
     ) -> None:
         self.quantiles = tuple(float(q) for q in quantiles)
         self.min_stratum_samples = min_stratum_samples
@@ -59,7 +75,7 @@ class CQRCalibrator:
         sample_weights: np.ndarray | None = None,
         strata: Sequence[str] | None = None,
     ) -> CQRCalibrationState:
-        """Fit logarithmic non-conformity quantile shifts on calibration residuals."""
+        """Fit logarithmic non-conformity quantile shifts on calibration window."""
         n_rows, n_q = pred_log_quantiles.shape
         if n_q != len(self.quantiles):
             raise ValueError(f"Expected {len(self.quantiles)} quantiles, got {n_q}")

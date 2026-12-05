@@ -13,8 +13,12 @@ from typing import Any
 
 import numpy as np
 
-from app.domain.economics import compute_sku_economics, kopecks_to_rub_str
-from app.domain.entities import BranchProfile, CanonicalDataset, SkuEconomics
+from app.domain.economics import (
+    compute_guardrail_max_qty,
+    compute_sku_economics,
+    kopecks_to_rub_str,
+)
+from app.domain.entities import BranchProfile, CanonicalDataset
 from app.dq.gates import DataQualityGateEngine
 from app.infrastructure.adapters.vzuh_synth import VzuhSynthAdapter
 from app.infrastructure.config_loader import (
@@ -23,7 +27,7 @@ from app.infrastructure.config_loader import (
     load_variants_config,
 )
 from app.infrastructure.storage import LocalArtifactStore, TrainedArtifactBundle
-from app.ml.cqr import CQRCalibrator
+from app.ml.cqr import CQRCalibrator, resolve_cqr_stratum
 from app.ml.evaluation import (
     EvaluationSummary,
     check_champion_vs_challenger,
@@ -34,15 +38,10 @@ from app.ml.evaluation import (
 from app.ml.explain import ForecastExplainer
 from app.ml.features import FeatureRow, LeakageSafeFeatureStore
 from app.ml.profile_wh import OrderStatProfileEstimator
-from app.ml.quantile_gbdt import (
-    DEFAULT_QUANTILES_10,
-    QuantileGridModel,
-    SeasonalDowBaseline,
-)
+from app.ml.quantile_gbdt import QuantileGridModel, SeasonalDowBaseline
 from app.ml.target import TargetBuilder
 from app.optimizer.fallback import CascadingOrderSolver
 from app.optimizer.highs_milp import HighsMilpSolver, SkuOptimizationInput
-from app.optimizer.variants import ThreeVariantPlanner
 
 CORE_FEATURES: frozenset[str] = frozenset(
     {
@@ -64,13 +63,13 @@ CORE_FEATURES: frozenset[str] = frozenset(
         "lag_14",
         "lag_21",
         "lag_28",
-        "same_dow_log_mean_4w",
         "same_dow_log_std_4w",
         "same_dow_log_max_4w",
         "same_dow_log_iqr_4w",
         "roll_mean_14d",
         "roll_std_14d",
         "trend_7_28",
+        "trend_vs_anchor",
         "roll_stockout_rate_28d",
         "subcat_roll_mean_14d",
         "workshop_roll_mean_14d",
@@ -192,6 +191,21 @@ def _optimal_discrete_newsvendor_order(
     return lo + best_idx
 
 
+def _guardrail_for_row(
+    frow: FeatureRow,
+    display_min_qty: int,
+    pack_size: int,
+) -> int:
+    proxy_max = math.expm1(max(frow.features.get("subcat_roll_mean_14d", 0.0), 0.0))
+    return compute_guardrail_max_qty(
+        frow.same_dow_max_4w,
+        display_min_qty,
+        pack_size,
+        cold_start_mode=frow.cold_start_mode,
+        fallback_proxy_max=proxy_max,
+    )
+
+
 def _unconstrained_orders_from_quantiles(
     feature_rows: Sequence[FeatureRow],
     unit_quantiles: np.ndarray,
@@ -215,14 +229,9 @@ def _unconstrained_orders_from_quantiles(
         )
         ws = branch.workshops.get(sku.workshop_id)
         pack = ws.pack_size if ws is not None else 1
-        q_row = unit_quantiles[idx]
-        guard_max = max(
-            int(math.floor(2.5 * frow.same_dow_max_4w)),
-            sku.display_min_qty + 2 * pack,
-            int(math.ceil(float(np.max(q_row)) * 1.5)) + 2,
-        )
+        guard_max = _guardrail_for_row(frow, sku.display_min_qty, pack)
         orders[(frow.date, frow.sku_id)] = _optimal_discrete_newsvendor_order(
-            q_row,
+            unit_quantiles[idx],
             snap.cu_kopecks,
             snap.co_kopecks,
             guard_max,
@@ -275,11 +284,7 @@ def _milp_orders_from_quantiles(
             sku = dataset.skus[frow.sku_id]
             ws = branch.workshops.get(sku.workshop_id)
             pack = ws.pack_size if ws is not None else 1
-            guard_max = max(
-                int(math.floor(2.5 * frow.same_dow_max_4w)),
-                sku.display_min_qty + 2 * pack,
-                int(math.ceil(float(np.max(q_row)) * 1.5)) + 2,
-            )
+            guard_max = _guardrail_for_row(frow, sku.display_min_qty, pack)
             extra_g = (
                 pop_g + (sku.price_kopecks * pop_bps) // 10000
                 if sku.popular
@@ -382,7 +387,7 @@ def _format_step_row(
     return {
         "step_id": step_id,
         "label": label,
-        "nv_loss_kopecks": summary.total_nv_loss_kopecks,
+        "nv_loss_kopecks": cur_loss,
         "nv_loss_rub": summary.total_nv_loss_rub,
         "fva_vs_as_is_pct": fva_asis,
         "fva_vs_baseline_pct": fva_base,
@@ -408,6 +413,84 @@ def _slice_dataset_up_to(
     )
 
 
+def _rolling_cqr_predict_test(
+    model: QuantileGridModel,
+    all_feats: Sequence[FeatureRow],
+    tmap: Mapping[tuple[dt.date, str], Any],
+    *,
+    train_end: dt.date,
+    test_start: dt.date,
+    window_days: int,
+    min_stratum_samples: int,
+    stratify_by: str,
+) -> tuple[np.ndarray, CQRCalibrator]:
+    """Recalibrate CQR monthly on a rolling window of strictly closed <= m-2."""
+    cal_pool = [
+        f
+        for f in all_feats
+        if train_end < f.date
+        and (f.date, f.sku_id) in tmap
+        and tmap[(f.date, f.sku_id)].is_valid_target
+    ]
+    test_feats = [f for f in all_feats if f.date >= test_start]
+    if not test_feats:
+        return np.zeros((0, len(model.quantiles))), CQRCalibrator(
+            model.quantiles, min_stratum_samples=min_stratum_samples
+        )
+
+    pred_pool = model.predict_log_quantiles(cal_pool)
+    pred_test = model.predict_log_quantiles(test_feats)
+    out_log = np.zeros_like(pred_test)
+
+    pool_dates = np.array([f.date for f in cal_pool])
+    y_pool = np.asarray(
+        [tmap[(f.date, f.sku_id)].log_target for f in cal_pool], dtype=np.float64
+    )
+    w_pool = np.asarray(
+        [tmap[(f.date, f.sku_id)].sample_weight for f in cal_pool], dtype=np.float64
+    )
+    strata_pool = [resolve_cqr_stratum(f, stratify_by) for f in cal_pool]
+
+    months = sorted({(f.date.year, f.date.month) for f in test_feats})
+    last_cqr = CQRCalibrator(
+        model.quantiles, min_stratum_samples=min(min_stratum_samples, 60)
+    )
+
+    for yr, mo in months:
+        m_start = dt.date(yr, mo, 1)
+        # Strict LT_safe=2 gap before month start so CQR never peeks.
+        cal_end = m_start - dt.timedelta(days=2)
+        cal_start = max(
+            train_end + dt.timedelta(days=1),
+            cal_end - dt.timedelta(days=window_days - 1),
+        )
+        mask = (pool_dates >= cal_start) & (pool_dates <= cal_end)
+        cqr = CQRCalibrator(
+            model.quantiles, min_stratum_samples=min(min_stratum_samples, 60)
+        )
+        if int(np.sum(mask)) >= 30:
+            sub_strata = [s for s, keep in zip(strata_pool, mask, strict=True) if keep]
+            cqr.fit(
+                pred_pool[mask],
+                y_pool[mask],
+                sample_weights=w_pool[mask],
+                strata=sub_strata,
+            )
+            last_cqr = cqr
+
+        t_idxs = [
+            i
+            for i, f in enumerate(test_feats)
+            if f.date.year == yr and f.date.month == mo
+        ]
+        t_strata = [resolve_cqr_stratum(test_feats[i], stratify_by) for i in t_idxs]
+        out_log[t_idxs] = last_cqr.apply_log_shifts(
+            pred_test[t_idxs], strata=t_strata
+        )
+
+    return out_log, last_cqr
+
+
 def run_scenario_backtest(
     scenario: str,
     *,
@@ -418,43 +501,47 @@ def run_scenario_backtest(
     backend: str = "auto",
     save_champion_dir: Path | None = None,
     run_cv: bool = True,
+    allowed_features_override: frozenset[str] | None = None,
 ) -> dict[str, Any]:
-    """Run full L0..L8 FVA ladder on 2026 holdout + 2025 Rolling-Origin CV."""
+    """Run full L0..L8 FVA ladder with 20q + rolling 30d CQR + 2025 CV."""
     source_dir = data_root / scenario
     branch: BranchProfile = load_branch_profile(branch_cfg_path)
     variants_cfg = load_variants_config(variants_cfg_path)
     train_cfg = load_training_config(training_cfg_path)
 
     adapter = VzuhSynthAdapter()
-    dataset = adapter.load(source_dir, branch, data_version=f"vzuh-synth-{scenario}")
+    dataset = adapter.load(
+        source_dir, branch, data_version=f"vzuh-synth-{scenario}"
+    )
     dq_report = DataQualityGateEngine().validate(dataset)
     if dq_report.block_training:
-        raise RuntimeError(f"[{scenario}] DQ-01 blocked training")
+        raise RuntimeError(f"[{scenario}] DQ-01/DQ-06 blocked training")
 
     gt_raw = load_ground_truth_for_eval_only(source_dir)
     demands_all = {k: v["true_full_price_demand"] for k, v in gt_raw.items()}
 
-    quantiles = tuple(float(q) for q in train_cfg["quantiles_milp"])
+    quantiles = tuple(float(q) for q in train_cfg["quantiles_scenarios_20"])
     lgbm_presets = train_cfg["lgbm_presets"]
     body_params = {**lgbm_presets["body"], "n_estimators": 400}
     tail_params = {**lgbm_presets["tail"], "n_estimators": 400}
+    cqr_win = int(train_cfg["cqr"]["window_days"])
     cqr_min_samples = int(train_cfg["cqr"]["min_stratum_samples"])
     stratify_by = str(train_cfg["cqr"]["default_stratification"])
 
-    train_end = dt.date(2025, 10, 31)
-    cal_end = dt.date(2025, 12, 31)
+    train_end = dt.date(2025, 11, 29)
+    cal_end = dt.date(2025, 12, 29)
     test_start = dt.date(2026, 1, 1)
     warmup_start = dt.date(2024, 2, 1)
 
     profile = OrderStatProfileEstimator()
-    profile.fit(_slice_dataset_up_to(dataset, train_end), train_end_date=train_end)
+    profile.fit(
+        _slice_dataset_up_to(dataset, train_end), train_end_date=train_end
+    )
     targets = TargetBuilder().build(dataset, dq_report, profile)
     all_feats = LeakageSafeFeatureStore().build_matrix(dataset, targets)
     tmap = {(t.date, t.sku_id): t for t in targets}
 
-    train_feats = [
-        f for f in all_feats if warmup_start <= f.date <= train_end
-    ]
+    train_feats = [f for f in all_feats if warmup_start <= f.date <= train_end]
     cal_feats = [
         f
         for f in all_feats
@@ -465,30 +552,26 @@ def run_scenario_backtest(
     test_feats = [f for f in all_feats if f.date >= test_start]
     test_dates = {f.date for f in test_feats}
 
-    y_cal = np.asarray(
-        [tmap[(f.date, f.sku_id)].log_target for f in cal_feats], dtype=np.float64
-    )
-    w_cal = np.asarray(
-        [tmap[(f.date, f.sku_id)].sample_weight for f in cal_feats], dtype=np.float64
-    )
     y_test = np.asarray(
         [math.log1p(demands_all[(f.date, f.sku_id)]) for f in test_feats],
         dtype=np.float64,
     )
     mean_q = _mean_q_star(test_feats, dataset)
 
-    # L0: AS-IS (historical qty_ordered from fact_daily_1c).
     as_is_orders = {
-        (f.date, f.sku_id): f.qty_ordered for f in dataset.facts if f.date in test_dates
+        (f.date, f.sku_id): f.qty_ordered
+        for f in dataset.facts
+        if f.date in test_dates
     }
     as_is_sum = evaluate_decisions_kopecks(
         dataset.skus, dataset.calendar, demands_all, as_is_orders, branch
     )
     as_is_loss = as_is_sum.total_nv_loss_kopecks
 
-    # L1: Seasonal DOW Baseline.
     baseline_q = SeasonalDowBaseline().predict_quantiles(test_feats, quantiles)
-    base_orders = _unconstrained_orders_from_quantiles(test_feats, baseline_q, dataset)
+    base_orders = _unconstrained_orders_from_quantiles(
+        test_feats, baseline_q, dataset
+    )
     base_sum = evaluate_decisions_kopecks(
         dataset.skus, dataset.calendar, demands_all, base_orders, branch
     )
@@ -520,8 +603,8 @@ def run_scenario_backtest(
 
     prev_loss = base_loss
     full_model: QuantileGridModel | None = None
-    full_pred_cal: np.ndarray | None = None
     full_pred_test: np.ndarray | None = None
+    final_allowed = allowed_features_override
 
     for step_id, label, allowed in LADDER_SPECS:
         model = QuantileGridModel(
@@ -536,7 +619,9 @@ def run_scenario_backtest(
         pred_test_log = model.predict_log_quantiles(test_feats)
         unit_test = np.maximum(np.expm1(pred_test_log), 0.0)
         pb = mean_pinball_loss(y_test, pred_test_log, quantiles)
-        orders = _unconstrained_orders_from_quantiles(test_feats, unit_test, dataset)
+        orders = _unconstrained_orders_from_quantiles(
+            test_feats, unit_test, dataset
+        )
         summary = evaluate_decisions_kopecks(
             dataset.skus, dataset.calendar, demands_all, orders, branch
         )
@@ -553,20 +638,35 @@ def run_scenario_backtest(
             )
         )
         prev_loss = summary.total_nv_loss_kopecks
-        if step_id == "L6_SMM_NOVELTY":
+        if step_id == "L6_SMM_NOVELTY" and final_allowed is None:
             full_model = model
-            full_pred_cal = model.predict_log_quantiles(cal_feats)
             full_pred_test = pred_test_log
 
-    assert full_model is not None and full_pred_cal is not None
-    assert full_pred_test is not None
+    if final_allowed is not None:
+        full_model = QuantileGridModel(
+            quantiles=quantiles,
+            backend=backend,
+            body_params=body_params,
+            tail_params=tail_params,
+            allowed_features=final_allowed,
+            early_stopping_rounds=30,
+        )
+        full_model.fit(train_feats, targets)
+        full_pred_test = full_model.predict_log_quantiles(test_feats)
 
-    # L7: + CQR calibration on 2025-11..12 stratified by workshop_id.
-    cqr = CQRCalibrator(quantiles, min_stratum_samples=cqr_min_samples)
-    cal_strata = [f.categorical.get(stratify_by, "global") for f in cal_feats]
-    test_strata = [f.categorical.get(stratify_by, "global") for f in test_feats]
-    cqr.fit(full_pred_cal, y_cal, sample_weights=w_cal, strata=cal_strata)
-    cqr_test_log = cqr.apply_log_shifts(full_pred_test, strata=test_strata)
+    assert full_model is not None and full_pred_test is not None
+
+    # L7: Rolling 30-day CQR calibration across 2026 (strict <= m-2 cutoff).
+    cqr_test_log, last_cqr = _rolling_cqr_predict_test(
+        full_model,
+        all_feats,
+        tmap,
+        train_end=train_end,
+        test_start=test_start,
+        window_days=cqr_win,
+        min_stratum_samples=cqr_min_samples,
+        stratify_by=stratify_by,
+    )
     cqr_unit_test = np.maximum(np.expm1(cqr_test_log), 0.0)
     cqr_pb = mean_pinball_loss(y_test, cqr_test_log, quantiles)
     l7_orders = _unconstrained_orders_from_quantiles(
@@ -578,7 +678,7 @@ def run_scenario_backtest(
     rows.append(
         _format_step_row(
             step_id="L7_CQR",
-            label="+ CQR Calibration (workshop_id)",
+            label=f"+ Rolling {cqr_win}d CQR (workshop + cold_start)",
             summary=l7_sum,
             as_is_loss=as_is_loss,
             base_loss=base_loss,
@@ -614,10 +714,7 @@ def run_scenario_backtest(
 
     seen_skus = {f.sku_id for f in train_feats}
     breakdown: dict[str, dict[str, Any]] = {}
-    for seg_name, keep in (
-        ("SEEN_SKUS", True),
-        ("NEW_2026_SKUS", False),
-    ):
+    for seg_name, keep in (("SEEN_SKUS", True), ("NEW_2026_SKUS", False)):
         seg_keys = {
             (f.date, f.sku_id)
             for f in test_feats
@@ -658,21 +755,36 @@ def run_scenario_backtest(
         mean_q_star=mean_q,
     )
 
-    # Sample SHAP drivers on a high-signal holdout day (e.g. 2026-02-20 Maslenitsa).
     shap_samples: list[dict[str, Any]] = []
     sample_day = dt.date(2026, 2, 20)
     sample_rows = [f for f in test_feats if f.date == sample_day][:5]
     if not sample_rows:
         sample_rows = test_feats[:5]
-    drivers = ForecastExplainer().explain_top_k(full_model, sample_rows, top_k=3)
-    for frow, dlist in zip(sample_rows, drivers, strict=True):
+    target_qs = [
+        compute_sku_economics(
+            dataset.skus[f.sku_id],
+            mode=branch.markdown_policy_mode,
+            alpha_md=branch.alpha_md,
+            enforce_quantile_bounds=False,
+        ).critical_quantile
+        for f in sample_rows
+    ]
+    drivers = ForecastExplainer().explain_top_k(
+        full_model, sample_rows, target_quantiles=target_qs, top_k=3
+    )
+    for frow, dlist, q_t in zip(sample_rows, drivers, target_qs, strict=True):
         shap_samples.append(
             {
                 "date": frow.date.isoformat(),
                 "sku_id": frow.sku_id,
                 "sku_name": dataset.skus[frow.sku_id].name,
+                "target_q_star": round(q_t, 3),
                 "drivers": [
-                    {"feature": d.feature, "label": d.label, "impact_pct": d.impact_pct}
+                    {
+                        "feature": d.feature,
+                        "label": d.label,
+                        "impact_pct": d.impact_pct,
+                    }
                     for d in dlist
                 ],
             }
@@ -683,7 +795,9 @@ def run_scenario_backtest(
         for fold_name, f_tr_end, f_cal_end, f_te_start, f_te_end in CV_FOLDS:
             sub_ds = _slice_dataset_up_to(dataset, f_te_end)
             f_prof = OrderStatProfileEstimator()
-            f_prof.fit(_slice_dataset_up_to(sub_ds, f_tr_end), train_end_date=f_tr_end)
+            f_prof.fit(
+                _slice_dataset_up_to(sub_ds, f_tr_end), train_end_date=f_tr_end
+            )
             f_targs = TargetBuilder().build(sub_ds, dq_report, f_prof)
             f_feats = LeakageSafeFeatureStore().build_matrix(sub_ds, f_targs)
             f_tmap = {(t.date, t.sku_id): t for t in f_targs}
@@ -704,10 +818,13 @@ def run_scenario_backtest(
                 backend=backend,
                 body_params=body_params,
                 tail_params=tail_params,
+                allowed_features=final_allowed,
                 early_stopping_rounds=30,
             )
             f_mod.fit(tr_f, f_targs)
-            f_cqr = CQRCalibrator(quantiles, min_stratum_samples=cqr_min_samples)
+            f_cqr = CQRCalibrator(
+                quantiles, min_stratum_samples=min(cqr_min_samples, 60)
+            )
             f_cqr.fit(
                 f_mod.predict_log_quantiles(ca_f),
                 np.asarray(
@@ -718,11 +835,11 @@ def run_scenario_backtest(
                     [f_tmap[(f.date, f.sku_id)].sample_weight for f in ca_f],
                     dtype=np.float64,
                 ),
-                strata=[f.categorical.get(stratify_by, "global") for f in ca_f],
+                strata=[resolve_cqr_stratum(f, stratify_by) for f in ca_f],
             )
             te_unit = f_cqr.predict_units(
                 f_mod.predict_log_quantiles(te_f),
-                strata=[f.categorical.get(stratify_by, "global") for f in te_f],
+                strata=[resolve_cqr_stratum(f, stratify_by) for f in te_f],
             )
             f_orders, f_viol, _ = _milp_orders_from_quantiles(
                 te_f, te_unit, sub_ds, solver, balance_mods
@@ -740,7 +857,9 @@ def run_scenario_backtest(
                 sub_ds.skus, sub_ds.calendar, demands_all, f_asis_orders, branch
             )
             f_base_q = SeasonalDowBaseline().predict_quantiles(te_f, quantiles)
-            f_base_orders = _unconstrained_orders_from_quantiles(te_f, f_base_q, sub_ds)
+            f_base_orders = _unconstrained_orders_from_quantiles(
+                te_f, f_base_q, sub_ds
+            )
             f_base_sum = evaluate_decisions_kopecks(
                 sub_ds.skus, sub_ds.calendar, demands_all, f_base_orders, branch
             )
@@ -774,6 +893,7 @@ def run_scenario_backtest(
             )
 
     saved_bundle_path: str | None = None
+    fva_rub_str = kopecks_to_rub_str(base_loss - l8_sum.total_nv_loss_kopecks)
     if save_champion_dir is not None and scenario == "base":
         ver = f"qgrid-{full_model.backend}-{cal_end.isoformat()}-{scenario}"
         bundle = TrainedArtifactBundle(
@@ -782,11 +902,12 @@ def run_scenario_backtest(
             train_start=warmup_start,
             train_end=train_end,
             model=full_model,
-            cqr=cqr,
+            cqr=last_cqr,
             profile_estimator=profile,
             metrics={
                 "scenario": scenario,
                 "l8_nv_loss_rub": l8_sum.total_nv_loss_rub,
+                "fva_vs_baseline_rub": fva_rub_str,
                 "fva_vs_as_is_pct": rows[-1]["fva_vs_as_is_pct"],
                 "fva_vs_baseline_pct": rows[-1]["fva_vs_baseline_pct"],
                 "osa_gap_pp": rows[-1]["osa_gap_pp"],
@@ -801,7 +922,10 @@ def run_scenario_backtest(
     return {
         "scenario": scenario,
         "backend": full_model.backend,
-        "best_iterations": {str(k): v for k, v in full_model.best_iterations.items()},
+        "quantiles_count": len(quantiles),
+        "best_iterations": {
+            str(k): v for k, v in full_model.best_iterations.items()
+        },
         "dq_gates": [
             {"code": g.gate_code, "passed": g.passed, "failed": g.failed_rows_cnt}
             for g in dq_report.gates
@@ -811,6 +935,7 @@ def run_scenario_backtest(
         "n_test": len(test_feats),
         "champion_gate_passed": promo_ok,
         "champion_gate_reason": promo_reason,
+        "fva_vs_baseline_rub": fva_rub_str,
         "saved_bundle_path": saved_bundle_path,
         "ladder": rows,
         "holdout_breakdown": breakdown,
@@ -829,7 +954,7 @@ def render_markdown_report(results: Sequence[dict[str, Any]]) -> str:
         "> Примечание: все цифры ниже получены на синтетических данных "
         "`vzuh-synth` (`weak`, `base`, `strong`), не на фактических чеках филиала.",
         "",
-        "## Сводка Go/No-Go (Holdout 2026: L8 HiGHS MILP)",
+        "## Сводка Go/No-Go (Holdout 2026: L8 HiGHS MILP, 20q + Rolling 30d CQR)",
         "",
         "| Сценарий | Бэкенд | L0 AS-IS (₽) | L1 Base (₽) | "
         "L8 MILP (₽) | FVA vs AS-IS | FVA vs Base | |OSA-q*| pp | Наруш. | Gate |",
@@ -912,13 +1037,16 @@ def render_markdown_report(results: Sequence[dict[str, Any]]) -> str:
                 )
 
         if res["shap_samples"]:
-            lines.extend(["", "### Примеры SHAP-факторов (Масленица 2026-02-20)", ""])
+            lines.extend(
+                ["", "### Примеры SHAP-факторов на квантиле q* (2026-02-20)", ""]
+            )
             for smp in res["shap_samples"]:
                 drv = ", ".join(
                     f"{d['label']} ({d['impact_pct']:+.1f}%)" for d in smp["drivers"]
                 )
                 lines.append(
-                    f"- **{smp['sku_id']} ({smp['sku_name']})**: {drv}"
+                    f"- **{smp['sku_id']} ({smp['sku_name']}, "
+                    f"q*={smp.get('target_q_star', 0.85)})**: {drv}"
                 )
 
     return "\n".join(lines) + "\n"

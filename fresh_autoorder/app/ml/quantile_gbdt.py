@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import warnings
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -25,6 +26,9 @@ DEFAULT_QUANTILES_10: tuple[float, ...] = (
     0.75,
     0.85,
     0.95,
+)
+DEFAULT_QUANTILES_20: tuple[float, ...] = tuple(
+    round((s - 0.5) / 20.0, 4) for s in range(1, 21)
 )
 
 
@@ -222,13 +226,14 @@ class _NumpyPinballBoost:
         self.stumps = []
         n_rows, n_cols = x.shape
 
-        # Subselect up to 7 quantile candidate thresholds per feature for speed.
         q_grid = np.linspace(0.15, 0.85, 7)
         candidates = [np.unique(np.quantile(x[:, j], q_grid)) for j in range(n_cols)]
 
         for _ in range(self.n_estimators):
             residual = y - preds
-            grad = np.where(residual > 0.0, self.tau, -(1.0 - self.tau)) * sample_weight
+            grad = (
+                np.where(residual > 0.0, self.tau, -(1.0 - self.tau)) * sample_weight
+            )
             best_gain = 0.0
             best_split: _StumpSplit | None = None
             total_g = float(np.sum(grad))
@@ -315,11 +320,13 @@ def _split_chronological(
     rows: Sequence[FeatureRow],
     y: np.ndarray,
     w: np.ndarray,
+    high_cens: np.ndarray,
     *,
     val_fraction: float,
     min_val_dates: int,
 ) -> tuple[
     list[FeatureRow],
+    np.ndarray,
     np.ndarray,
     np.ndarray,
     list[FeatureRow] | None,
@@ -328,7 +335,7 @@ def _split_chronological(
 ]:
     unique_dates: list[dt.date] = sorted({r.date for r in rows})
     if len(unique_dates) < min_val_dates or val_fraction <= 0.0:
-        return list(rows), y, w, None, None, None
+        return list(rows), y, w, high_cens, None, None, None
     split_idx = max(
         1,
         min(len(unique_dates) - 1, int(len(unique_dates) * (1.0 - val_fraction))),
@@ -346,11 +353,12 @@ def _split_chronological(
             val_rows.append(row)
             val_idx.append(idx)
     if not fit_rows or not val_rows:
-        return list(rows), y, w, None, None, None
+        return list(rows), y, w, high_cens, None, None, None
     return (
         fit_rows,
         y[fit_idx],
         w[fit_idx],
+        high_cens[fit_idx],
         val_rows,
         y[val_idx],
         w[val_idx],
@@ -406,10 +414,15 @@ class QuantileGridModel:
         self.anchor_feature = anchor_feature
         if excluded_features is not None:
             self.excluded_features = frozenset(excluded_features)
-        elif use_residual_anchor and (
-            self.allowed_features is None or "sku_id" not in self.allowed_features
-        ):
-            self.excluded_features = frozenset({"sku_id"})
+        elif use_residual_anchor:
+            excl = {"sku_id"}
+            # Keep anchor feature if explicitly passed via allowed_features for small
+            # ablation tests; otherwise remove to prevent SHAP anchor-lag cancel.
+            if self.allowed_features is None or (
+                anchor_feature not in self.allowed_features
+            ):
+                excl.add(anchor_feature)
+            self.excluded_features = frozenset(excl)
         else:
             self.excluded_features = frozenset()
         self.early_stopping_rounds = early_stopping_rounds
@@ -437,12 +450,14 @@ class QuantileGridModel:
         train_f: list[FeatureRow] = []
         y_list: list[float] = []
         w_list: list[float] = []
+        cens_list: list[bool] = []
         for frow in feature_rows:
             trow = target_map.get((frow.date, frow.sku_id))
             if trow is not None and trow.is_valid_target and trow.sample_weight > 0.0:
                 train_f.append(frow)
                 y_list.append(trow.log_target)
                 w_list.append(trow.sample_weight)
+                cens_list.append(trow.high_censoring)
 
         if not train_f:
             raise InvalidConfigurationError("No valid training rows found for GBDT")
@@ -455,20 +470,24 @@ class QuantileGridModel:
             )
             y_all = y_all - anchors
         w_all = np.asarray(w_list, dtype=np.float64)
+        hc_all = np.asarray(cens_list, dtype=bool)
 
         use_val = self.backend in {"lightgbm", "catboost"} and (
             self.early_stopping_rounds > 0
         )
         if use_val:
-            fit_rows, y_fit, w_fit, val_rows, y_val, w_val = _split_chronological(
-                train_f,
-                y_all,
-                w_all,
-                val_fraction=self.val_fraction,
-                min_val_dates=self.min_val_dates,
+            fit_rows, y_fit, w_fit, hc_fit, val_rows, y_val, w_val = (
+                _split_chronological(
+                    train_f,
+                    y_all,
+                    w_all,
+                    hc_all,
+                    val_fraction=self.val_fraction,
+                    min_val_dates=self.min_val_dates,
+                )
             )
         else:
-            fit_rows, y_fit, w_fit = train_f, y_all, w_all
+            fit_rows, y_fit, w_fit, hc_fit = train_f, y_all, w_all, hc_all
             val_rows, y_val, w_val = None, None, None
 
         self.encoder = _FeatureEncoder(
@@ -485,6 +504,8 @@ class QuantileGridModel:
 
         for tau in self.quantiles:
             params = self._params_for(tau)
+            # Slightly up-weight high-censoring (>35% stockout) SKUs on upper tail.
+            w_tau = np.where(hc_fit & (tau >= 0.75), w_fit * 1.25, w_fit)
             if self.backend == "lightgbm":
                 import lightgbm as lgb  # type: ignore[import-not-found]
 
@@ -507,32 +528,35 @@ class QuantileGridModel:
                     learning_rate=float(params.get("learning_rate", 0.03)),
                 )
                 fit_kw: dict[str, Any] = {
-                    "sample_weight": w_fit,
+                    "sample_weight": w_tau,
                     "categorical_feature": cat_idx if cat_idx else "auto",
                 }
                 if x_val is not None and y_val is not None and w_val is not None:
-                    fit_kw["eval_X"] = x_val
-                    fit_kw["eval_y"] = y_val
+                    # eval_set works cleanly across LightGBM 4.5..4.7+.
+                    fit_kw["eval_set"] = [(x_val, y_val)]
                     fit_kw["eval_sample_weight"] = [w_val]
                     fit_kw["callbacks"] = [
                         lgb.early_stopping(self.early_stopping_rounds, verbose=False)
                     ]
-                model.fit(x_fit, y_fit, **fit_kw)
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    model.fit(x_fit, y_fit, **fit_kw)
                 best_it = getattr(model, "best_iteration_", None)
                 self.best_iterations[tau] = int(best_it) if best_it else n_est
             elif self.backend == "catboost":
-                from catboost import CatBoostRegressor  # type: ignore[import-not-found]
+                from catboost import (  # type: ignore[import-not-found]
+                    CatBoostRegressor,
+                    Pool,
+                )
 
                 n_est = int(params.get("n_estimators", 400))
                 x_cb = self.encoder.transform_for_catboost(fit_rows)
-                cb_kw: dict[str, Any] = {
-                    "sample_weight": w_fit,
-                    "cat_features": cat_idx,
-                }
-                if val_rows is not None and y_val is not None:
-                    cb_kw["eval_set"] = (
-                        self.encoder.transform_for_catboost(val_rows),
-                        y_val,
+                train_pool = Pool(x_cb, y_fit, weight=w_tau, cat_features=cat_idx)
+                cb_kw: dict[str, Any] = {}
+                if val_rows is not None and y_val is not None and w_val is not None:
+                    x_val_cb = self.encoder.transform_for_catboost(val_rows)
+                    cb_kw["eval_set"] = Pool(
+                        x_val_cb, y_val, weight=w_val, cat_features=cat_idx
                     )
                     cb_kw["early_stopping_rounds"] = self.early_stopping_rounds
                 model = CatBoostRegressor(
@@ -544,7 +568,7 @@ class QuantileGridModel:
                     l2_leaf_reg=float(params.get("reg_lambda", 3.0)),
                     learning_rate=float(params.get("learning_rate", 0.05)),
                 )
-                model.fit(x_cb, y_fit, **cb_kw)
+                model.fit(train_pool, **cb_kw)
                 best_cb = getattr(model, "get_best_iteration", lambda: None)()
                 self.best_iterations[tau] = (
                     int(best_cb) + 1 if best_cb is not None and best_cb >= 0 else n_est
@@ -561,7 +585,7 @@ class QuantileGridModel:
                     ),
                     reg_lambda=float(params.get("reg_lambda", 2.0)),
                 )
-                model.fit(x_fit, y_fit, w_fit)
+                model.fit(x_fit, y_fit, w_tau)
                 self.best_iterations[tau] = len(model.stumps)
             self.models[tau] = model
 

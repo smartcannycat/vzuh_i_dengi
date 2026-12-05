@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import datetime as dt
+from typing import Any
 
 import numpy as np
 
 from app.domain.entities import CanonicalDataset, DQReport
+from app.domain.ports import StateRepositoryPort
 from app.infrastructure.storage import LocalArtifactStore, TrainedArtifactBundle
+from app.ml.cqr import resolve_cqr_stratum
 from app.ml.evaluation import empirical_coverage, mean_pinball_loss
 from app.ml.features import LeakageSafeFeatureStore
 from app.ml.target import TargetBuilder
@@ -22,10 +25,14 @@ class CalibrationService:
         target_builder: TargetBuilder,
         feature_store: LeakageSafeFeatureStore,
         artifact_store: LocalArtifactStore,
+        state_repo: StateRepositoryPort | None = None,
+        cqr_window_days: int = 30,
     ) -> None:
         self.target_builder = target_builder
         self.feature_store = feature_store
         self.artifact_store = artifact_store
+        self.state_repo = state_repo
+        self.cqr_window_days = cqr_window_days
 
     async def refresh_calibration(
         self,
@@ -34,13 +41,14 @@ class CalibrationService:
         bundle: TrainedArtifactBundle,
         *,
         cal_end_date: dt.date,
-        window_days: int = 30,
+        window_days: int | None = None,
         stratify_by: str = "workshop_id",
     ) -> TrainedArtifactBundle:
         """Recalibrate CQR on valid days strictly after bundle.train_end."""
+        win = window_days or self.cqr_window_days
         cal_start = max(
             bundle.train_end + dt.timedelta(days=1),
-            cal_end_date - dt.timedelta(days=window_days - 1),
+            cal_end_date - dt.timedelta(days=win - 1),
         )
         targets = self.target_builder.build(
             dataset, dq_report, bundle.profile_estimator
@@ -65,16 +73,46 @@ class CalibrationService:
                 [target_map[(f.date, f.sku_id)].sample_weight for f in cal_feats],
                 dtype=np.float64,
             )
-            strata = [f.categorical.get(stratify_by, "global") for f in cal_feats]
-            bundle.cqr.fit(pred_cal, y_cal, sample_weights=w_cal, strata=strata)
+            strata = [resolve_cqr_stratum(f, stratify_by) for f in cal_feats]
+            state = bundle.cqr.fit(
+                pred_cal, y_cal, sample_weights=w_cal, strata=strata
+            )
             shifted = bundle.cqr.apply_log_shifts(pred_cal, strata=strata)
+            covs = empirical_coverage(y_cal, shifted)
             bundle.metrics["cal_samples"] = len(cal_feats)
             bundle.metrics["mean_pinball_loss"] = round(
                 mean_pinball_loss(y_cal, shifted, bundle.model.quantiles, w_cal), 5
             )
-            bundle.metrics["empirical_coverage"] = [
-                round(c, 4) for c in empirical_coverage(y_cal, shifted)
-            ]
+            bundle.metrics["empirical_coverage"] = [round(c, 4) for c in covs]
+
+            if self.state_repo is not None:
+                cqr_rows: list[dict[str, Any]] = []
+                for idx, tau in enumerate(state.quantiles):
+                    cqr_rows.append(
+                        {
+                            "stratum_key": "GLOBAL",
+                            "quantile_tau": tau,
+                            "delta_cqr_log": state.global_shifts[idx],
+                            "n_cal_samples": state.n_samples,
+                            "empirical_coverage": covs[idx],
+                        }
+                    )
+                    for skey, s_shifts in state.stratum_shifts.items():
+                        n_s = sum(1 for s in strata if s == skey)
+                        cqr_rows.append(
+                            {
+                                "stratum_key": skey,
+                                "quantile_tau": tau,
+                                "delta_cqr_log": s_shifts[idx],
+                                "n_cal_samples": n_s,
+                                "empirical_coverage": covs[idx],
+                            }
+                        )
+                await self.state_repo.save_cqr_state(
+                    cal_date=cal_end_date,
+                    model_version=bundle.model_version,
+                    rows=cqr_rows,
+                )
 
         bundle.cal_date = cal_end_date
         self.artifact_store.save_bundle(bundle)

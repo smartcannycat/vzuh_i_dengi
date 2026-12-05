@@ -57,17 +57,17 @@ class DataQualityGateEngine:
     ) -> DQReport:
         """Run all six Data Quality Gates and return a structured report."""
         dq3 = self._gate_03_leakage(dataset, extra_columns=extra_columns)
-        dq1, invalid_keys, block_train = self._gate_01_material_balance(dataset)
+        dq1, inv_dq1, block_dq1 = self._gate_01_material_balance(dataset)
         dq2, blocked_skus = self._gate_02_economics(dataset)
-        dq4 = self._gate_04_writeoff_reasons(dataset)
+        dq4, inv_dq4 = self._gate_04_writeoff_reasons(dataset)
         dq5, relaxed_milp = self._gate_05_shelf_geometry(dataset)
-        dq6 = self._gate_06_panel_continuity(dataset)
+        dq6, inv_dq6, block_dq6 = self._gate_06_panel_continuity(dataset)
         return DQReport(
             gates=(dq1, dq2, dq3, dq4, dq5, dq6),
-            invalid_target_keys=invalid_keys,
+            invalid_target_keys=inv_dq1 | inv_dq4 | inv_dq6,
             blocked_sku_ids=blocked_skus,
             requires_relaxed_milp=relaxed_milp,
-            block_training=block_train,
+            block_training=(block_dq1 or block_dq6),
         )
 
     def _gate_01_material_balance(
@@ -76,15 +76,20 @@ class DataQualityGateEngine:
         total_by_day: dict[dt.date, int] = defaultdict(int)
         bad_by_day: dict[dt.date, int] = defaultdict(int)
         invalid_keys: set[tuple[dt.date, str]] = set()
+        sample_keys: list[str] = []
 
         for fact in dataset.facts:
             total_by_day[fact.date] += 1
-            mass_out = fact.qty_sold_daytime + fact.qty_markdown_50 + fact.qty_writeoff
+            mass_out = (
+                fact.qty_sold_daytime + fact.qty_markdown_50 + fact.qty_writeoff
+            )
             diff = abs(mass_out - fact.qty_received)
             limit = self.balance_tolerance * max(1, fact.qty_received)
             if diff > limit:
                 bad_by_day[fact.date] += 1
                 invalid_keys.add((fact.date, fact.sku_id))
+                if len(sample_keys) < 10:
+                    sample_keys.append(f"{fact.date.isoformat()}:{fact.sku_id}")
 
         n_rows = max(1, len(dataset.facts))
         failed_cnt = len(invalid_keys)
@@ -93,7 +98,9 @@ class DataQualityGateEngine:
             for d in bad_by_day
         )
         passed = failed_cnt == 0
-        severity = "PASS" if passed else ("CRITICAL" if block_train else "WARN_ISOLATE")
+        severity = (
+            "PASS" if passed else ("CRITICAL" if block_train else "WARN_ISOLATE")
+        )
         action = (
             "NONE"
             if passed
@@ -107,6 +114,7 @@ class DataQualityGateEngine:
                 failed_rows_cnt=failed_cnt,
                 failed_ratio=round(failed_cnt / n_rows, 6),
                 action_taken=action,
+                details={"sample_keys": sample_keys} if sample_keys else {},
             ),
             frozenset(invalid_keys),
             block_train,
@@ -185,23 +193,29 @@ class DataQualityGateEngine:
             },
         )
 
-    def _gate_04_writeoff_reasons(self, dataset: CanonicalDataset) -> DQGateResult:
+    def _gate_04_writeoff_reasons(
+        self, dataset: CanonicalDataset
+    ) -> tuple[DQGateResult, frozenset[tuple[dt.date, str]]]:
         bad_reasons: set[str] = set()
-        failed_cnt = 0
+        invalid_keys: set[tuple[dt.date, str]] = set()
         for fact in dataset.facts:
             if fact.writeoff_reason_code not in self.allowed_writeoff_reasons:
-                failed_cnt += 1
                 bad_reasons.add(fact.writeoff_reason_code)
+                invalid_keys.add((fact.date, fact.sku_id))
         n_rows = max(1, len(dataset.facts))
+        failed_cnt = len(invalid_keys)
         passed = failed_cnt == 0
-        return DQGateResult(
-            gate_code="DQ-04",
-            passed=passed,
-            severity="PASS" if passed else "WARN_ISOLATE",
-            failed_rows_cnt=failed_cnt,
-            failed_ratio=round(failed_cnt / n_rows, 6),
-            action_taken="NONE" if passed else "ISOLATE_NON_EXPIRED_WRITEOFFS",
-            details={"bad_reasons": sorted(bad_reasons)} if bad_reasons else {},
+        return (
+            DQGateResult(
+                gate_code="DQ-04",
+                passed=passed,
+                severity="PASS" if passed else "WARN_ISOLATE",
+                failed_rows_cnt=failed_cnt,
+                failed_ratio=round(failed_cnt / n_rows, 6),
+                action_taken="NONE" if passed else "ISOLATE_NON_EXPIRED_WRITEOFFS",
+                details={"bad_reasons": sorted(bad_reasons)} if bad_reasons else {},
+            ),
+            frozenset(invalid_keys),
         )
 
     def _gate_05_shelf_geometry(
@@ -244,32 +258,73 @@ class DataQualityGateEngine:
             not passed,
         )
 
-    def _gate_06_panel_continuity(self, dataset: CanonicalDataset) -> DQGateResult:
-        failed_cnt = 0
+    def _gate_06_panel_continuity(
+        self, dataset: CanonicalDataset
+    ) -> tuple[DQGateResult, frozenset[tuple[dt.date, str]], bool]:
+        total_by_day: dict[dt.date, int] = defaultdict(int)
+        bad_by_day: dict[dt.date, int] = defaultdict(int)
+        invalid_keys: set[tuple[dt.date, str]] = set()
+        missing_dates: list[str] = []
+
         for fact in dataset.facts:
-            if not fact.store_open or fact.op_override == "store_closed":
-                nonzero = any(
-                    v != 0
-                    for v in (
-                        fact.qty_ordered,
-                        fact.qty_received,
-                        fact.qty_sold_daytime,
-                        fact.qty_markdown_50,
-                        fact.qty_writeoff,
-                    )
+            total_by_day[fact.date] += 1
+            bad_numeric = any(
+                v < 0
+                for v in (
+                    fact.qty_ordered,
+                    fact.qty_received,
+                    fact.qty_full_price,
+                    fact.qty_promo,
+                    fact.qty_sold_daytime,
+                    fact.qty_markdown_50,
+                    fact.qty_writeoff,
                 )
-                if nonzero:
-                    failed_cnt += 1
-            elif fact.qty_received > 0 and fact.qty_sold_daytime < 0:
-                failed_cnt += 1
+            )
+            closed_nonzero = (
+                not fact.store_open or fact.op_override == "store_closed"
+            ) and any(
+                v != 0
+                for v in (
+                    fact.qty_ordered,
+                    fact.qty_received,
+                    fact.qty_sold_daytime,
+                    fact.qty_markdown_50,
+                    fact.qty_writeoff,
+                )
+            )
+            if bad_numeric or closed_nonzero:
+                bad_by_day[fact.date] += 1
+                invalid_keys.add((fact.date, fact.sku_id))
+
+        if dataset.facts and dataset.calendar:
+            fact_days = {f.date for f in dataset.facts}
+            min_f, max_f = min(fact_days), max(fact_days)
+            for day, cal in sorted(dataset.calendar.items()):
+                if (
+                    min_f <= day <= max_f
+                    and cal.op_override != "store_closed"
+                    and day not in fact_days
+                ):
+                    missing_dates.append(day.isoformat())
 
         n_rows = max(1, len(dataset.facts))
+        failed_cnt = len(invalid_keys) + len(missing_dates)
+        block_train = any(
+            bad_by_day[d] / total_by_day[d] > self.max_invalid_ratio_per_day
+            for d in bad_by_day
+        )
         passed = failed_cnt == 0
-        return DQGateResult(
-            gate_code="DQ-06",
-            passed=passed,
-            severity="PASS" if passed else "ERROR_CONTINUITY",
-            failed_rows_cnt=failed_cnt,
-            failed_ratio=round(failed_cnt / n_rows, 6),
-            action_taken="NONE" if passed else "BLOCK_CORRUPTED_DAYS",
+        details = {"missing_dates": missing_dates[:10]} if missing_dates else {}
+        return (
+            DQGateResult(
+                gate_code="DQ-06",
+                passed=passed,
+                severity="PASS" if passed else "ERROR_CONTINUITY",
+                failed_rows_cnt=failed_cnt,
+                failed_ratio=round(failed_cnt / n_rows, 6),
+                action_taken="NONE" if passed else "BLOCK_CORRUPTED_DAYS",
+                details=details,
+            ),
+            frozenset(invalid_keys),
+            block_train,
         )

@@ -1,4 +1,4 @@
-"""Leakage-safe LT-aware feature store with Orthodox Maslenitsa and cold start."""
+"""Leakage-safe LT-aware feature store with online T+1 and cold start."""
 
 from __future__ import annotations
 
@@ -6,7 +6,9 @@ import datetime as dt
 import math
 import statistics
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from app.domain.economics import compute_lt_safe
 from app.domain.entities import CanonicalDataset
@@ -33,6 +35,14 @@ def is_maslenitsa(day: dt.date) -> bool:
     start = easter - dt.timedelta(days=55)
     end = easter - dt.timedelta(days=49)
     return start <= day <= end
+
+
+def _infer_novelty_phase(sku_age_days: int) -> str:
+    if sku_age_days <= 7:
+        return "launch_1_7d"
+    if sku_age_days <= 21:
+        return "ramp_8_21d"
+    return "mature_22d+"
 
 
 @dataclass(frozen=True)
@@ -68,7 +78,7 @@ def _iqr(vals: list[float]) -> float:
 
 
 class LeakageSafeFeatureStore:
-    """Builds LT-safe feature rows using strictly observations <= date - LT_safe."""
+    """Builds LT-safe features from observations <= date - LT_safe."""
 
     def build_matrix(
         self,
@@ -76,12 +86,12 @@ class LeakageSafeFeatureStore:
         target_rows: list[TargetRow],
         *,
         target_dates: set[dt.date] | None = None,
+        planned_events: Mapping[tuple[dt.date, str], Mapping[str, Any]] | None = None,
     ) -> list[FeatureRow]:
-        """Compute V1 core and V2 domain features without future leakage."""
+        """Compute V1/V2 features for historical panels or future target_dates."""
         branch = dataset.branch
         fact_map = {(f.date, f.sku_id): f for f in dataset.facts}
 
-        # Index historical log targets and raw demand by sku, cluster, workshop.
         sku_hist: dict[str, dict[dt.date, TargetRow]] = defaultdict(dict)
         cluster_dow_hist: dict[
             tuple[str, str, str, int], dict[dt.date, list[float]]
@@ -123,27 +133,35 @@ class LeakageSafeFeatureStore:
             for k, dmap in ws_hist.items()
         }
 
-        # Precompute safe LT per workshop.
         lt_safe_by_ws = {
             ws_id: compute_lt_safe(ws.lead_time_days, ws.cut_off_time, branch.closes_at)
             for ws_id, ws in branch.workshops.items()
         }
 
-        keys = sorted(fact_map.keys())
+        if target_dates is not None:
+            # Online T+1 or targeted-day mode: do not require future fact rows.
+            keys = sorted(
+                (day, sku_id)
+                for day in target_dates
+                if day in dataset.calendar
+                for sku_id, sku in dataset.skus.items()
+                if day >= sku.launch_date
+            )
+        else:
+            keys = sorted(fact_map.keys())
+
         out: list[FeatureRow] = []
         for day, sku_id in keys:
-            if target_dates is not None and day not in target_dates:
-                continue
             sku = dataset.skus.get(sku_id)
             cal = dataset.calendar.get(day)
-            fact = fact_map[(day, sku_id)]
             if sku is None or cal is None:
                 continue
+            fact = fact_map.get((day, sku_id))
+            planned = planned_events.get((day, sku_id)) if planned_events else None
 
             lt_safe = lt_safe_by_ws.get(sku.workshop_id, 2)
             cutoff = day - dt.timedelta(days=lt_safe)
 
-            # Recompute temp_delta_7d strictly from closed days <= cutoff (<= t - 2).
             prev_temps = [
                 dataset.calendar[d].forecast_apparent_temp_max
                 for offset in range(7)
@@ -171,7 +189,6 @@ class LeakageSafeFeatureStore:
             lag_21 = _lag(21)
             lag_28 = _lag(28)
 
-            # Same day-of-week stats over last 4 weeks strictly <= cutoff.
             dow_logs: list[float] = []
             dow_units: list[float] = []
             for w in range(1, 5):
@@ -180,7 +197,6 @@ class LeakageSafeFeatureStore:
                     dow_logs.append(hist[d_prev].log_target)
                     dow_units.append(hist[d_prev].uncensored_demand)
 
-            # Cold-start proxy for < 14d history or missing same-DOW observations.
             cluster_key = (
                 sku.workshop_id,
                 sku.subcat,
@@ -195,14 +211,19 @@ class LeakageSafeFeatureStore:
                 if d_p in c_map
             ]
             proxy_mean = _safe_mean(proxy_logs, 0.0)
-            cold_start = fact.sku_age_days < COLD_START_MIN_DAYS or len(dow_logs) == 0
+
+            raw_age = (
+                fact.sku_age_days
+                if fact is not None
+                else max(0, (day - sku.launch_date).days)
+            )
+            cold_start = raw_age < COLD_START_MIN_DAYS or len(dow_logs) == 0
 
             if not dow_logs:
                 dow_logs = [proxy_mean] if proxy_logs else [0.0]
             if not dow_units:
                 dow_units = [max(0.0, math.expm1(proxy_mean))]
 
-            # Rolling 14d & 28d stats strictly <= cutoff.
             roll14_logs = [
                 hist[d_p].log_target
                 for off in range(14)
@@ -244,18 +265,59 @@ class LeakageSafeFeatureStore:
             roll14_mean = _safe_mean(roll14_logs, proxy_mean)
             roll28_mean = _safe_mean(roll28_logs, proxy_mean)
             roll7_mean = _safe_mean(roll7_logs, roll14_mean)
+            anchor_mean = _safe_mean(dow_logs, proxy_mean)
+
+            promo_type = (
+                str(planned.get("promo_type", "none"))
+                if planned is not None
+                else (fact.promo_type if fact is not None else "none")
+            )
+            promo_disc = (
+                float(planned.get("promo_discount_pct", 0.0))
+                if planned is not None
+                else (fact.promo_discount_pct if fact is not None else 0.0)
+            )
+            promo_cool = (
+                bool(planned.get("promo_cooldown", False))
+                if planned is not None
+                else (fact.promo_cooldown if fact is not None else False)
+            )
+            cannib = (
+                bool(planned.get("cannibalization_group_promo", False))
+                if planned is not None
+                else (
+                    fact.cannibalization_group_promo if fact is not None else False
+                )
+            )
+            smm_type = (
+                str(planned.get("smm_event_type", "none"))
+                if planned is not None
+                else (fact.smm_event_type if fact is not None else "none")
+            )
+            new_comp = (
+                int(planned.get("new_competitors_in_subcat", 0))
+                if planned is not None
+                else (fact.new_competitors_in_subcat if fact is not None else 0)
+            )
+            novelty_phase = (
+                fact.novelty_phase
+                if fact is not None
+                else _infer_novelty_phase(raw_age)
+            )
 
             doy = day.timetuple().tm_yday
             angle = 2.0 * math.pi * doy / 365.25
             masl = 1.0 if is_maslenitsa(day) else 0.0
             heavy_rain = 1.0 if cal.forecast_precip_bucket == "heavy_storm" else 0.0
             drizzle = 1.0 if cal.forecast_precip_bucket == "drizzle_light" else 0.0
-            is_street_walk = 1.0 if sku.sku_thermal_profile == "walk_on_the_go" else 0.0
+            is_street = 1.0 if sku.sku_thermal_profile == "walk_on_the_go" else 0.0
 
             feats: dict[str, float] = {
                 "dow": float(cal.dow),
                 "is_weekend": 1.0 if cal.is_weekend else 0.0,
-                "is_working_day_transfer": 1.0 if cal.is_working_day_transfer else 0.0,
+                "is_working_day_transfer": (
+                    1.0 if cal.is_working_day_transfer else 0.0
+                ),
                 "doy_sin": math.sin(angle),
                 "doy_cos": math.cos(angle),
                 "week_of_month": float((day.day - 1) // 7 + 1),
@@ -276,16 +338,14 @@ class LeakageSafeFeatureStore:
                     1.0 if cal.forecast_wind_gust_alert else 0.0
                 ),
                 "forecast_ice_snow_flag": 1.0 if cal.forecast_ice_snow_flag else 0.0,
-                "heavy_rain_x_walk": heavy_rain * is_street_walk,
-                "promo_discount_pct": float(fact.promo_discount_pct),
-                "promo_cooldown": 1.0 if fact.promo_cooldown else 0.0,
-                "cannibalization_group_promo": (
-                    1.0 if fact.cannibalization_group_promo else 0.0
-                ),
+                "heavy_rain_x_walk": heavy_rain * is_street,
+                "promo_discount_pct": promo_disc,
+                "promo_cooldown": 1.0 if promo_cool else 0.0,
+                "cannibalization_group_promo": 1.0 if cannib else 0.0,
                 "log_price": math.log1p(sku.price_kopecks / 100.0),
                 "evening_discount_50": 1.0 if sku.evening_discount_50 else 0.0,
-                "sku_age_days": float(min(fact.sku_age_days, 90)),
-                "new_competitors_in_subcat": float(fact.new_competitors_in_subcat),
+                "sku_age_days": float(min(raw_age, 90)),
+                "new_competitors_in_subcat": float(new_comp),
                 "is_cold_start": 1.0 if cold_start else 0.0,
                 "lag_safe": lag_s if lag_s is not None else proxy_mean,
                 "lag_safe_plus_1": lag_s1 if lag_s1 is not None else proxy_mean,
@@ -293,13 +353,14 @@ class LeakageSafeFeatureStore:
                 "lag_14": lag_14 if lag_14 is not None else proxy_mean,
                 "lag_21": lag_21 if lag_21 is not None else proxy_mean,
                 "lag_28": lag_28 if lag_28 is not None else proxy_mean,
-                "same_dow_log_mean_4w": _safe_mean(dow_logs, proxy_mean),
+                "same_dow_log_mean_4w": anchor_mean,
                 "same_dow_log_std_4w": _safe_std(dow_logs, 0.0),
                 "same_dow_log_max_4w": max(dow_logs),
                 "same_dow_log_iqr_4w": _iqr(dow_logs),
                 "roll_mean_14d": roll14_mean,
                 "roll_std_14d": _safe_std(roll14_logs, 0.0),
                 "trend_7_28": roll7_mean - roll28_mean,
+                "trend_vs_anchor": roll14_mean - anchor_mean,
                 "roll_stockout_rate_28d": so_rate_28,
                 "subcat_roll_mean_14d": _safe_mean(subcat_14, proxy_mean),
                 "workshop_roll_mean_14d": _safe_mean(ws_14, proxy_mean),
@@ -313,9 +374,9 @@ class LeakageSafeFeatureStore:
                 "holiday_tier": cal.holiday_tier,
                 "holiday_phase": cal.holiday_phase,
                 "income_window": cal.income_window,
-                "promo_type": fact.promo_type,
-                "smm_event_type": fact.smm_event_type,
-                "novelty_phase": fact.novelty_phase,
+                "promo_type": promo_type,
+                "smm_event_type": smm_type,
+                "novelty_phase": novelty_phase,
             }
             out.append(
                 FeatureRow(

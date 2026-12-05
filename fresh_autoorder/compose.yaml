@@ -9,6 +9,8 @@ services:
       ML_POSTGRES_DB: ${ML_POSTGRES_DB:?Copy .env.example to .env}
       ML_POSTGRES_USER: ${ML_POSTGRES_USER:?Copy .env.example to .env}
       ML_POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:?Copy .env.example to .env}
+      ML_USE_POSTGRES: "true"
+      ML_BACKEND_CONTRACT: "v1_legacy"
       ML_CONFIG_DIR: /app/configs
       ML_DATA_DIR: /app/data
       ML_ARTIFACTS_DIR: /app/artifacts/models
@@ -27,10 +29,11 @@ services:
       interval: 5s
       timeout: 3s
       retries: 15
-      start_period: 5s
+      start_period: 8s
     ports:
       - "127.0.0.1:${ML_API_PORT:-8001}:8001"
     volumes:
+      - ./alembic.ini:/app/alembic.ini:ro
       - ./app:/app/app
       - ./configs:/app/configs:ro
       - ./tests:/app/tests:ro

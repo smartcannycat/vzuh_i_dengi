@@ -8,8 +8,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.domain.entities import BranchProfile, CanonicalDataset, DQReport
-from app.domain.ports import DatasetLoaderPort, DQValidatorPort
-from app.infrastructure.db.repositories import InMemoryStateRepository
+from app.domain.ports import (
+    DatasetLoaderPort,
+    DQValidatorPort,
+    StateRepositoryPort,
+)
 
 
 @dataclass(frozen=True)
@@ -29,7 +32,7 @@ class IngestService:
         *,
         loader: DatasetLoaderPort,
         dq_engine: DQValidatorPort,
-        state_repo: InMemoryStateRepository,
+        state_repo: StateRepositoryPort,
     ) -> None:
         self.loader = loader
         self.dq_engine = dq_engine

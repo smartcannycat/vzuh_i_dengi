@@ -12,9 +12,9 @@
 flowchart LR
     Synth["vzuh-synth (Parquet/CSV)"] -->|Очищающий адаптер| Ingest["Ingestion & DQ Engine (DQ-01..06)"]
     ERP["1С:УНФ / ККТ (через Django)"] -->|Канонический батч| Ingest
-    Ingest --> FeatureStore["LT-Safe Feature Store (Polars + DuckDB)"]
+    Ingest --> FeatureStore["LT-Safe Feature Store (Polars)"]
     Ingest --> TargetBuilder["Target Builder + W(h) + Uncensoring"]
-    TargetBuilder --> Trainer["Quantile Grid GBDT (10/20 моделей)"]
+    TargetBuilder --> Trainer["Quantile Grid GBDT (20 моделей)"]
     FeatureStore --> Trainer
     FeatureStore --> Inference["Online Inference + CQR Calibrator"]
     Trainer -->|Артефакты + Сдвиги| Inference
@@ -31,7 +31,7 @@ flowchart LR
 
 ## 2. Принципы кода и структура модулей (DDD + Clean Architecture)
 
-- **Thin Controllers (`api/`):** FastAPI-роутеры принимают HTTP-запрос, извлекают зависимости через `Depends` / контейнер и вызывают единственный метод `Application Service`.
+- **Тонкие контроллеры (`api/`):** FastAPI-роутеры принимают HTTP-запрос, извлекают контейнер зависимостей из `app.state.container`, проверяют безопасность `source_dir` (защита от Path Traversal) и делегируют вычисления в `Application Service`. CPU-тяжёлые операции инференса, SHAP и HiGHS MILP вынесены в `asyncio.to_thread` без блокировки event loop.
 - **Dependency Injection (`__init__`):** сервисы уровня `application/` получают загрузчики, оценщики $W(h)$, модели и солвер через конструктор по `Protocol`-интерфейсам.
 - **Чистый домен (`domain/`):** `@dataclass(frozen=True)` сущности (`BranchProfile`, `WorkshopConstraint`, `SkuEconomics`, `CalendarRecord`, `DailyFactRecord`, `EconomicsSnapshot`) без зависимостей от FastAPI, SQLAlchemy и LightGBM. Все денежные поля на границах — целые `*_kopecks: int` и Decimal-строки.
 - **Плоский, линейный код и единая терминология проекта:** `branch_id` (`tukhachevskogo-31`), `delivery_date`, `order_date`, `workshop_id`, `qty_sold_daytime`.
@@ -62,13 +62,14 @@ fresh_autoorder/
 │   │   ├── target.py                # qty_sold_daytime, маска валидности, Uncensoring, sample_weight
 │   │   ├── profile_wh.py            # OrderStatProfileEstimator (по last_sale_hour) + HourlyReceiptsProfileEstimator
 │   │   ├── features.py              # LT_safe, календарь (+Масленица), пересчёт temp_delta_7d (<= t-2), лаги
-│   │   ├── quantile_gbdt.py         # Обучение 10/20 моделей (LightGBM/CatBoost) + Rearrangement
-│   │   ├── cqr.py                   # 30-дневный CQR в лог-пространстве + стратификация (dept/price_tier)
-│   │   ├── scenarios.py             # Мост в 20 часовых сценариев (31.12 -> discountable=False, cold -> availability_known=False)
-│   │   ├── explain.py               # SHAP TreeExplainer (топ-3 фактора) + русские метки
-│   │   └── evaluation.py            # Rolling-Origin CV, FVA-лестница (L0..L8), изолированный отчёт по ground_truth
+│   │   ├── quantile_gbdt.py         # Anchor-Residual (20 квантилей LightGBM/CatBoost) + Rearrangement
+│   │   ├── cqr.py                   # Rolling 30-дневный CQR + страты (dept/COLD_START)
+│   │   ├── scenarios.py             # Мост в 20 сценариев (v1_legacy / v2_target, 31.12, 21:00 уценка)
+│   │   ├── explain.py               # SHAP TreeExplainer на целевом q* (топ-3 фактора) + русские метки
+│   │   └── evaluation.py            # Rolling-Origin CV, FVA-лестница (L0..L8), изолированный отчёт
+│   │   └── backtest_fva.py          # Полный оффлайн-прогон CV 2025 + Holdout 2026
 │   ├── optimizer/
-│   │   ├── highs_milp.py            # Разреженный HiGHS MILP (scipy.optimize.milp)
+│   │   ├── highs_milp.py            # Разреженный HiGHS MILP (scipy.optimize.milp) + soft-slack
 │   │   ├── variants.py              # Расчёт 3 вариантов (lean / balance / stock) без выбора recommended_id
 │   │   ├── fallback.py              # 3-уровневый каскад: OPTIMAL_MILP -> RELAXED/QUANTILE_ROUND -> BASELINE
 │   │   └── shelf_reserve.py         # Post-MVP / Standalone: резерв полки при LT >= 2
@@ -77,18 +78,19 @@ fresh_autoorder/
 │   │   ├── adapters/
 │   │   │   ├── vzuh_synth.py        # Адаптер Parquet/CSV с очисткой actual_* и поддержкой DishRoute
 │   │   │   └── onec_ingest.py       # Адаптер канонических таблиц 1С (Фаза 2)
-│   │   ├── db/                      # SQLAlchemy 2.0 async + Alembic
-│   │   └── storage.py               # Локальные артефакты (MVP) / S3 + MLflow (Фаза 2)
-│   ├── application/                 # Use-cases: ingest, train, calibrate, calculate, scenarios, feedback
+│   │   ├── db/                      # SQLAlchemy 2.0 async + PostgreSQL 17 + Alembic
+│   │   └── storage.py               # Локальные артефакты (artifacts/models) / S3 + MLflow (Фаза 2)
+│   ├── application/                 # Use-cases (asyncio.to_thread): ingest, train, calibrate, calculate, scenarios, feedback
 │   └── api/
-│       ├── health.py                # Внутренние пробы /health/live, /health/ready
+│       ├── health.py                # Внутренние пробы /health/live, /health/ready (ping БД)
+│       ├── demo.py                  # Playground UI (/) и /api/v1/demo/summary
 │       └── v1/                      # Тонкие async-роутеры /api/v1/* и Pydantic v2 схемы
 └── tests/
     ├── unit/                        # Экономика (копейки), DQ Gates, settings, W(h), Rearrangement
     ├── leakage/                     # Защита от actual_*/gt, LT_safe, temp_delta_7d (<= t-2)
-    ├── property/                    # >= 500 случайных конфигураций MILP + Fallback
-    ├── contract/                    # REST API, Idempotency-Key, прогон в backend/orders/evaluate_orders
-    └── backtest/                    # Интеграционный прогон на weak / base / strong
+    ├── property/                    # 500+ конфигураций HiGHS MILP + Fallback
+    ├── contract/                    # REST API, Idempotency-Key, T+1 за горизонтом, evaluate_orders()
+    └── backtest/                    # Интеграционные smoke-тесты rolling 30d CQR и дискретного NV
 ```
 
 ---

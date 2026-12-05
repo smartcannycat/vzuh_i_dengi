@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -51,6 +52,7 @@ FEATURE_LABELS_RU: dict[str, str] = {
     "roll_mean_14d": "Скользящий спрос за 14 дней",
     "roll_std_14d": "Колебания спроса за 14 дней",
     "trend_7_28": "Тренд спроса (7 дн. к 28 дн.)",
+    "trend_vs_anchor": "Тренд за 14 дн. к базе дня недели",
     "roll_stockout_rate_28d": "Частота дефицита за 28 дней",
     "subcat_roll_mean_14d": "Спрос подкатегории (14 дн.)",
     "workshop_roll_mean_14d": "Общий спрос цеха (14 дн.)",
@@ -99,36 +101,52 @@ def _tree_shap_values(
 
 
 class ForecastExplainer:
-    """Computes top-3 feature drivers via SHAP TreeExplainer or exact tree delta."""
+    """Computes top-k drivers at each SKU's target quantile q* (or default)."""
 
     def explain_top_k(
         self,
         model: QuantileGridModel,
         feature_rows: Sequence[FeatureRow],
         *,
-        quantile: float = 0.55,
+        quantile: float = 0.85,
+        target_quantiles: Sequence[float] | None = None,
         top_k: int = 3,
     ) -> list[list[ShapDriver]]:
         """Return top-k additive drivers in percentage impact for each row."""
         if not feature_rows:
             return []
-        nearest_tau = min(model.quantiles, key=lambda q: abs(q - quantile))
-        estimator = model.models[nearest_tau]
         names = model.encoder.feature_names
+        n_rows = len(feature_rows)
+        sv = np.zeros((n_rows, len(names)), dtype=np.float64)
 
-        if model.backend in {"lightgbm", "catboost"}:
-            x = (
-                model.encoder.transform_for_catboost(feature_rows)
-                if model.backend == "catboost"
-                else model.encoder.transform(feature_rows)
+        by_tau: dict[float, list[int]] = defaultdict(list)
+        for idx in range(n_rows):
+            q_val = (
+                float(target_quantiles[idx])
+                if target_quantiles is not None and idx < len(target_quantiles)
+                else quantile
             )
-            sv = _tree_shap_values(model, estimator, x)
-        else:
-            x = model.encoder.transform(feature_rows)
-            sv = estimator.feature_contributions(x)
+            nearest = min(model.quantiles, key=lambda q: abs(q - q_val))
+            by_tau[nearest].append(idx)
+
+        for tau, indices in by_tau.items():
+            sub_rows = [feature_rows[i] for i in indices]
+            estimator = model.models[tau]
+            if model.backend in {"lightgbm", "catboost"}:
+                x = (
+                    model.encoder.transform_for_catboost(sub_rows)
+                    if model.backend == "catboost"
+                    else model.encoder.transform(sub_rows)
+                )
+                sub_sv = _tree_shap_values(model, estimator, x)
+            else:
+                x = model.encoder.transform(sub_rows)
+                sub_sv = estimator.feature_contributions(x)
+            for local_i, orig_idx in enumerate(indices):
+                sv[orig_idx] = sub_sv[local_i]
 
         out: list[list[ShapDriver]] = []
-        for row_idx in range(len(feature_rows)):
+        for row_idx in range(n_rows):
             vals = sv[row_idx]
             ranked = sorted(
                 range(len(names)), key=lambda j: abs(vals[j]), reverse=True
@@ -136,7 +154,6 @@ class ForecastExplainer:
             drivers: list[ShapDriver] = []
             for j in ranked:
                 fname = names[j]
-                # Convert log-space delta exp(phi)-1 into readable percentage impact.
                 pct = round((math.exp(float(vals[j])) - 1.0) * 100.0, 2)
                 drivers.append(
                     ShapDriver(

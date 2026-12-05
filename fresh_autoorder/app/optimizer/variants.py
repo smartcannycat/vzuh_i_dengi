@@ -6,7 +6,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from app.domain.economics import compute_sku_economics
+from app.domain.economics import compute_guardrail_max_qty, compute_sku_economics
 from app.domain.entities import BranchProfile, SkuEconomics
 from app.ml.features import FeatureRow
 from app.optimizer.fallback import CascadingOrderSolver
@@ -91,10 +91,18 @@ class ThreeVariantPlanner:
                 frow = feat_by_sku.get(sku.sku_id)
                 dow_mean = frow.same_dow_mean_4w if frow is not None else 0.0
                 dow_max = frow.same_dow_max_4w if frow is not None else 0.0
-                guardrail_max = max(
-                    int(math.floor(2.5 * dow_max)),
-                    sku.display_min_qty + 2 * pack,
-                    int(math.ceil(max(quantile_demands[idx], default=0.0) * 1.5)) + 2,
+                is_cs = frow.cold_start_mode if frow is not None else False
+                proxy_max = (
+                    math.expm1(max(frow.features.get("subcat_roll_mean_14d", 0.0), 0.0))
+                    if frow is not None
+                    else 0.0
+                )
+                guardrail_max = compute_guardrail_max_qty(
+                    dow_max,
+                    sku.display_min_qty,
+                    pack,
+                    cold_start_mode=is_cs,
+                    fallback_proxy_max=proxy_max,
                 )
 
                 extra_g = (

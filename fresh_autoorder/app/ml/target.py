@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+from collections import defaultdict
 from dataclasses import dataclass
 
 from app.domain.entities import CanonicalDataset, DQReport
@@ -22,6 +23,7 @@ class TargetRow:
     log_target: float
     sample_weight: float
     is_stockout: bool
+    high_censoring: bool = False
 
 
 class TargetBuilder:
@@ -37,6 +39,7 @@ class TargetBuilder:
         late_stockout_weight: float = 0.80,
         early_stockout_weight: float = 0.45,
         markdown_hour: int = 21,
+        high_censoring_threshold: float = 0.35,
     ) -> None:
         self.m_cap = m_cap
         self.max_delivery_delay_min = max_delivery_delay_min
@@ -45,6 +48,7 @@ class TargetBuilder:
         self.late_stockout_weight = late_stockout_weight
         self.early_stockout_weight = early_stockout_weight
         self.markdown_hour = markdown_hour
+        self.high_censoring_threshold = high_censoring_threshold
 
     def build(
         self,
@@ -53,8 +57,27 @@ class TargetBuilder:
         profile_estimator: ProfileEstimatorPort,
     ) -> list[TargetRow]:
         """Build uncensored log-demand targets and confidence weights."""
+        try:
+            md_hour = int(dataset.branch.markdown_at.split(":", 1)[0])
+        except (ValueError, IndexError):
+            md_hour = self.markdown_hour
+
+        sku_totals: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+        sorted_facts = sorted(dataset.facts, key=lambda f: (f.date, f.sku_id))
+        for fact in sorted_facts:
+            if fact.store_open and fact.qty_received > 0:
+                sku_totals[fact.sku_id][0] += 1
+                if fact.is_stockout:
+                    sku_totals[fact.sku_id][1] += 1
+
+        high_cens_skus = {
+            sid
+            for sid, (n_tot, n_so) in sku_totals.items()
+            if n_tot >= 14 and (n_so / n_tot) > self.high_censoring_threshold
+        }
+
         rows: list[TargetRow] = []
-        for fact in sorted(dataset.facts, key=lambda f: (f.date, f.sku_id)):
+        for fact in sorted_facts:
             sku = dataset.skus.get(fact.sku_id)
             if sku is None:
                 continue
@@ -66,14 +89,15 @@ class TargetBuilder:
                 and fact.date >= sku.launch_date
                 and fact.sku_id not in dq_report.blocked_sku_ids
             )
-            sales = float(fact.qty_sold_daytime)
+            sales = float(max(0, fact.qty_sold_daytime))
             if not fact.is_stockout or sales <= 0.0:
                 d_hat = sales
                 weight = self.clean_weight
-            elif (
-                fact.last_sale_hour is not None
-                and fact.last_sale_hour < self.markdown_hour - 1.0
-            ):
+            elif fact.last_sale_hour is None:
+                # Daily-only fallback without intraday hour: mild uplift, low weight.
+                d_hat = 1.05 * sales
+                weight = self.early_stockout_weight
+            elif fact.last_sale_hour < md_hour - 1.0:
                 wh = max(
                     profile_estimator.share_at(fact.sku_id, fact.last_sale_hour),
                     1.0 / self.m_cap,
@@ -85,6 +109,7 @@ class TargetBuilder:
                     else self.early_stockout_weight
                 )
             else:
+                # Stockout in final hour before markdown: mild 5% uplift only.
                 d_hat = 1.05 * sales
                 weight = self.late_stockout_weight
 
@@ -93,11 +118,12 @@ class TargetBuilder:
                     date=fact.date,
                     sku_id=fact.sku_id,
                     is_valid_target=valid,
-                    qty_sold_daytime=fact.qty_sold_daytime,
+                    qty_sold_daytime=max(0, fact.qty_sold_daytime),
                     uncensored_demand=round(d_hat, 4),
                     log_target=math.log1p(d_hat),
                     sample_weight=weight if valid else 0.0,
                     is_stockout=fact.is_stockout,
+                    high_censoring=(fact.sku_id in high_cens_skus),
                 )
             )
         return rows

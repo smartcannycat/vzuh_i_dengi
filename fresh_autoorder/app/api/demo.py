@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
@@ -11,13 +10,6 @@ from fastapi import APIRouter, Request  # type: ignore[import-not-found]
 from fastapi.responses import HTMLResponse  # type: ignore[import-not-found]
 
 _PLAYGROUND_PATH = Path(__file__).resolve().parent / "static" / "playground.html"
-
-
-def _resolve_fva_dir(container: Any) -> Path:
-    raw = os.environ.get("ML_FVA_DIR")
-    if raw:
-        return Path(raw)
-    return container.settings.artifacts_dir.parent
 
 
 def build_demo_router() -> APIRouter:
@@ -32,7 +24,7 @@ def build_demo_router() -> APIRouter:
     @router.get("/api/v1/demo/summary")
     async def demo_summary(request: Request) -> dict[str, Any]:
         c = request.app.state.container
-        fva_dir = _resolve_fva_dir(c)
+        fva_dir: Path = c.settings.fva_dir
         synth_dir = c.settings.data_dir / "synthetic"
         scenarios_available = [
             name

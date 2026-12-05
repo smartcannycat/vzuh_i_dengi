@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 from fastapi import APIRouter, Header, Request  # type: ignore[import-not-found]
 
 from app.api.v1.schemas import (
+    BatchRunRequest,
     CalibrateRefreshRequest,
     FeedbackOverrideRequest,
     ForecastPredictRequest,
@@ -17,23 +19,33 @@ from app.api.v1.schemas import (
     ScenariosGenerateRequest,
     TrainTriggerRequest,
 )
+from app.core.errors import InvalidConfigurationError
 from app.infrastructure.config_loader import load_branch_profile
 
 
 def _resolve_source_dir(container: Any, raw_source: str | None) -> Path:
-    """Resolve user-provided or default synthetic directory cleanly inside Docker."""
-    data_dir: Path = container.settings.data_dir
+    """Resolve data directory safely, blocking Path Traversal outside data_dir."""
+    data_dir: Path = container.settings.data_dir.resolve()
     if not raw_source or not raw_source.strip():
-        return data_dir / "synthetic" / "base"
-    if raw_source.strip() in {"base", "weak", "strong"}:
-        return data_dir / "synthetic" / raw_source.strip()
-    candidate = Path(raw_source)
-    if candidate.exists():
-        return candidate
-    cleaned = raw_source.replace("\\", "/").lstrip("./")
-    if cleaned.startswith("data/"):
-        cleaned = cleaned[len("data/") :]
-    return data_dir / cleaned
+        candidate = data_dir / "synthetic" / "base"
+    elif raw_source.strip() in {"base", "weak", "strong"}:
+        candidate = data_dir / "synthetic" / raw_source.strip()
+    else:
+        norm = raw_source.strip().replace("\\", "/")
+        while norm.startswith("./"):
+            norm = norm[2:]
+        if norm.startswith("data/"):
+            norm = norm[len("data/") :]
+        raw_path = Path(norm)
+        candidate = raw_path if raw_path.is_absolute() else (data_dir / raw_path)
+
+    resolved = candidate.resolve()
+    if not resolved.is_relative_to(data_dir):
+        raise InvalidConfigurationError(
+            f"source_dir must stay inside data_dir: {raw_source!r}",
+            details={"data_dir": str(data_dir)},
+        )
+    return resolved
 
 
 async def _get_ingested(
@@ -44,10 +56,10 @@ async def _get_ingested(
     data_version: str | None = None,
     force_refresh: bool = False,
 ) -> Any:
-    """Cache loaded CanonicalDataset per (source_path, dish_routes) for fast UI."""
+    """Cache loaded CanonicalDataset per (source_path, dish_routes)."""
     resolved = _resolve_source_dir(container, source_dir)
     routes_key = tuple(sorted((dish_routes or {}).items()))
-    cache_key = (str(resolved.resolve()), routes_key)
+    cache_key = (str(resolved), routes_key)
     if not force_refresh and cache_key in container.dataset_cache:
         return container.dataset_cache[cache_key]
     branch = load_branch_profile(container.settings.branch_config_path)
@@ -148,7 +160,50 @@ def build_v1_router() -> APIRouter:
             payload.model_dump(mode="json"),
             idempotency_key=idempotency_key,
             model_version=payload.model_version,
+            dq_report=ing.dq_report,
         )
+
+    @router.post("/orders/batch-run")
+    async def batch_run_orders(
+        payload: BatchRunRequest, request: Request
+    ) -> dict[str, Any]:
+        c = request.app.state.container
+        ing = await _get_ingested(c, payload.source_dir)
+        results: list[dict[str, Any]] = []
+        failures: list[dict[str, str]] = []
+        for idx, bid in enumerate(payload.branch_ids):
+            try:
+                req_dict = {
+                    "branch_id": bid,
+                    "order_date": payload.order_date.isoformat(),
+                    "delivery_date": payload.delivery_date.isoformat(),
+                    "mode": payload.mode,
+                    "dry_run": payload.dry_run,
+                    "include_shap": payload.include_shap,
+                }
+                idem = None if payload.dry_run else f"batch-{uuid.uuid4()}-{idx}"
+                res = await c.order_service.calculate_orders(
+                    ing.dataset,
+                    req_dict,
+                    idempotency_key=idem,
+                    dq_report=ing.dq_report,
+                )
+                results.append(
+                    {
+                        "branch_id": bid,
+                        "run_id": res["run_id"],
+                        "solver_status": res["solver_status"],
+                        "variants": res["variants"],
+                    }
+                )
+            except Exception as exc:
+                failures.append({"branch_id": bid, "error": str(exc)})
+        return {
+            "batch_id": str(uuid.uuid4()),
+            "status": "COMPLETED" if not failures else "PARTIAL_FAILURE",
+            "results": results,
+            "failures": failures,
+        }
 
     @router.post("/scenarios/generate")
     async def generate_scenarios(
@@ -162,6 +217,7 @@ def build_v1_router() -> APIRouter:
             ing.dataset,
             payload.model_dump(mode="json"),
             model_version=payload.model_version,
+            dq_report=ing.dq_report,
         )
 
     @router.post("/forecast/predict")
@@ -176,6 +232,7 @@ def build_v1_router() -> APIRouter:
             ing.dataset,
             payload.model_dump(mode="json"),
             model_version=payload.model_version,
+            dq_report=ing.dq_report,
         )
 
     @router.get("/runs/{run_id}")

@@ -16,16 +16,26 @@ class ServiceSettings:
     config_dir: Path
     data_dir: Path
     artifacts_dir: Path
+    fva_dir: Path
     branch_config_name: str
     postgres_host: str
     postgres_port: int
     postgres_db: str
     postgres_user: str
     postgres_password: str
+    api_token: str | None = None
+    backend_contract: str = "v1_legacy"
+    use_postgres: bool = False
 
     @classmethod
     def from_env(cls) -> ServiceSettings:
         """Build settings from environment variables with local defaults."""
+        contract = os.environ.get("ML_BACKEND_CONTRACT", "v1_legacy").strip()
+        if contract not in {"v1_legacy", "v2_target"}:
+            contract = "v1_legacy"
+        raw_pg = os.environ.get("ML_USE_POSTGRES", "false").strip().lower()
+        use_pg = raw_pg in {"1", "true", "yes"}
+        raw_tok = os.environ.get("ML_API_TOKEN", "").strip()
         return cls(
             config_dir=Path(
                 os.environ.get("ML_CONFIG_DIR", str(_DEFAULT_ROOT / "configs"))
@@ -34,7 +44,13 @@ class ServiceSettings:
                 os.environ.get("ML_DATA_DIR", str(_DEFAULT_ROOT.parent / "data"))
             ),
             artifacts_dir=Path(
-                os.environ.get("ML_ARTIFACTS_DIR", str(_DEFAULT_ROOT / "artifacts"))
+                os.environ.get(
+                    "ML_ARTIFACTS_DIR",
+                    str(_DEFAULT_ROOT / "artifacts" / "models"),
+                )
+            ),
+            fva_dir=Path(
+                os.environ.get("ML_FVA_DIR", str(_DEFAULT_ROOT / "artifacts"))
             ),
             branch_config_name=os.environ.get(
                 "ML_BRANCH_CONFIG", "branch_tukhachevskogo.yaml"
@@ -44,9 +60,20 @@ class ServiceSettings:
             postgres_db=os.environ.get("ML_POSTGRES_DB", "fresh_autoorder"),
             postgres_user=os.environ.get("ML_POSTGRES_USER", "fresh_autoorder"),
             postgres_password=os.environ.get("ML_POSTGRES_PASSWORD", ""),
+            api_token=raw_tok or None,
+            backend_contract=contract,
+            use_postgres=use_pg,
         )
 
     @property
     def branch_config_path(self) -> Path:
         """Return resolved path to active branch YAML profile."""
         return self.config_dir / self.branch_config_name
+
+    @property
+    def database_url(self) -> str:
+        """Return async SQLAlchemy PostgreSQL connection URI."""
+        return (
+            f"postgresql+asyncpg://{self.postgres_user}:{self.postgres_password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )

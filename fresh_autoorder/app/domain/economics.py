@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.core.errors import EconomicsValidationError
@@ -166,4 +167,26 @@ def compute_sku_economics(
         co_rub=kopecks_to_rub_str(co_kopecks),
         salvage_rub=kopecks_to_rub_str(salvage_kopecks),
         critical_quantile=round(q_star, 6),
+    )
+
+
+def compute_guardrail_max_qty(
+    same_dow_max_4w: float,
+    display_min_qty: int,
+    pack_size: int,
+    *,
+    cold_start_mode: bool = False,
+    fallback_proxy_max: float = 0.0,
+    max_mult: float = 2.5,
+) -> int:
+    """Compute hard upper order guardrail without self-expanding outlier chase."""
+    pack = max(1, pack_size)
+    if not cold_start_mode and same_dow_max_4w > 0.0:
+        base_ref = same_dow_max_4w
+    else:
+        base_ref = max(same_dow_max_4w, fallback_proxy_max, 2.0)
+    return max(
+        int(math.floor(max_mult * base_ref)),
+        max(0, display_min_qty) + 2 * pack,
+        2 * pack,
     )

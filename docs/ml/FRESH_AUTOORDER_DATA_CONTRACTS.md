@@ -141,13 +141,14 @@
 
 ### 5.1. Общие заголовки, идемпотентность и коды ошибок
 
-- **Заголовки:** `Authorization: Bearer <token>`, `X-Request-ID` (UUID).
+- **Заголовки:** опциональный `Authorization: Bearer <token>` (при заданном `ML_API_TOKEN`), `X-Request-ID` (UUID, автоматически генерируется и возвращается в ответе).
 - **`Idempotency-Key` и `dry_run` / `force_recalculate`:**
   - `Idempotency-Key` обязателен для мутирующих `POST` с `dry_run = false`.
   - При `dry_run = true` (What-If / превью) запись в `forecast_runs` / `forecast_items` не выполняется и `Idempotency-Key` **не требуется**.
-  - Повторный запрос с тем же `Idempotency-Key` и совпадающим телом возвращает сохранённый результат (`200 OK`); с отличающимся телом — `409 Conflict`. При `force_recalculate = true` должен передаваться новый `Idempotency-Key`.
-- **Внутренние пробы сервиса:** `/health/live`, `/health/ready`, `/metrics` работают на порту ML-контейнера (`:8001`) и не пересекаются с `/api/health` Django.
-- **Коды ответов:** `200 OK`, `202 Accepted`, `400 Bad Request`, `401/403`, `409 Conflict`, `422 Unprocessable Entity` (с полем `dq_violations`), `503 Service Unavailable`.
+  - Повторный запрос с тем же `Idempotency-Key` и совпадающим телом возвращает сохранённый результат (`200 OK`); с отличающимся телом — `409 Conflict`. При `force_recalculate = true` должен передаваться новый `Idempotency-Key` (повторный ключ отклоняется с `409 Conflict`).
+  - Передача `source_dir` с попыткой выхода за пределы `data_dir` (Path Traversal) отклоняется с `400 Bad Request` (`INVALID_CONFIGURATION`).
+- **Внутренние пробы сервиса:** `/health/live`, `/health/ready` (проверяет подключение к `ml-db` через `ping()` и возвращает `503` при сбое БД), `/metrics` (Prometheus-формат) и Playground `/` + `/api/v1/demo/summary` работают на порту ML-контейнера (`:8001`) и не пересекаются с `/api/health` Django.
+- **Коды ответов:** `200 OK`, `400 Bad Request`, `401 Unauthorized`, `404 Not Found`, `409 Conflict`, `422 Unprocessable Entity` (с полем `details`), `503 Service Unavailable`.
 
 ### 5.2. Каталог эндпоинтов
 
@@ -155,15 +156,16 @@
 | --- | --- | --- |
 | `POST` | `/api/v1/ingest/batch` | Загрузка данных сценария `vzuh-synth` (через очищающий адаптер) или прямого 1С-батча + запуск `DQ-01..DQ-06` |
 | `POST` | `/api/v1/scenarios/generate` | Генерация **20 часовых сценариев спроса (`10:00–22:00`)** и 3 наборов порций (`lean`/`balance`/`stock`) в точном формате `backend/orders/models.py` (`Request`) |
-| `POST` | `/api/v1/orders/calculate` | Расчёт вариантов/оптимума MILP, квантилей и SHAP по `(branch_id, delivery_date)` с поддержкой `dry_run` и `economics_override`. **Не выбирает `recommended_id`** — рекомендацию определяет серверный `evaluate_orders()` |
+| `POST` | `/api/v1/orders/calculate` | Расчёт вариантов/оптимума MILP, квантилей и SHAP по `(branch_id, delivery_date)` с поддержкой `dry_run` и `economics_override` (`dict[sku_id, {price_kopecks, cost_kopecks, goodwill_penalty_kopecks}]`). **Не выбирает `recommended_id`** — рекомендацию определяет серверный `evaluate_orders()` |
 | `POST` | `/api/v1/forecast/predict` | Облегчённый ML-прогноз по `adapters.forecast` (дневной спрос, квантили, `availability_known`, `warnings`) |
-| `POST` | `/api/v1/orders/batch-run` | Асинхронный пакетный расчёт по филиалам |
+| `POST` | `/api/v1/orders/batch-run` | Последовательный пакетный расчёт по списку филиалов (`branch_ids`, с изоляцией сбоев в `failures`) |
 | `GET` | `/api/v1/runs/{run_id}` | Получение сохранённого расчёта, статусов MILP/Fallback, квантилей и SHAP |
 | `POST` | `/api/v1/feedback/overrides` | Пассивный приём факта ручной правки из Django (`branch_id`, `delivery_date`, `sku_id`, `system_qty`, `manual_qty`, `reason`) для расчёта FVA |
 | `POST` | `/api/v1/calibration/refresh` | Пересчёт сдвигов `CQR` на 30-дневном окне |
 | `POST` | `/api/v1/training/trigger` | Пересчёт $W(h)$, переобучение ансамбля и проверка `Champion vs Challenger` |
 | `GET` | `/api/v1/monitoring/metrics` | Агрегированные `NV_Loss`, `FVA`, `OSA vs q*`, `Override Rate`, статусы дрейфа |
-| `GET` | `/health/live`, `/health/ready`, `/metrics` | Внутренние пробы готовности контейнера ML-сервиса (`:8001`) |
+| `GET` | `/`, `/api/v1/demo/summary` | Веб-Playground UI и JSON-сводка артефактов бэктеста (`fva_{base,weak,strong}.json`) |
+| `GET` | `/health/live`, `/health/ready`, `/metrics` | Внутренние пробы готовности контейнера ML-сервиса и метрики Prometheus (`:8001`) |
 
 ### 5.3. Пример: `POST /api/v1/orders/calculate` (копейки/строки, без `recommended_variant`)
 
@@ -237,10 +239,10 @@
 
 ### 5.4. Пример: `POST /api/v1/scenarios/generate` (мост к `backend/orders/evaluate.py`)
 
-Возвращает структуру, напрямую валидную для `evaluate_orders(request)` (целые копейки, `interval_starts` с `10:00` до `21:00`, ровно 3 `options` и 20 `scenarios`):
-- Для новинок (`cold_start_mode == true` / `< 14` дн. истории) выставляется `availability_known: false`.
-- В день отмены вечерней скидки (`op_override == "no_evening_discount"`, т.е. `31.12`) адаптер принудительно выставляет **`discountable: false`** для всех блюд (и `co_kopecks = cost_kopecks`), так как `markdown_at` в `evaluate.py` фиксирован на `"21:00"`.
-- Округление вечерней скидки 50% (в т.ч. для 25 уценяемых блюд с нечётной ценой в копейках) опирается на уже реализованную в `backend/orders/evaluate.py` функцию `apply_discount_kopecks` / правило `(p + 1) // 2`.
+Поддерживает параметр **`backend_contract: "v1_legacy" | "v2_target"`** (по умолчанию управляется `ML_BACKEND_CONTRACT=v1_legacy` для совместимости с текущей веткой основного бэкенда):
+- **`v1_legacy`:** формирует словарь `dishes` со строгими ключами `backend/orders/validation.py` (без лишнего поля `availability_known`) и округляет нечётные в копейках цены уценяемых блюд вверх до ближайшего чётного (`p + (p % 2)`), чтобы пройти текущую валидацию `price_kopecks % 2 == 0` без правок `backend/orders/`. Оценка вечерней уценки на `21:00` опирается на исторический спрос после `21:00`.
+- **`v2_target`:** сохраняет точные нечётные `price_kopecks` (под правило `(p + 1) // 2`) и выставляет `availability_known: false` для новинок (`cold_start_mode == true` / `< 14` дн. истории).
+- В день отмены вечерней скидки (`op_override == "no_evening_discount"`, т.е. `31.12`) адаптер в обоих контрактах принудительно выставляет **`discountable: false`** для всех блюд (и `co_kopecks = cost_kopecks`), так как `markdown_at` в `evaluate.py` фиксирован на `"21:00"`.
 
 ```json
 {

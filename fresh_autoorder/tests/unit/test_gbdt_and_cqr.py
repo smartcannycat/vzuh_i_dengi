@@ -182,6 +182,13 @@ class GbdtCqrEvaluationTests(unittest.TestCase):
         )
         model.fit(train_feats, targets)
         self.assertNotIn("sku_id", model.encoder.cat_cols)
+        self.assertNotIn("same_dow_log_mean_4w", model.encoder.numeric_cols)
+
+        drivers = ForecastExplainer().explain_top_k(
+            model, train_feats[:2], target_quantiles=[0.85, 0.55], top_k=2
+        )
+        self.assertEqual(len(drivers), 2)
+        self.assertEqual(len(drivers[0]), 2)
 
         probe = feats[-1]
         base_anchor = math.log1p(6.0)

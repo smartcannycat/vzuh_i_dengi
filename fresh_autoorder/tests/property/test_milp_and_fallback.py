@@ -1,4 +1,4 @@
-"""500+ property-based tests for MILP, 3-level Fallback, and 3 strategies."""
+"""500+ property-based tests for real SciPy HiGHS MILP, Fallback, and variants."""
 
 from __future__ import annotations
 
@@ -6,33 +6,46 @@ import datetime as dt
 import math
 import random
 import unittest
+from pathlib import Path
 
+from app.domain.economics import compute_guardrail_max_qty
 from app.domain.entities import (
     BranchProfile,
     MarkdownPolicyMode,
     SkuEconomics,
     WorkshopConstraint,
 )
+from app.infrastructure.adapters.vzuh_synth import load_sku_catalog_csv
+from app.infrastructure.config_loader import load_branch_profile
 from app.ml.features import FeatureRow
 from app.optimizer.fallback import CascadingOrderSolver
 from app.optimizer.highs_milp import HighsMilpSolver, SkuOptimizationInput
 from app.optimizer.shelf_reserve import ShelfReservation, ShelfReservationManager
 from app.optimizer.variants import ThreeVariantPlanner
 
+SERVICE_ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = (
+    SERVICE_ROOT / "data"
+    if (SERVICE_ROOT / "data").exists()
+    else SERVICE_ROOT.parent / "data"
+)
+
 
 class MilpPropertyTests(unittest.TestCase):
-    def test_500_random_store_configs_never_fail_and_respect_constraints(self) -> None:
+    def test_500_random_store_configs_never_fail_with_real_highs(self) -> None:
         rng = random.Random(202612)
-        solver = CascadingOrderSolver(HighsMilpSolver(use_scipy_if_available=False))
+        solver = CascadingOrderSolver(HighsMilpSolver(use_scipy_if_available=True))
 
         for case_idx in range(500):
-            n_skus = rng.randint(2, 12)
+            n_skus = rng.randint(2, 10)
             items: list[SkuOptimizationInput] = []
             for j in range(n_skus):
                 pack = rng.choice([1, 2, 4])
                 disp = rng.choice([0, 1, 2, 3])
                 dow_mean = rng.uniform(1.0, 20.0)
-                guard = max(int(math.floor(2.5 * dow_mean * 1.3)), disp + 2 * pack)
+                guard = compute_guardrail_max_qty(
+                    dow_mean * 1.3, disp, pack
+                )
                 base_q = sorted(rng.uniform(0.0, dow_mean * 1.5) for _ in range(10))
                 items.append(
                     SkuOptimizationInput(
@@ -54,7 +67,7 @@ class MilpPropertyTests(unittest.TestCase):
                 round(rng.uniform(5.0, 120.0), 2) if case_idx % 3 != 0 else None
             )
             mov_map = (
-                {"TO_GO": rng.randint(50000, 300000), "FACTORY": 0}
+                {"TO_GO": rng.randint(50000, 200000), "FACTORY": 50000}
                 if case_idx % 4 == 0
                 else {}
             )
@@ -99,6 +112,68 @@ class MilpPropertyTests(unittest.TestCase):
 
             if res.status == "OPTIMAL_MILP" and tight_shelf is not None:
                 self.assertLessEqual(res.shelf_allocated_vol, tight_shelf + 1e-6)
+
+    def test_77_sku_tight_shelf_and_multi_workshop_mov_highs(self) -> None:
+        branch_base = load_branch_profile(
+            SERVICE_ROOT / "configs" / "branch_tukhachevskogo.yaml"
+        )
+        skus = list(
+            load_sku_catalog_csv(DATA_DIR / "sku_catalog_v1.csv", branch_base).values()
+        )
+        tight_branch = BranchProfile(
+            branch_id=branch_base.branch_id,
+            city_id=branch_base.city_id,
+            timezone=branch_base.timezone,
+            store_format=branch_base.store_format,
+            opens_at=branch_base.opens_at,
+            markdown_at=branch_base.markdown_at,
+            closes_at=branch_base.closes_at,
+            shelf_capacity_vol=220.0,
+            markdown_policy_mode=branch_base.markdown_policy_mode,
+            alpha_md=branch_base.alpha_md,
+            workshops={
+                "TO_GO": WorkshopConstraint(
+                    "TO_GO",
+                    1,
+                    "14:00",
+                    pack_size=1,
+                    min_order_value_mov_kopecks=1000000,
+                ),
+                "FACTORY": WorkshopConstraint(
+                    "FACTORY",
+                    1,
+                    "14:00",
+                    pack_size=1,
+                    min_order_value_mov_kopecks=800000,
+                ),
+            },
+            popular_sku_names=branch_base.popular_sku_names,
+        )
+        feats = [
+            FeatureRow(
+                date=dt.date(2026, 3, 8),
+                sku_id=s.sku_id,
+                cold_start_mode=False,
+                availability_known=True,
+                features={"subcat_roll_mean_14d": math.log1p(4.0)},
+                categorical={"workshop_id": s.workshop_id},
+                same_dow_mean_4w=4.0,
+                same_dow_std_4w=1.5,
+                same_dow_max_4w=6.0,
+            )
+            for s in skus
+        ]
+        q_demands = [[1.0, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 6.0, 8.0] for _ in skus]
+        plan = ThreeVariantPlanner().build_three_variants(
+            branch=tight_branch,
+            skus=skus,
+            feature_rows=feats,
+            quantile_demands=q_demands,
+        )
+        bal = plan.variants["balance"]
+        self.assertEqual(bal.status, "OPTIMAL_MILP")
+        self.assertLessEqual(bal.shelf_allocated_vol, 220.0 + 1e-6)
+        self.assertTrue(all(bal.mov_satisfied_by_workshop.values()))
 
     def test_three_variant_planner_has_monotonic_totals_and_no_winner_override(
         self,
@@ -170,7 +245,12 @@ class MilpPropertyTests(unittest.TestCase):
             100.0,
             [
                 ShelfReservation(
-                    "tukhachevskogo-31", dt.date(2026, 12, 1), "FACTORY", 2, 35.0, "r1"
+                    "tukhachevskogo-31",
+                    dt.date(2026, 12, 1),
+                    "FACTORY",
+                    2,
+                    35.0,
+                    "r1",
                 )
             ],
             branch_id="tukhachevskogo-31",

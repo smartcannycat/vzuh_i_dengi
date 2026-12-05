@@ -42,17 +42,20 @@
 4. **Восстановление и веса:**
    - чистые дни $\to \hat{D} = S$, `weight = 1.0`;
    - поздний стоп-лист ($W(h_{\text{last}}) \ge 0{,}70$) $\to \hat{D} = \min(S / W(h_{\text{last}}),\ 2{,}0 \cdot S)$, `weight = 0.8`;
-   - ранний стоп-лист ($W(h_{\text{last}}) < 0{,}50$) $\to$ ограничение $M_{\text{cap}} = 2{,}0$, `weight = 0.45`.
-   - При доле дней со стоп-листом по SKU $> 35\%$ поддерживается переключение на `Censored Pinball Loss`.
+   - ранний стоп-лист ($W(h_{\text{last}}) < 0{,}50$) $\to$ ограничение $M_{\text{cap}} = 2{,}0$, `weight = 0.45`;
+   - если день отмечен `is_stockout = True`, но `last_sale_hour >= markdown_at - 1.0` или `last_sale_hour is None` при $S > 0$, применяется консервативный множитель `1.05 * S`, `weight = 0.85`.
+   - При доле дней со стоп-листом по SKU $> 35\%$ (`high_censoring = True`) образцы верхних квантилей ($\tau \ge 0{,}75$) получают повышенный вес (`1.25x`), снижающий систематическую недооценку хвоста.
 5. **Таргет:** $z = \ln(1 + \hat{D})$. Никакого клиппинга или округления до инференса.
 
 ### Шаг 2. Признаки без утечек и обработка новинок
 
-- **Ядро V1 (база):**
-  - Категориальные: `sku_id`, `workshop_id` (`dept`), `subcat` (13 групп), `price_tier`, `sku_thermal_profile`, `evening_discount_50`.
-  - Лаги по $z = \ln(1 + \hat{D})$ со сдвигом **строго $\ge \text{LT}_{\text{safe}}$** (`LT_safe = 2` при `LT = 1, cut_off = 14:00`): `lag_2`, `lag_3`, `lag_7`, `lag_14`, `lag_21`, `lag_28`, `same_dow_{mean,std,max,iqr}_4w`, `roll_{mean,std}_14d`, `trend_7_28`, `roll_stockout_rate_28d`.
+- **Ядро V1 (база + `Anchor-Residual`):**
+  - В обучении `QuantileGridModel` используется остаточный якорь (`use_residual_anchor = True`): деревья предсказывают поправку $r = z - \ln(1 + \mu_{\text{dow4w}})$, а `sku_id` и `same_dow_log_mean_4w` исключены из дерева признаков, что исключает обнуление новых SKU и пропорционально масштабирует прогноз под уровень базового спроса. Добавлен признак `trend_vs_anchor = roll_mean_14d - anchor_mean`, `sku_age_days` ограничен сверху `90` днями.
+  - Категориальные в деревьях: `workshop_id` (`dept`), `subcat` (13 групп), `price_tier`, `sku_thermal_profile`, `evening_discount_50`.
+  - Лаги по $z = \ln(1 + \hat{D})$ со сдвигом **строго $\ge \text{LT}_{\text{safe}}$** (`LT_safe = 2` при `LT = 1, cut_off = 14:00`): `lag_2`, `lag_3`, `lag_7`, `lag_14`, `lag_21`, `lag_28`, `same_dow_log_{std,max,iqr}_4w`, `roll_{mean,std}_14d`, `trend_7_28`, `trend_vs_anchor`, `roll_stockout_rate_28d`.
   - Иерархические агрегаты ($\ge \text{LT}_{\text{safe}}$): скользящее среднее `subcat` и `workshop_id`.
   - Промо и цена: `promo_type` (явно разделяет `price_cut_sku`, `dish_of_day_30`, `basket_threshold_gift`), `promo_discount_pct`, `promo_cooldown`, `cannibalization_group_promo`, `ln(1 + unit_price_rub)`.
+  - Онлайн-инференс `T+1`: `LeakageSafeFeatureStore.build_matrix(..., target_dates=...)` строит матрицу признаков для будущих дат поставки без строк `fact_daily_1c` (при отсутствии календарной записи на ближайшем горизонте `<= 14` дн. используется нейтральный fallback-календарь).
 - **Контекст V2 (проверяется через FVA):**
   - Календарь: `dow`, `is_weekend`, `is_working_day_transfer`, `doy_sin/cos`, `holiday_tier`, `holiday_phase`, `op_override`, вычисленный `is_maslenitsa`.
   - Выплаты: `income_window`, `payout_intensity_index`, `is_shifted_payday_friday`, `days_since_major_payout`.
@@ -64,28 +67,35 @@
 
 ### Шаг 3. Архитектура GBDT и регуляризация квантилей
 
-Рекомендуется **LightGBM** (`objective="quantile"`, `alpha=tau`) как основной движок и **CatBoost** (`Quantile:alpha=tau`) как претендент в `Champion vs Challenger`. Гиперпараметры разделены на два пресета:
+Рекомендуется **LightGBM** (`objective="quantile"`, `alpha=tau`, сетка из **20 квантилей** $\tau_s = (s - 0{,}5)/20$, $s=1\dots 20$) как основной движок и **CatBoost** (`Quantile:alpha=tau`) как претендент в `Champion vs Challenger`. Гиперпараметры разделены на два пресета:
 
 | Группа квантилей | Пресет LightGBM (ориентир для ~58 тыс. строк) | Зачем так |
 | --- | --- | --- |
 | **Середина ($\tau \in [0{,}25;\ 0{,}75]$)** | `num_leaves=31`, `max_depth=6`, `min_child_samples=40`, `colsample_bytree=0.8`, `subsample=0.8`, `reg_lambda=2.0`, `learning_rate=0.03` | Хорошо ловит нелинейности праздников, промо и термопрофилей |
-| **Хвосты ($\tau \in \{0{,}05,\ 0{,}15,\ 0{,}85,\ 0{,}95\}$)** | `num_leaves=15`, `max_depth=5`, `min_child_samples=80`, `colsample_bytree=0.75`, `reg_lambda=5.0`, `learning_rate=0.03` | Запрещает деревьям запоминать единичные выбросы $Z_t$ или шумовые `organic_mention` в хвостах |
+| **Хвосты ($\tau < 0{,}25$ и $\tau > 0{,}75$)** | `num_leaves=15`, `max_depth=5`, `min_child_samples=80`, `colsample_bytree=0.75`, `reg_lambda=5.0`, `learning_rate=0.03` | Запрещает деревьям запоминать единичные выбросы $Z_t$ или шумовые `organic_mention` в хвостах |
 
-После инференса применяется построчная **изотоническая сортировка (`np.sort`)**.
+После инференса применяется построчная **изотоническая сортировка (`np.sort`)**, а SHAP (`ForecastExplainer`) для каждого SKU считается на ближайшем к экономическому оптимуму $q^*_i$ квантиле.
 
 ### Шаг 4. Калибровка CQR на одном филиале
 
-1. `Calibration` = последние **30 валидных дней** строго после `Train`.
-2. Логарифмические остатки $r_{i,t}^{(\tau)} = z_{i,t} - \hat{z}_{i,t}^{(\tau)}$ и сдвиг $\Delta_{\text{CQR},\tau}$ с весами `sample_weight` и конечной поправкой.
-3. **Стратификация на 1 точке (`tukhachevskogo-31`):** сравниваются глобальный сдвиг, стратификация по `workshop_id` (`TO_GO` vs `FACTORY`) и по `price_tier` ($\ge 200$ наблюдений в страте).
+1. `Calibration` = скользящее окно **30 валидных дней** строго $\le t - \text{LT}_{\text{safe}}$ (`_rolling_cqr_predict_test` на бэктесте и `/api/v1/calibration/refresh` в проде).
+2. Симметричные логарифмические остатки: для $\tau \ge 0{,}5$ берётся $r = z - \hat{z}^{(\tau)}$ (с квантилем $(\tau(n_{\text{eff}}+1))/n_{\text{eff}}$), для нижних хвостов $\tau < 0{,}5$ — обратный квантиль с конечной поправкой $(\tau(n_{\text{eff}}+1)-1)/n_{\text{eff}}$.
+3. **Стратификация (`resolve_cqr_stratum`):** новинки с `sku_age_days < 28` выделяются в отдельную страту **`COLD_START`** (`>= 60` наблюдений), остальные строки стратифицируются по `workshop_id` (`TO_GO` vs `FACTORY`) с fallback на глобальный сдвиг.
 4. Обратный перевод: $\hat{D}_{i,\tau} = \max(\exp(\hat{z}_{i,\tau} + \Delta_{\text{CQR},\tau}) - 1,\ 0)$.
 
-### Шаг 5. Схема валидации и ступенчатая лестница FVA
+### Шаг 5. Схема валидации, FVA-результаты и отбор блоков V2
 
-- `2024-01-01 .. 2025-12-31` — пространство для `Warmup` + `Train` + `Calibration` + `Rolling-Origin CV` (все эксперименты с фичами и пресетами делаются здесь).
-- `2026-01-01 .. 2026-12-31` — **строгий holdout**.
-- **Лестница FVA (`L0..L8`) на всех 3 мирах (`weak`, `base`, `strong`):** `AS-IS` $\to$ `Baseline (4w DOW)` $\to$ `GBDT Core` $\to$ `+Календарь/Масленица` $\to$ `+Выплаты` $\to$ `+Погода` $\to$ `+SMM/Новизна` $\to$ `+CQR` $\to$ `+HiGHS MILP`.
-- **Критерий включения фичи:** блок V2 остаётся в финальной модели **только если** улучшает `Total NV_Loss` на `base` и `strong` и **не ухудшает** на `weak`.
+- `2024-01-01 .. 2025-12-31` — пространство для `Warmup` (31 день) + `Train` + `Calibration` + `Rolling-Origin CV` (`Q2/Q3/Q4 2025`).
+- `2026-01-01 .. 2026-12-31` — **строгий holdout** (22 667 строк).
+- **Эмпирические результаты абляции V2 на 20 квантилях (симуляция `vzuh-synth`, не реальные чеки филиала):**
+  - `L4 (+Paydays)` улучшает все 3 мира (`-0.21%` base, `-0.45%` weak, `-0.65%` strong).
+  - `L6 (+SMM & Novelty)` стабильно улучшает все 3 мира (`-0.08%` base, `-0.16%` weak, `-0.20%` strong).
+  - `L3 (+Calendar)` даёт выигрыш на `strong` (`-0.21%`), нейтрален на `base` (`+0.02%`) и шумит на `weak` (`+0.71%`).
+  - `L5 (+Weather)` вносит умеренный шум на `weak`/`strong` (`+0.41%` / `+0.52%`) из-за шума $T+1$ метеопрогноза; оба блока требуют повторного отбора на реальных данных пилота.
+  - Итоговый каскад **L8 (`+Rolling 30d CQR + HiGHS MILP`)** уверенно проходит все критерии Go/No-Go на всех 3 синтетических мирах:
+    - `base`: `6 396 080.41 ₽` (`-29.33%` vs AS-IS, **`-8.87%` vs Baseline**, экономия `+622 585.06 ₽`, `|OSA - q*| = 3.12 pp`, `0` нарушений);
+    - `weak`: `6 050 940.08 ₽` (`-29.60%` vs AS-IS, **`-10.03%` vs Baseline**, `|OSA - q*| = 2.90 pp`, `0` нарушений);
+    - `strong`: `6 458 128.48 ₽` (`-30.34%` vs AS-IS, **`-9.97%` vs Baseline**, `|OSA - q*| = 3.22 pp`, `0` нарушений).
 
 ---
 

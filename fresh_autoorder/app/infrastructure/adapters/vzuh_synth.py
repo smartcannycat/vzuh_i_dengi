@@ -59,6 +59,18 @@ def _to_date(val: Any) -> dt.date:
     return dt.date.fromisoformat(str(val).strip())
 
 
+def _to_int_or_sentinel(val: Any, sentinel: int = -1) -> int:
+    if val is None:
+        return sentinel
+    raw = str(val).strip()
+    if raw == "" or raw.lower() in {"null", "none", "nan"}:
+        return sentinel
+    try:
+        return int(float(raw))
+    except ValueError:
+        return sentinel
+
+
 def _to_opt_float(val: Any) -> float | None:
     if val is None:
         return None
@@ -264,8 +276,10 @@ class VzuhSynthAdapter:
             day = _to_date(row["date"])
             cal = calendar.get(day)
             op_ov = cal.op_override if cal is not None else "none"
-            q_full = int(row["qty_full_price"])
-            q_promo = int(row["qty_promo"])
+            q_full = _to_int_or_sentinel(row.get("qty_full_price"))
+            q_promo = _to_int_or_sentinel(row.get("qty_promo"))
+            q_day = -1 if (q_full < 0 or q_promo < 0) else (q_full + q_promo)
+            reason = str(row.get("writeoff_reason_code") or "EXPIRED").strip()
             facts.append(
                 DailyFactRecord(
                     date=day,
@@ -283,26 +297,26 @@ class VzuhSynthAdapter:
                         row["cannibalization_group_promo"]
                     ),
                     smm_event_type=str(row["smm_event_type"]),
-                    qty_ordered=int(row["qty_ordered"]),
-                    qty_received=int(row["qty_received"]),
-                    discrepancy=int(row["discrepancy"]),
-                    delivery_delay_min=int(row["delivery_delay_min"]),
+                    qty_ordered=_to_int_or_sentinel(row.get("qty_ordered")),
+                    qty_received=_to_int_or_sentinel(row.get("qty_received")),
+                    discrepancy=int(row.get("discrepancy") or 0),
+                    delivery_delay_min=int(row.get("delivery_delay_min") or 0),
                     qty_full_price=q_full,
                     qty_promo=q_promo,
-                    qty_sold_daytime=q_full + q_promo,
-                    qty_markdown_50=int(row["qty_markdown_50"]),
+                    qty_sold_daytime=q_day,
+                    qty_markdown_50=_to_int_or_sentinel(row.get("qty_markdown_50")),
                     revenue_kopecks=rub_to_kopecks(float(row["revenue_rub"])),
                     loyalty_discount_kopecks=rub_to_kopecks(
                         float(row["loyalty_discount_rub"])
                     ),
                     discount_kopecks=rub_to_kopecks(float(row["discount_rub"])),
-                    qty_writeoff=int(row["qty_writeoff"]),
+                    qty_writeoff=_to_int_or_sentinel(row.get("qty_writeoff")),
                     cost_writeoff_kopecks=rub_to_kopecks(
                         float(row["cost_writeoff_rub"])
                     ),
                     is_stockout=_to_bool(row["is_stockout"]),
                     last_sale_hour=_to_opt_float(row.get("last_sale_hour")),
-                    writeoff_reason_code="EXPIRED",
+                    writeoff_reason_code=reason or "EXPIRED",
                 )
             )
 
