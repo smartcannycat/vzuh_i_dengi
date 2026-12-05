@@ -25,8 +25,15 @@ class DailyPlanTaskAndCommandTests(TestCase):
         first_summary = prepare_daily_plans_for_all_branches(as_of_iso=as_of_iso)
         second_summary = prepare_daily_plans_for_all_branches(as_of_iso=as_of_iso)
 
-        self.assertEqual(first_summary, {"processed": 1, "created": 1, "existing": 0})
-        self.assertEqual(second_summary, {"processed": 1, "created": 0, "existing": 1})
+        base = {
+            "processed": 1,
+            "calculated": 0,
+            "drafts_ready": 0,
+            "unpublished": {},
+            "unavailable": {self.branch.code: "missing_order_profile"},
+        }
+        self.assertEqual(first_summary, {**base, "created": 1, "existing": 0})
+        self.assertEqual(second_summary, {**base, "created": 0, "existing": 1})
 
     def test_celery_task_rejects_naive_timestamp(self) -> None:
         with self.assertRaises(ValueError):
@@ -41,6 +48,7 @@ class DailyPlanTaskAndCommandTests(TestCase):
             as_of=as_of_iso,
             branch=self.branch.code,
             stdout=first_out,
+            stderr=StringIO(),
         )
         self.assertIn("1 created, 0 existing", first_out.getvalue())
 
@@ -50,6 +58,7 @@ class DailyPlanTaskAndCommandTests(TestCase):
             as_of=as_of_iso,
             branch=self.branch.code,
             stdout=second_out,
+            stderr=StringIO(),
         )
         self.assertIn("0 created, 1 existing", second_out.getvalue())
 

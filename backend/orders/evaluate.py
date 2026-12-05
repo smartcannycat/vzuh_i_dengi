@@ -105,12 +105,17 @@ def _evaluate_dish(
         else 0
     )
     has_markdown = discount_bps > 0
+    available_from = dish.get("available_from", times[0])
     for scenario in scenarios:
         remaining = quantity
         unmet = 0
         first = None
         for t, demand in zip(times, scenario["demand"][dish["sku"]], strict=True):
-            sold = min(demand, remaining) if t < dish["expires_at"] else 0
+            sold = (
+                min(demand, remaining)
+                if available_from <= t < dish["expires_at"]
+                else 0
+            )
             remaining -= sold
             if t < MARKDOWN_AT and demand > sold:
                 if first is None:
