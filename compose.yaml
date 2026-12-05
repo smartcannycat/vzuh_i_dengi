@@ -9,7 +9,9 @@ x-backend-common: &backend-common
     POSTGRES_DB: ${POSTGRES_DB}
     POSTGRES_USER: ${POSTGRES_USER}
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+    CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://:${REDIS_PASSWORD:-local-development-only}@redis:6379/0}
+    ML_SERVICE_URL: ${ML_SERVICE_URL:-}
+    ML_API_TOKEN: ${ML_API_TOKEN:-local-dev-ml-token}
   volumes:
     - ./backend:/app/backend
     - ./data:/app/data:ro
@@ -19,11 +21,15 @@ services:
     <<: *backend-common
     command: ["python", "-m", "django", "migrate", "--noinput"]
     restart: "no"
+    networks:
+      - backend_net
     depends_on:
       db:
         condition: service_healthy
   web:
     build: ./frontend
+    networks:
+      - frontend_net
     depends_on:
       api:
         condition: service_started
@@ -36,6 +42,22 @@ services:
   api:
     <<: *backend-common
     command: ["python", "-m", "django", "runserver", "0.0.0.0:8000"]
+    networks:
+      - frontend_net
+      - backend_net
+      - ml_net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -46,6 +68,9 @@ services:
   worker:
     <<: *backend-common
     command: ["celery", "-A", "backend.config", "worker", "--loglevel=info"]
+    networks:
+      - backend_net
+      - ml_net
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -62,6 +87,8 @@ services:
         "--loglevel=info",
         "--schedule=/tmp/celerybeat-schedule",
       ]
+    networks:
+      - backend_net
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -71,6 +98,8 @@ services:
     <<: *backend-common
     command: ["python", "-m", "django", "run_onec_worker", "--database-file", "/simulator/onec.sqlite"]
     restart: on-failure
+    networks:
+      - backend_net
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -79,6 +108,8 @@ services:
       - onec_data:/simulator
   db:
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    networks:
+      - backend_net
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Copy .env.example to .env}
       POSTGRES_USER: ${POSTGRES_USER:?Copy .env.example to .env}
@@ -92,12 +123,84 @@ services:
       - pgdata:/var/lib/postgresql/data
   redis:
     image: redis:7-alpine
+    networks:
+      - backend_net
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-local-development-only}
+    command: ["sh", "-ec", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 3s
       timeout: 3s
       retries: 20
+  ml-autoorder:
+    profiles: ["ml"]
+    build:
+      context: ./fresh_autoorder
+      dockerfile: Dockerfile
+    networks:
+      - ml_net
+      - ml_db_net
+    environment:
+      ML_POSTGRES_HOST: ml-db
+      ML_POSTGRES_PORT: 5432
+      ML_POSTGRES_DB: ${ML_POSTGRES_DB:-fresh_autoorder}
+      ML_POSTGRES_USER: ${ML_POSTGRES_USER:-fresh_autoorder}
+      ML_POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:-local-development-only}
+      ML_USE_POSTGRES: "true"
+      ML_BACKEND_CONTRACT: "v2_target"
+      ML_API_TOKEN: ${ML_API_TOKEN:-local-dev-ml-token}
+      ML_CONFIG_DIR: /app/configs
+      ML_DATA_DIR: /app/data
+      ML_ARTIFACTS_DIR: /app/artifacts/models
+      ML_FVA_DIR: /app/artifacts
+    depends_on:
+      ml-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/ready', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 8s
+    ports:
+      - "127.0.0.1:${ML_API_PORT:-8001}:8001"
+    volumes:
+      - ./fresh_autoorder/alembic.ini:/app/alembic.ini:ro
+      - ./fresh_autoorder/app:/app/app
+      - ./fresh_autoorder/configs:/app/configs:ro
+      - ./fresh_autoorder/artifacts:/app/artifacts
+      - ./data:/app/data:ro
+  ml-db:
+    profiles: ["ml"]
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    networks:
+      - ml_db_net
+    environment:
+      POSTGRES_DB: ${ML_POSTGRES_DB:-fresh_autoorder}
+      POSTGRES_USER: ${ML_POSTGRES_USER:-fresh_autoorder}
+      POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:-local-development-only}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - ml_pgdata:/var/lib/postgresql/data
+
+networks:
+  frontend_net:
+  backend_net:
+  ml_net:
+  ml_db_net:
 
 volumes:
   pgdata:
   onec_data:
+  ml_pgdata:
