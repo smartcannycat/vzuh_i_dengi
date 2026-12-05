@@ -21,7 +21,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Prepare local settings
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          # Exercise the documented port override without exporting it to the shell.
+          echo 'WEB_PORT=6117' >> .env
       - name: Check tracked code in containers
         run: ./scripts/check-code all
       - name: Exercise Git hooks in a clean clone
