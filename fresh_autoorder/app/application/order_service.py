@@ -22,7 +22,7 @@ from app.core.errors import (
     InvalidConfigurationError,
     ResourceNotFoundError,
 )
-from app.domain.economics import compute_sku_economics
+from app.domain.economics import compute_lt_safe, compute_sku_economics
 from app.domain.entities import (
     BranchProfile,
     CalendarRecord,
@@ -59,17 +59,24 @@ def _estimate_evening_demand(
 
     by_sku: dict[str, list[int]] = defaultdict(list)
     by_subcat: dict[str, list[int]] = defaultdict(list)
+    lt_safe_by_ws = {
+        ws_id: compute_lt_safe(
+            ws.lead_time_days, ws.cut_off_time, dataset.branch.closes_at
+        )
+        for ws_id, ws in dataset.branch.workshops.items()
+    }
     min_date = target_date - dt.timedelta(days=56)
-    cutoff = target_date - dt.timedelta(days=1)
     for fact in dataset.facts:
+        sku_obj = dataset.skus.get(fact.sku_id)
+        lt_safe = lt_safe_by_ws.get(sku_obj.workshop_id, 2) if sku_obj else 2
+        cutoff_day = target_date - dt.timedelta(days=lt_safe)
         if (
-            min_date <= fact.date < cutoff
+            min_date <= fact.date <= cutoff_day
             and fact.store_open
             and fact.qty_markdown_50 >= 0
             and (fact.qty_markdown_50 > 0 or fact.qty_received > fact.qty_sold_daytime)
         ):
             by_sku[fact.sku_id].append(fact.qty_markdown_50)
-            sku_obj = dataset.skus.get(fact.sku_id)
             if sku_obj is not None:
                 by_subcat[sku_obj.subcat].append(fact.qty_markdown_50)
 
@@ -109,6 +116,16 @@ class ForecastOrderService:
         self._bundle_cache: dict[str, tuple[float, TrainedArtifactBundle]] = {}
         self._targets_cache: dict[tuple[str, str], list[TargetRow]] = {}
 
+    def clear_targets_cache(self) -> None:
+        """Invalidate cached TargetRow matrices after a dataset refresh."""
+        self._targets_cache.clear()
+
+    def get_active_bundle(
+        self, model_version: str | None = None
+    ) -> TrainedArtifactBundle:
+        """Load and cache the requested or active CHAMPION artifact bundle."""
+        return self._active_bundle(model_version)
+
     def _active_bundle(self, model_version: str | None = None) -> TrainedArtifactBundle:
         ver = (
             model_version
@@ -117,7 +134,7 @@ class ForecastOrderService:
         )
         if ver is None:
             raise ResourceNotFoundError("No trained CHAMPION model registered yet")
-        pkl_path: Path = self.artifact_store.artifacts_dir / f"{ver}.pkl"
+        pkl_path: Path = self.artifact_store.artifact_path(ver, ".pkl")
         if not pkl_path.exists():
             raise ResourceNotFoundError(f"Model artifact '{ver}' not found")
         mtime = pkl_path.stat().st_mtime
@@ -209,7 +226,7 @@ class ForecastOrderService:
         dish_routes: Mapping[str, str] | None = None,
         economics_override: Mapping[str, Mapping[str, Any]] | None = None,
         stratify_by: str = "workshop_id",
-    ) -> tuple[list[SkuEconomics], list[FeatureRow], np.ndarray, bool, bool]:
+    ) -> tuple[list[SkuEconomics], list[FeatureRow], np.ndarray, bool, bool, bool]:
         active_dq = dq_report or self._empty_dq_pass(dataset.branch)
         skus_all: list[SkuEconomics] = []
         ws_filter = set(workshop_ids) if workshop_ids else None
@@ -229,11 +246,13 @@ class ForecastOrderService:
 
         cal = dataset.calendar.get(delivery_date)
         dataset_day = dataset
+        used_synthetic_cal = False
         if cal is None and dataset.calendar:
             max_cal = max(dataset.calendar)
             gap_days = (delivery_date - max_cal).days
             if 0 < gap_days <= 14:
                 ref_cal = dataset.calendar[max_cal]
+                used_synthetic_cal = True
                 cal = CalendarRecord(
                     date=delivery_date,
                     dow=delivery_date.weekday(),
@@ -274,12 +293,19 @@ class ForecastOrderService:
 
         if not ordered_feats:
             empty_q = np.zeros((0, len(bundle.model.quantiles)), dtype=np.float64)
-            return [], [], empty_q, no_md, store_closed
+            return [], [], empty_q, no_md, store_closed, used_synthetic_cal
 
         log_q = bundle.model.predict_log_quantiles(ordered_feats)
         strata = [resolve_cqr_stratum(f, stratify_by) for f in ordered_feats]
         unit_q = bundle.cqr.predict_units(log_q, strata=strata)
-        return ordered_skus, ordered_feats, unit_q, no_md, store_closed
+        return (
+            ordered_skus,
+            ordered_feats,
+            unit_q,
+            no_md,
+            store_closed,
+            used_synthetic_cal,
+        )
 
     def _run_calculate_cpu(
         self,
@@ -294,7 +320,14 @@ class ForecastOrderService:
         include_shap = bool(request_data.get("include_shap", True))
         active_dq = dq_report or self._empty_dq_pass(dataset.branch)
 
-        skus, feats, unit_q, no_md, store_closed = self._prepare_day_inference(
+        (
+            skus,
+            feats,
+            unit_q,
+            no_md,
+            store_closed,
+            used_synth_cal,
+        ) = self._prepare_day_inference(
             dataset,
             bundle,
             delivery_date=delivery_date,
@@ -305,6 +338,8 @@ class ForecastOrderService:
         )
 
         warnings: list[str] = []
+        if used_synth_cal:
+            warnings.append("SYNTHETIC_CALENDAR_FALLBACK")
         if store_closed:
             warnings.append("STORE_CLOSED")
         if no_md:
@@ -315,7 +350,8 @@ class ForecastOrderService:
         n_cold = sum(1 for f in feats if f.cold_start_mode)
         if n_cold > 0:
             warnings.append(f"COLD_START:{n_cold}")
-        n_blocked = sum(1 for s in skus if s.sku_id in active_dq.blocked_sku_ids)
+        blocked_set = active_dq.blocked_sku_ids
+        n_blocked = sum(1 for s in skus if s.sku_id in blocked_set)
         if n_blocked > 0:
             warnings.append(f"DQ_BLOCKED_SKUS:{n_blocked}")
 
@@ -341,29 +377,55 @@ class ForecastOrderService:
             ]
             drivers_list: list[list[Any]] = [[] for _ in skus]
         else:
-            ml_ok = n_blocked == 0
-            plan = self.planner.build_three_variants(
-                branch=dataset.branch,
-                skus=skus,
-                feature_rows=feats,
-                quantile_demands=unit_q.tolist(),
-                no_evening_discount_day=no_md,
-                ml_available=ml_ok,
-            )
-            sel = plan.variants["balance"]
-            solver_status = sel.status
-            fallback_lvl = sel.fallback_level
-            if fallback_lvl > 1:
-                warnings.append(f"FALLBACK_LEVEL_{fallback_lvl}")
-            selected_qty = sel.quantities_by_sku
-            selected_flags = sel.guardrail_flags
-            plan_variants = {
-                vid: {
-                    "expected_nv_loss_rub": res.expected_nv_loss_rub,
-                    "total_units": sum(res.quantities_by_sku.values()),
+            valid_indices = [
+                i for i, s in enumerate(skus) if s.sku_id not in blocked_set
+            ]
+            valid_skus = [skus[i] for i in valid_indices]
+            valid_feats = [feats[i] for i in valid_indices]
+            valid_q = [unit_q[i].tolist() for i in valid_indices]
+
+            selected_qty = {}
+            selected_flags = {}
+            if valid_skus:
+                plan = self.planner.build_three_variants(
+                    branch=dataset.branch,
+                    skus=valid_skus,
+                    feature_rows=valid_feats,
+                    quantile_demands=valid_q,
+                    no_evening_discount_day=no_md,
+                    ml_available=True,
+                )
+                sel = plan.variants["balance"]
+                solver_status = sel.status
+                fallback_lvl = sel.fallback_level
+                if fallback_lvl > 1:
+                    warnings.append(f"FALLBACK_LEVEL_{fallback_lvl}")
+                selected_qty.update(sel.quantities_by_sku)
+                selected_flags.update(sel.guardrail_flags)
+                plan_variants = {
+                    vid: {
+                        "expected_nv_loss_rub": res.expected_nv_loss_rub,
+                        "total_units": sum(res.quantities_by_sku.values()),
+                    }
+                    for vid, res in plan.variants.items()
                 }
-                for vid, res in plan.variants.items()
-            }
+            else:
+                solver_status = "BASELINE_FALLBACK"
+                fallback_lvl = 3
+                warnings.append("FALLBACK_LEVEL_3")
+                plan_variants = {
+                    vid: {"expected_nv_loss_rub": "0.00", "total_units": 0}
+                    for vid in ("lean", "balance", "stock")
+                }
+
+            for i, s in enumerate(skus):
+                if s.sku_id in blocked_set:
+                    fb_qty = max(0, round(feats[i].same_dow_mean_4w))
+                    selected_qty[s.sku_id] = fb_qty
+                    selected_flags[s.sku_id] = "DQ_BLOCKED_FALLBACK"
+                    for pv in plan_variants.values():
+                        pv["total_units"] = int(pv["total_units"]) + fb_qty
+
             snaps = [
                 compute_sku_economics(
                     s,
@@ -563,7 +625,14 @@ class ForecastOrderService:
         contract = str(
             request_data.get("backend_contract") or self.default_backend_contract
         )
-        skus, feats, unit_q, no_md, store_closed = self._prepare_day_inference(
+        (
+            skus,
+            feats,
+            unit_q,
+            no_md,
+            store_closed,
+            _,
+        ) = self._prepare_day_inference(
             dataset,
             bundle,
             delivery_date=delivery_date,
@@ -634,7 +703,14 @@ class ForecastOrderService:
         dq_report: DQReport | None,
     ) -> dict[str, Any]:
         delivery_date = dt.date.fromisoformat(str(request_data["delivery_date"]))
-        skus, feats, unit_q, no_md, store_closed = self._prepare_day_inference(
+        (
+            skus,
+            feats,
+            unit_q,
+            no_md,
+            store_closed,
+            used_synth_cal,
+        ) = self._prepare_day_inference(
             dataset,
             bundle,
             delivery_date=delivery_date,
@@ -644,6 +720,8 @@ class ForecastOrderService:
         )
         quantiles = bundle.model.quantiles
         warnings: list[str] = []
+        if used_synth_cal:
+            warnings.append("SYNTHETIC_CALENDAR_FALLBACK")
         if store_closed:
             warnings.append("STORE_CLOSED")
         if no_md:

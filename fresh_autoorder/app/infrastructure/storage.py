@@ -5,13 +5,27 @@ from __future__ import annotations
 import datetime as dt
 import json
 import pickle
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.core.errors import InvalidConfigurationError
 from app.ml.cqr import CQRCalibrator
 from app.ml.profile_wh import _BaseProfileMixin
 from app.ml.quantile_gbdt import QuantileGridModel
+
+_MODEL_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def validate_model_version(model_version: str) -> str:
+    """Reject path traversal or malformed model_version identifiers."""
+    if not _MODEL_VERSION_RE.match(model_version) or ".." in model_version:
+        raise InvalidConfigurationError(
+            f"Invalid model_version: {model_version!r}",
+            details={"pattern": _MODEL_VERSION_RE.pattern},
+        )
+    return model_version
 
 
 @dataclass
@@ -50,9 +64,20 @@ class LocalArtifactStore:
         versions = self.list_model_versions()
         return versions[0] if versions else None
 
+    def artifact_path(self, model_version: str, suffix: str = ".pkl") -> Path:
+        """Resolve validated artifact path strictly inside artifacts_dir."""
+        safe_ver = validate_model_version(model_version)
+        base = self.artifacts_dir.resolve()
+        candidate = (base / f"{safe_ver}{suffix}").resolve()
+        if not candidate.is_relative_to(base):
+            raise InvalidConfigurationError(
+                f"model_version resolves outside artifacts_dir: {model_version!r}"
+            )
+        return candidate
+
     def load_metadata(self, model_version: str) -> dict[str, Any]:
         """Load optional metadata JSON sidecar for model_version."""
-        meta_path = self.artifacts_dir / f"{model_version}.meta.json"
+        meta_path = self.artifact_path(model_version, ".meta.json")
         if not meta_path.exists():
             return {}
         loaded = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -61,8 +86,8 @@ class LocalArtifactStore:
     def save_bundle(self, bundle: TrainedArtifactBundle) -> Path:
         """Write bundle pickle and human-readable metadata JSON."""
         self.artifacts_dir.mkdir(parents=True, exist_ok=True)
-        pkl_path = self.artifacts_dir / f"{bundle.model_version}.pkl"
-        meta_path = self.artifacts_dir / f"{bundle.model_version}.meta.json"
+        pkl_path = self.artifact_path(bundle.model_version, ".pkl")
+        meta_path = self.artifact_path(bundle.model_version, ".meta.json")
         with pkl_path.open("wb") as handle:
             pickle.dump(bundle, handle)
         meta = {
@@ -77,7 +102,7 @@ class LocalArtifactStore:
 
     def load_bundle(self, model_version: str) -> TrainedArtifactBundle:
         """Load serialized bundle by model_version."""
-        pkl_path = self.artifacts_dir / f"{model_version}.pkl"
+        pkl_path = self.artifact_path(model_version, ".pkl")
         with pkl_path.open("rb") as handle:
             bundle = pickle.load(handle)
         if not isinstance(bundle, TrainedArtifactBundle):
