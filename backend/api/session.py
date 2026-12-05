@@ -1,0 +1,66 @@
+"""Same-origin session bootstrap for the manager client."""
+
+from django.contrib.auth import authenticate, login, logout
+from django.http import HttpRequest
+from django.middleware.csrf import get_token
+from ninja import Router, Schema
+from ninja.errors import HttpError
+from ninja.security import django_auth
+from ninja.utils import check_csrf
+from pydantic import SecretStr
+
+from backend.catalog.models import Branch
+from backend.storage.models import BranchManager
+
+router = Router(tags=["Session"])
+
+
+class Credentials(Schema):
+    username: str
+    password: SecretStr
+
+
+class BranchInfo(Schema):
+    branch_id: str
+    name: str
+    timezone: str
+
+
+class SessionInfo(Schema):
+    username: str | None
+    branches: list[BranchInfo]
+
+
+@router.get("/session", response=SessionInfo)
+def session(request: HttpRequest) -> SessionInfo:
+    get_token(request)
+    if not request.user.is_authenticated:
+        return SessionInfo(username=None, branches=[])
+    codes = BranchManager.objects.filter(user=request.user).values("branch_id")
+    return SessionInfo(
+        username=request.user.get_username(),
+        branches=[
+            BranchInfo(branch_id=b.code, name=b.name, timezone=b.timezone)
+            for b in Branch.objects.filter(is_active=True, code__in=codes)
+        ],
+    )
+
+
+@router.post("/session/login", response=SessionInfo)
+def sign_in(request: HttpRequest, body: Credentials) -> SessionInfo:
+    # Login also needs CSRF protection before a session exists.
+    if check_csrf(request):
+        raise HttpError(403, "CSRF check Failed")
+    user = authenticate(
+        request, username=body.username, password=body.password.get_secret_value()
+    )
+    if user is None:
+        raise HttpError(401, "Invalid credentials")
+    login(request, user)
+    return session(request)
+
+
+@router.post("/session/logout", auth=django_auth, response=SessionInfo)
+def sign_out(request: HttpRequest) -> SessionInfo:
+    logout(request)
+    return session(request)

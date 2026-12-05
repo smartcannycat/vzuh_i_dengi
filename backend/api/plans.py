@@ -1,4 +1,4 @@
-"""Proposed manager payloads. No HTTP operations are registered here."""
+"""Payloads for prepared manager plans and draft edits."""
 
 from typing import Annotated, Literal
 

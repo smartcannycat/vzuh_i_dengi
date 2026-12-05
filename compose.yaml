@@ -5,6 +5,7 @@ x-backend-common: &backend-common
     dockerfile: backend/Dockerfile
   environment:
     DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Copy .env.example to .env}
+    CSRF_TRUSTED_ORIGINS: "http://localhost:${WEB_PORT:-5173} http://127.0.0.1:${WEB_PORT:-5173}"
     POSTGRES_DB: ${POSTGRES_DB}
     POSTGRES_USER: ${POSTGRES_USER}
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

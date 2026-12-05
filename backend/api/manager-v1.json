@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Вжух и Суши · заказ филиала",
-    "version": "1.0.0-draft",
-    "description": "Доступность указана для каждой операции в x-status. implemented — в ветке feat/onec-simulator. proposed — для разработки. В запущенном сервере доступные операции перечислены в /api/openapi.json."
+    "version": "1.0.0-dev",
+    "description": "Методы стенда feat/manager-api. Схема запущенного сервера доступна в /api/openapi.json."
   },
   "paths": {
     "/api/v1/branches/{branch_id}/plan": {
@@ -11,9 +11,9 @@
         "operationId": "getPlan",
         "summary": "Получить план филиала",
         "description": "Текущий местный день, поставка завтра. Чтение не создаёт заказ. До готовности расчёта — 409 plan_not_ready. При успехе сервер устанавливает csrftoken.",
-        "x-status": "proposed",
+        "x-status": "implemented",
         "tags": [
-          "Проект"
+          "Реализовано"
         ],
         "parameters": [
           {
@@ -234,9 +234,9 @@
         "operationId": "patchOrder",
         "summary": "Сохранить правку черновика",
         "description": "В прежнем варианте меняются только перечисленные SKU. При смене варианта основой служит его исходный состав. Явный ноль сохраняется. before и assessment — оценки до и после.",
-        "x-status": "proposed",
+        "x-status": "implemented",
         "tags": [
-          "Проект"
+          "Реализовано"
         ],
         "parameters": [
           {
@@ -585,6 +585,170 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/session": {
+      "get": {
+        "operationId": "getSession",
+        "summary": "Проверить сессию и получить CSRF cookie",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Реализовано"
+        ],
+        "x-status": "implemented"
+      }
+    },
+    "/api/v1/session/login": {
+      "post": {
+        "operationId": "login",
+        "summary": "Войти и получить доступные филиалы",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Токен из cookie csrftoken."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Ошибка входа или нет сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Ошибка CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Невалидный JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Реализовано"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              }
+            }
+          },
+          "required": true
+        },
+        "x-status": "implemented"
+      }
+    },
+    "/api/v1/session/logout": {
+      "post": {
+        "operationId": "logout",
+        "summary": "Завершить сессию",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Токен из cookie csrftoken."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Ошибка входа или нет сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Ошибка CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Реализовано"
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "x-status": "implemented"
       }
     }
   },
@@ -1361,6 +1525,77 @@
             }
           }
         }
+      },
+      "SessionInfo": {
+        "properties": {
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "branches": {
+            "items": {
+              "$ref": "#/components/schemas/BranchInfo"
+            },
+            "title": "Branches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "username",
+          "branches"
+        ],
+        "title": "SessionInfo",
+        "type": "object"
+      },
+      "Credentials": {
+        "properties": {
+          "username": {
+            "title": "Username",
+            "type": "string"
+          },
+          "password": {
+            "format": "password",
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "Credentials",
+        "type": "object"
+      },
+      "BranchInfo": {
+        "properties": {
+          "branch_id": {
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "branch_id",
+          "name",
+          "timezone"
+        ],
+        "title": "BranchInfo",
+        "type": "object"
       }
     },
     "securitySchemes": {

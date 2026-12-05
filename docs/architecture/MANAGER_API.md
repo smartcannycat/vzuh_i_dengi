@@ -2,18 +2,78 @@
 
 [OpenAPI 3.1 с примерами](../../backend/api/manager-v1.json) · [Типы TypeScript](../../frontend/src/api/manager-v1.d.ts) · [Схемы правок](../../backend/api/plans.py) · [Схемы чтения и подтверждения](../../backend/api/orders.py) · [Тесты контракта](../../backend/integration_tests/test_manager_contract.py)
 
-## К чему можно подключиться
+## Запуск для фронтенда
 
-База спецификации — `feat/onec-simulator`, коммит `d12c409`. Файл OpenAPI включает и проектируемые методы. В запущенном экземпляре проверяйте доступность через `/api/docs` или `/api/openapi.json`. Ниже у всех путей префикс `/api/v1`.
+Нужен Docker Compose v2. Команды из корня репозитория поднимают отдельный локальный стенд на PostgreSQL. Используйте новую базу без данных компании. Миграция `storage.0003` добавляет таблицу расчётов. Ранее созданные заказы без снимка остаются доступны для чтения по ID.
 
-| Метод | Статус в базе | Успех |
-| --- | --- | --- |
-| `GET /branches/{branch_id}/plan` | Проект | `200 PlanResponse` — исходные варианты и текущий заказ |
-| `PATCH /orders/{order_id}` | Проект | `200 PatchResponse` — обновлённый план с оценками до и после |
-| `POST /orders/{order_id}/confirm` | Реализован | `202 OrderResponse` при первом подтверждении, `200` при повторе |
-| `GET /orders/{order_id}` | Реализован | `200 OrderResponse` — состав и текущие статусы цехов |
+```sh
+test -f .env || cp .env.example .env
+export COMPOSE_PROJECT_NAME=vzuh-manager-api-dev API_PORT=18034
+docker compose up -d --build api onec-worker
+(umask 077; test -f .env.manager || echo "DEMO_PASSWORD=$(openssl rand -hex 16)" > .env.manager)
+. ./.env.manager
+export DEMO_PASSWORD
+docker compose exec -T -e DEMO_PASSWORD api python -m django seed_manager_demo
+docker compose exec -T -e DEMO_PASSWORD api python -m django seed_manager_demo --branch demo-unknown --unknown-risk
+```
 
-Вход в систему и выбор доступного филиала — отдельные задачи. Для этих методов нужна активная сессия Django в cookie `sessionid`. Проверка прав на филиал обязательна и при повторе. Успешный GET заказа устанавливает `csrftoken`. То же поведение предусмотрено для GET плана. Для PATCH и POST браузер передаёт обе cookie, заголовок `X-CSRFToken` со значением `csrftoken` и `Content-Type: application/json`. Кодируйте идентификаторы как отдельные сегменты URL. Они могут быть строками произвольного формата.
+[Swagger UI](http://127.0.0.1:18034/api/docs) · [схема сервера](http://127.0.0.1:18034/api/openapi.json). Логин `demo-manager`, пароль в локальном `.env.manager`. Файл исключён из Git. Сохраните его для повторного запуска. Все команды Compose выполняйте с тем же именем проекта. Остановка через `docker compose down` сохраняет данные.
+
+- `demo` — каталог из 77 блюд, «Баланс» рекомендован. Уменьшение порций любого ходового блюда с 9 до 8 поднимает риск с 2 до 3 случаев из 20.
+- `demo-unknown` — у одного ходового блюда риск неизвестен. При выборе `lean` нужны оба обоснования.
+- Повтор команды для того же филиала и даты сохраняет правки и подтверждение. Для нового черновика сегодня укажите новый код, например `--branch demo-2`. После полуночи во Владивостоке повторите команды подготовки заказов. Без готового расчёта GET вернёт `409 plan_not_ready`.
+
+Данные спроса, три набора порций, реквизиты и окна подачи синтетические. В демо окно открыто весь местный день подачи. Исходные данные, варианты и последняя правка хранятся в PostgreSQL. Пересчёт выполняет `evaluate_orders`. Пояснения составляются по шаблону. Работает только имитатор 1С. Автоматический подбор порций по истории, внешняя модель и архив всех редакций в стенд не входят.
+
+## Сессия и подключение
+
+Префикс методов — `/api/v1`. Используйте один источник для браузера и API. У Vite в Compose прокси `/api` уже настроен. Для отдельного локального фронтенда направьте `/api` на `http://127.0.0.1:18034`. По умолчанию разрешён браузерный Origin на порту 5173 у localhost и 127.0.0.1. Если порт другой, задайте `WEB_PORT` перед запуском Compose. Не смешивайте localhost и 127.0.0.1 в адресах браузера.
+
+| Метод | Результат |
+| --- | --- |
+| `GET /session` | Устанавливает cookie `csrftoken`. До входа возвращает `{"username":null,"branches":[]}` |
+| `POST /session/login` | Принимает `username` и `password`. Устанавливает сессию, меняет CSRF-токен и возвращает список доступных филиалов |
+| `POST /session/logout` | Завершает сессию |
+| `GET /branches/{branch_id}/plan` | `200 PlanResponse` с тремя исходными вариантами и текущей редакцией |
+| `PATCH /orders/{order_id}` | `200 PatchResponse` с предыдущей и новой оценками |
+| `POST /orders/{order_id}/confirm` | `202 OrderResponse` при первом подтверждении, `200` при повторе |
+| `GET /orders/{order_id}` | `200 OrderResponse` с составом и состоянием каждой заявки |
+
+После входа браузер передаёт cookie `sessionid`. Перед каждым POST и PATCH читайте текущее значение cookie `csrftoken` и передавайте его в `X-CSRFToken`, включая вход и выход. Идентификаторы кодируйте как отдельные сегменты URL.
+
+Пример для браузера открывает план и сохраняет одну правку. Передавайте пароль из формы. Подтверждение вызывайте отдельно после проверки новой версии менеджером.
+
+```js
+async function request(path, method = 'GET', body) {
+  const headers = new Headers()
+  if (method !== 'GET') {
+    const token = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/)?.[1]
+    if (!token) throw new Error('Обновите сессию')
+    headers.set('X-CSRFToken', token)
+    headers.set('Content-Type', 'application/json')
+  }
+  const response = await fetch('/api/v1' + path, {
+    credentials: 'same-origin', cache: 'no-store', method, headers,
+    body: JSON.stringify(body),
+  })
+  const data = await response.json()
+  if (!response.ok) throw Object.assign(new Error(data.code ?? response.statusText), {
+    status: response.status, data,
+  })
+  return data
+}
+
+async function editDemo(password) {
+  await request('/session')
+  await request('/session/login', 'POST', { username: 'demo-manager', password })
+  const plan = await request('/branches/demo/plan')
+  const { version, order_id } = plan.order
+  const sku = plan.dishes.find(d => d.popular).sku
+  return request('/orders/' + encodeURIComponent(order_id), 'PATCH', {
+    version, option_id: 'balance', quantities: { [sku]: 8 },
+  })
+}
+```
 
 ## Один заказ от выбора до отправки
 
@@ -35,7 +95,7 @@
 - `options` всегда содержит `lean` («Меньше списаний»), `balance` («Баланс») и `stock` («Запас ходовых блюд»). `recommended_id` и `reason_code` относятся к исходным вариантам. При равенстве смотрите `equivalent_ids`. Если `recommended_id = null`, покажите причину. `option_id` — основа текущей редакции, в том числе при ручном выборе.
 - `dishes` связывает SKU с названием, популярностью, признаком оценочной себестоимости и цехом. `workshops` задаёт названия цехов. Состав берите из `order.quantities`, группируйте по `workshop_id`. Количество цехов задаёт справочник.
 - Для PATCH обязательны `version`, `option_id` и `quantities`. В том же варианте пропущенный SKU сохраняет прежнее количество. При смене варианта менеджер сначала соглашается сбросить свои правки. Сервер берёт исходный состав нового варианта и применяет переданные порции. Для выбора без правок передайте `{}`, как в примере `switch`.
-- Порции — целые числа от нуля. `0` сохраняется. Строки, дроби, `null`, логические значения и неизвестные SKU отклоняются. Если все количества равны нулю, сервер возвращает `422 empty_order`. Клиент не отправляет оценку, цех, реквизиты, автора или дату поставки.
+- Порции — целые числа от нуля. Сумма по заказу должна укладываться в `Number.MAX_SAFE_INTEGER`. `0` сохраняется. Строки, дроби, `null`, логические значения и неизвестные SKU отклоняются. Если все количества равны нулю, сервер возвращает `422 empty_order`. Клиент не отправляет оценку, цех, реквизиты, автора или дату поставки.
 - В ответе PATCH поле `before` относится к предыдущей редакции, `assessment` — к сохранённой. Остальные поля имеют тот же смысл, что в GET плана. Пояснение и предупреждения относятся к возвращённой версии. При недоступности ИИ сервер составляет пояснение по результатам расчёта.
 
 ## Когда спрашивать причину
@@ -61,8 +121,8 @@
 | --- | --- | --- |
 | 400 / 422 | Некорректный JSON или схема тела, `detail` | Проверить типы и поля, использовать `loc` для привязки к форме |
 | 401 / 403 | Нет сессии, ошибка CSRF или `branch_access_denied` | Проверить сессию, токен и доступ к филиалу. Не повторять запись автоматически |
-| 404 | `order_not_found`, в проекте также `branch_not_found` | Проверить идентификатор и дату |
-| 409 | `plan_not_ready` в проекте | Заказ на сегодня или расчёт ещё не готов. Повторить чтение позже |
+| 404 | `order_not_found`, `branch_not_found` | Проверить идентификатор и дату |
+| 409 | `plan_not_ready` | Заказ на сегодня или расчёт ещё не готов. Повторить чтение позже |
 | 409 | `stale_version`, `order_confirmed`, `stale_plan`, `stale_assessment` | Перечитать заказ. Для черновика обновить план и сверить `order_id` после местной полуночи. Новую редакцию подтверждает менеджер |
 | 409 | `window_closed`, `window_unconfigured`, `route_changed`, `routing_unavailable` | Показать цех или SKU. Проверить окно, маршруты и актуальность оценки |
 | 422 | `risk_reason_required`, `unknown_risk_reason_required` | Подсветить обязательное обоснование и перечисленные блюда |
@@ -81,10 +141,10 @@
 
 ## Проверка и обновление
 
-Из корня репозитория при запущенном Compose выполните тест. Он сравнивает схемы с Django Ninja, проверяет цифры на общем примере и обращается к реальным обработчикам GET и POST через Django Test Client на тестовой PostgreSQL. Для PATCH и плана проверяются только схемы и примеры.
+Из корня репозитория при запущенном Compose выполните тест. Он сравнивает схемы с Django Ninja, проверяет цифры на общем примере и обращается к реальным обработчикам GET и POST через Django Test Client на тестовой PostgreSQL. Второй набор тестов проходит путь менеджера на 77 блюдах, включая сессию, правки и подтверждение.
 
 ```sh
-docker compose exec -T api python -m django test backend.integration_tests.test_manager_contract
+docker compose exec -T api python -m django test backend.integration_tests.test_manager_contract backend.integration_tests.test_manager_flow
 ```
 
 В Vue используйте сгенерированные типы. Пример импорта из `frontend/src`.
@@ -99,6 +159,6 @@ type Confirm = components['schemas']['ConfirmRequest']
 При изменении схем обновите OpenAPI и примеры. При подключении маршрута измените `x-status` и тег операции, добавьте HTTP-тест. Типы пересоздаются из корня проекта.
 
 ```sh
-npx --yes openapi-typescript@7.13.0 backend/api/manager-v1.json --default-non-nullable false -o frontend/src/api/manager-v1.d.ts
-npx --yes oxfmt@0.81.0 frontend/src/api/manager-v1.d.ts
+bunx openapi-typescript@7.13.0 backend/api/manager-v1.json --default-non-nullable false -o frontend/src/api/manager-v1.d.ts
+bunx oxfmt@0.81.0 frontend/src/api/manager-v1.d.ts
 ```

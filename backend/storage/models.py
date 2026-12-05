@@ -114,3 +114,21 @@ class DeliveryAttempt(models.Model):
         max_length=10, choices=TransferJob.Status, default=TransferJob.Status.SENDING
     )
     error_code = models.CharField(max_length=64, null=True)
+
+
+class DraftCalculation(models.Model):
+    """Original calculator input and variants plus the last saved revision."""
+
+    id = models.CharField(max_length=128, primary_key=True)
+    order = models.OneToOneField(
+        Order, on_delete=models.CASCADE, related_name="calculation"
+    )
+    version = models.PositiveIntegerField()
+    option_id = models.CharField(max_length=16)
+    inputs = models.JSONField()
+    catalog = models.JSONField()
+    original = models.JSONField()
+    current = models.JSONField()
+    edited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True
+    )

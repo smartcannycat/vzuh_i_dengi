@@ -7,6 +7,7 @@ from celery.schedules import crontab
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG = False
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "api", "[::1]"]
+CSRF_TRUSTED_ORIGINS = os.environ.get("CSRF_TRUSTED_ORIGINS", "").split()
 ROOT_URLCONF = "backend.config.urls"
 INSTALLED_APPS = [
     "django.contrib.contenttypes",

@@ -58,7 +58,7 @@ ERRORS = {
 HTTP_STATUS = {"forbidden": 403, "not_found": 404, "conflict": 409, "invalid": 422}
 
 
-def _response(order: Order) -> OrderResponse:
+def order_response(order: Order) -> OrderResponse:
     confirmed = order.confirmed_at is not None
     return OrderResponse(
         order_id=order.pk,
@@ -87,7 +87,7 @@ def _response(order: Order) -> OrderResponse:
     )
 
 
-def _rejection(error: OrderRejection) -> tuple[int, RejectionResponse]:
+def rejection(error: OrderRejection) -> tuple[int, RejectionResponse]:
     return HTTP_STATUS[error.kind], RejectionResponse(
         code=error.code,
         skus=error.skus,
@@ -100,9 +100,9 @@ def get_order(request: HttpRequest, order_id: str):
     try:
         order = read_order(order_id, request.auth)
     except OrderRejection as exc:
-        return _rejection(exc)
+        return rejection(exc)
     get_token(request)
-    return 200, _response(order)
+    return 200, order_response(order)
 
 
 @router.post(
@@ -118,5 +118,5 @@ def confirm(request: HttpRequest, order_id: str, body: ConfirmRequest):
             unknown_risk_reason=body.unknown_risk_reason,
         )
     except OrderRejection as exc:
-        return _rejection(exc)
-    return (202 if created else 200), _response(order)
+        return rejection(exc)
+    return (202 if created else 200), order_response(order)

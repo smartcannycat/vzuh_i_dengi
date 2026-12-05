@@ -2,7 +2,8 @@ from django.db import DatabaseError, connection
 from django.urls import path
 from ninja import NinjaAPI, Schema
 
-from backend.api.orders import router as orders_router
+from backend.api.manager import branches, orders
+from backend.api.session import router as session_router
 
 api = NinjaAPI(title="Вжух и Суши")
 
@@ -22,6 +23,8 @@ def health(request):
     return 200, {"database": "ok"}
 
 
-api.add_router("/v1/orders", orders_router)
+api.add_router("/v1", session_router)
+api.add_router("/v1/orders", orders)
+api.add_router("/v1/branches", branches)
 
 urlpatterns = [path("api/", api.urls)]

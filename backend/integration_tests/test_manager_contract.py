@@ -26,7 +26,7 @@ EXAMPLES = {k: v["value"] for k, v in SPEC["components"]["examples"].items()}
 
 
 class ContractTests(SimpleTestCase):
-    def test_live_and_proposed_schemas(self):
+    def test_live_schemas(self):
         live = api.get_openapi_schema()
         schemas = SPEC["components"]["schemas"]
         for name in (
@@ -34,6 +34,9 @@ class ContractTests(SimpleTestCase):
             "ConfirmRequest",
             "RejectionResponse",
             "SubmissionResponse",
+            "SessionInfo",
+            "Credentials",
+            "BranchInfo",
         ):
             self.assertEqual(schemas[name], live["components"]["schemas"][name])
         for model in (PlanResponse, PatchResponse, PatchRequest):
