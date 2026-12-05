@@ -5,11 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .models import (
+    BPS_SCALE,
+    DEFAULT_MARKDOWN_DISCOUNT_BPS,
     MARKDOWN_AT,
     MAX_SHORTAGES,
     RULES_VERSION,
     SCENARIO_COUNT,
-    WORKSHOPS,
     Dish,
     DishResult,
     Evaluation,
@@ -20,6 +21,15 @@ from .models import (
     Shortage,
 )
 from .validation import validate
+
+
+def apply_discount_kopecks(price_kopecks: int, discount_bps: int) -> int:
+    """Apply discount in basis points (0..10000) with half-up kopeck rounding."""
+    if price_kopecks < 0:
+        raise ValueError("price_kopecks must be nonnegative")
+    if not 0 <= discount_bps <= BPS_SCALE:
+        raise ValueError(f"discount_bps must be between 0 and {BPS_SCALE}")
+    return (price_kopecks * (BPS_SCALE - discount_bps) + BPS_SCALE // 2) // BPS_SCALE
 
 
 def _mean(total: int, *, money: bool = False) -> str:
@@ -89,22 +99,29 @@ def _evaluate_dish(
 ) -> tuple[_Totals, DishResult]:
     totals = _Totals(quantity=quantity)
     shortages: list[Shortage] = []
+    discount_bps = (
+        dish.get("markdown_discount_bps", DEFAULT_MARKDOWN_DISCOUNT_BPS)
+        if dish["discountable"]
+        else 0
+    )
+    has_markdown = discount_bps > 0
     for scenario in scenarios:
         remaining = quantity
         unmet = 0
         first = None
-        for t, demand in zip(times, scenario["demand"][dish["sku"]]):
+        for t, demand in zip(times, scenario["demand"][dish["sku"]], strict=True):
             sold = min(demand, remaining) if t < dish["expires_at"] else 0
             remaining -= sold
             if t < MARKDOWN_AT and demand > sold:
                 if first is None:
                     first = t
                 unmet += demand - sold
-            if t >= MARKDOWN_AT and dish["discountable"]:
+            if t >= MARKDOWN_AT and has_markdown:
                 totals.discounted += sold
             else:
                 totals.full += sold
-        # Unsellable units stay in remaining, so expiry and closing cannot double count them.
+        # Unsellable units stay in remaining, so expiry and closing
+        # cannot double count them.
         totals.waste += remaining
         if first is not None:
             shortages.append(
@@ -116,19 +133,22 @@ def _evaluate_dish(
             )
 
     price = dish["price_kopecks"]
-    half_price = None if price is None else price // 2
+    discounted_price = (
+        None if price is None else apply_discount_kopecks(price, discount_bps)
+    )
     totals.revenue = _sum(
-        _cost(totals.full, price), _cost(totals.discounted, half_price)
+        _cost(totals.full, price), _cost(totals.discounted, discounted_price)
     )
     totals.cost = _cost(quantity * SCENARIO_COUNT, dish["cost_kopecks"])
     totals.waste_cost = _cost(totals.waste, dish["cost_kopecks"])
+    availability_known = dish.get("availability_known", True)
     return totals, {
         "workshop": dish["workshop"],
         "popular": dish["popular"],
         "metrics": totals.metrics(),
-        "shortage_count": len(shortages),
-        "shortage_rate": _mean(len(shortages)),
-        "shortages": shortages,
+        "shortage_count": len(shortages) if availability_known else None,
+        "shortage_rate": _mean(len(shortages)) if availability_known else None,
+        "shortages": shortages if availability_known else [],
     }
 
 
@@ -144,13 +164,17 @@ def evaluate_orders(request: Request) -> Evaluation:
             warnings.append(f"missing_price:{dish['sku']}")
         if dish["cost_kopecks"] is None:
             warnings.append(f"missing_cost:{dish['sku']}")
+        if not dish.get("availability_known", True):
+            warnings.append(f"unknown_availability:{dish['sku']}")
 
+    workshop_names = sorted({dish["workshop"] for dish in dishes})
     options: dict[str, OptionResult] = {}
     scores: dict[str, tuple[int, int]] = {}
     for option in sorted(request["options"], key=lambda o: o["id"]):
         items = {}
-        workshops = {name: _Totals() for name in WORKSHOPS}
+        workshops = {name: _Totals() for name in workshop_names}
         violations = {}
+        unknown_risk_skus: list[str] = []
         for dish in dishes:
             sku = dish["sku"]
             totals, item = _evaluate_dish(
@@ -158,32 +182,43 @@ def evaluate_orders(request: Request) -> Evaluation:
             )
             items[sku] = item
             workshops[dish["workshop"]].add(totals)
-            if dish["popular"] and item["shortage_count"] > MAX_SHORTAGES:
-                violations[sku] = item["shortage_count"]
+            if dish["popular"]:
+                if item["shortage_count"] is None:
+                    unknown_risk_skus.append(sku)
+                elif item["shortage_count"] > MAX_SHORTAGES:
+                    violations[sku] = item["shortage_count"]
 
         total = _Totals()
         for shop in workshops.values():
             total.add(shop)
-        eligible = has_hits and not violations
+        eligible = has_hits and not violations and not unknown_risk_skus
         margin, waste_cost = total.margin, total.waste_cost
         options[option["id"]] = {
             "dishes": items,
             "workshops": {name: shop.metrics() for name, shop in workshops.items()},
             "total": total.metrics(),
             "violations": violations,
+            "unknown_risk_skus": unknown_risk_skus,
             "eligible": eligible,
-            "requires_reason": bool(violations),
+            "requires_reason": bool(violations or unknown_risk_skus),
             "financials_available": margin is not None and waste_cost is not None,
         }
         if eligible and margin is not None and waste_cost is not None:
             scores[option["id"]] = (margin, -waste_cost)
 
     eligible_count = sum(o["eligible"] for o in options.values())
+    blocked_only_by_unknown_risk = any(
+        not o["violations"] and bool(o["unknown_risk_skus"]) for o in options.values()
+    )
     winners: list[str] = []
     if not has_hits:
         reason = "no_popular_dishes"
     elif not eligible_count:
-        reason = "no_eligible_option"
+        reason = (
+            "unknown_popular_risk"
+            if blocked_only_by_unknown_risk
+            else "no_eligible_option"
+        )
     elif len(scores) < eligible_count:
         reason = "missing_financial_data"
     else:

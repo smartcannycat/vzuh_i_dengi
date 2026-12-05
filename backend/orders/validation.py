@@ -8,9 +8,9 @@ from datetime import date
 from typing import Any
 
 from .models import (
+    BPS_SCALE,
     MARKDOWN_AT,
     SCENARIO_COUNT,
-    WORKSHOPS,
     Dish,
     InvalidRequest,
     Option,
@@ -24,10 +24,16 @@ def _require(ok: bool, message: str) -> None:
         raise InvalidRequest(message)
 
 
-def _keys(value: Any, expected: AbstractSet[str], path: str) -> None:
+def _keys(
+    value: Any,
+    expected: AbstractSet[str],
+    path: str,
+    *,
+    optional: AbstractSet[str] = frozenset(),
+) -> None:
     _require(isinstance(value, dict), f"{path}: expected an object")
     missing = sorted(set(expected) - value.keys())
-    extra = sorted(map(str, value.keys() - set(expected)))
+    extra = sorted(map(str, value.keys() - (set(expected) | set(optional))))
     _require(
         not missing and not extra, f"{path}: missing {missing}, unexpected {extra}"
     )
@@ -55,14 +61,20 @@ def _time(value: object, path: str) -> None:
 
 
 def _rows(
-    rows: Any, fields: AbstractSet[str], key: str, path: str, count: int | None = None
+    rows: Any,
+    fields: AbstractSet[str],
+    key: str,
+    path: str,
+    count: int | None = None,
+    *,
+    optional: AbstractSet[str] = frozenset(),
 ) -> set[str]:
     _require(isinstance(rows, list) and bool(rows), f"{path}: expected a nonempty list")
     if count is not None:
         _require(len(rows) == count, f"{path}: expected {count} entries")
     ids = set()
     for i, row in enumerate(rows):
-        _keys(row, fields, f"{path}[{i}]")
+        _keys(row, fields, f"{path}[{i}]", optional=optional)
         value = row[key]
         _label(value, f"{path}[{i}].{key}")
         _require(value not in ids, f"{path}: duplicate {key} {value}")
@@ -104,18 +116,43 @@ def validate(request: Request) -> None:
         if start < t < end:
             _require(t in times, f"interval_starts: missing {t}")
 
-    skus = _rows(request["dishes"], Dish.__required_keys__, "sku", "dishes")
+    skus = _rows(
+        request["dishes"],
+        Dish.__required_keys__,
+        "sku",
+        "dishes",
+        optional=Dish.__optional_keys__,
+    )
     for dish in request["dishes"]:
         sku = dish["sku"]
-        _require(dish["workshop"] in WORKSHOPS, f"{sku}: unknown workshop")
+        _label(dish["workshop"], f"{sku}.workshop")
         for flag in ("popular", "discountable"):
             _require(type(dish[flag]) is bool, f"{sku}.{flag}: expected boolean")
         for rate in ("price_kopecks", "cost_kopecks"):
             if dish[rate] is not None:
                 _number(dish[rate], f"{sku}.{rate}")
-        price = dish["price_kopecks"]
-        if dish["discountable"] and price is not None:
-            _require(price % 2 == 0, f"{sku}: half price must be whole kopecks")
+        if "markdown_discount_bps" in dish:
+            bps = dish["markdown_discount_bps"]
+            _number(bps, f"{sku}.markdown_discount_bps")
+            _require(
+                bps <= BPS_SCALE,
+                f"{sku}.markdown_discount_bps: expected 0..{BPS_SCALE}",
+            )
+            if dish["discountable"]:
+                _require(
+                    bps > 0,
+                    f"{sku}.markdown_discount_bps: must be > 0 when discountable",
+                )
+            else:
+                _require(
+                    bps == 0,
+                    f"{sku}.markdown_discount_bps: must be 0 when not discountable",
+                )
+        if "availability_known" in dish:
+            _require(
+                type(dish["availability_known"]) is bool,
+                f"{sku}.availability_known: expected boolean",
+            )
         expiry = dish["expires_at"]
         _time(expiry, f"{sku}.expires_at")
         _require(start < expiry <= end, f"{sku}: expiry outside trading day")
@@ -143,5 +180,5 @@ def validate(request: Request) -> None:
                 isinstance(series, list) and len(series) == len(times),
                 f"{path}[{sku}]: expected {len(times)} interval values",
             )
-            for t, demand in zip(times, series):
+            for t, demand in zip(times, series, strict=True):
                 _number(demand, f"{path}[{sku}][{t}]")
