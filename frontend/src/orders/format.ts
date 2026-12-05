@@ -1,0 +1,90 @@
+const numbers = [0, 1, 2].map(
+  (digits) =>
+    new Intl.NumberFormat('ru-RU', {
+      maximumFractionDigits: digits,
+    }),
+)
+const signedNumbers = [0, 1, 2].map(
+  (digits) =>
+    new Intl.NumberFormat('ru-RU', {
+      signDisplay: 'exceptZero',
+      maximumFractionDigits: digits,
+    }),
+)
+const plurals = new Intl.PluralRules('ru-RU')
+const shortDate = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+})
+const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+const dayInVladivostok = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Vladivostok',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+export function number(value: number | bigint | null | undefined, digits: 0 | 1 | 2 = 0) {
+  return value == null ? 'Нет данных' : numbers[digits].format(value)
+}
+
+export function signed(value: number, digits: 0 | 1 | 2 = 0) {
+  return signedNumbers[digits].format(value).replace('-', '−')
+}
+
+export function roundedRubles(value: string) {
+  const [whole, fraction] = value.replace(/^-/, '').split('.')
+  const amount = BigInt(whole) + (fraction && fraction[0] >= '5' ? 1n : 0n)
+  return value.startsWith('-') ? -amount : amount
+}
+
+export function money(value: string | null | undefined, digits: 0 | 2 = 0) {
+  if (value == null) return 'Нет данных'
+  if (digits === 0) return number(roundedRubles(value)) + ' ₽'
+  return number(Number(value), 2) + ' ₽'
+}
+
+export function date(value: string) {
+  return dateFormatter.format(new Date(value + 'T00:00:00Z')).replace(/ г\.$/, '')
+}
+
+export function dateRange(start: string, end: string) {
+  const first = shortDate.format(new Date(start + 'T00:00:00Z'))
+  return start === end ? first : first + ' – ' + shortDate.format(new Date(end + 'T00:00:00Z'))
+}
+
+export function itemCount(count: number) {
+  const forms = {
+    zero: 'позиций',
+    one: 'позиция',
+    two: 'позиции',
+    few: 'позиции',
+    many: 'позиций',
+    other: 'позиций',
+  }
+  return number(count) + ' ' + forms[plurals.select(count)]
+}
+
+export function vladivostokDate(now: Date) {
+  const values = Object.fromEntries(
+    dayInVladivostok.formatToParts(now).map(({ type, value }) => [type, value]),
+  )
+  return [values.year, values.month, values.day].join('-')
+}
+
+export function offsetDate(iso: string, offset: number) {
+  const day = new Date(iso + 'T00:00:00Z')
+  day.setUTCDate(day.getUTCDate() + offset)
+  return day.toISOString().slice(0, 10)
+}
+
+export function quantityInput(raw: string): number | null {
+  const value = Number(raw)
+  return /^\d+$/.test(raw) && Number.isSafeInteger(value) ? value : null
+}

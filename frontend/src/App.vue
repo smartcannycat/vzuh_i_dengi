@@ -1,30 +1,33 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { defineAsyncComponent, h, ref } from 'vue'
+import HealthPage from './HealthPage.vue'
+import SupplyOrderPage from './orders/SupplyOrderPage.vue'
+import './orders/supply.css'
 
-const status = ref('Проверяем соединение…')
-const loading = ref(false)
+const params = new URLSearchParams(location.search)
+const isHealth = /^\/health\/?$/.test(location.pathname)
+const isDemo = params.get('mode') === 'demo'
+const branchId = params.get('branch')?.trim() ?? ''
 
-async function check() {
-  loading.value = true
-  try {
-    const response = await fetch('/api/health', { cache: 'no-store' })
-    const body = await response.json()
-    if (response.ok && body.database === 'ok') status.value = 'API и PostgreSQL доступны'
-    else if (response.status === 503 && body.database === 'unavailable')
-      status.value = 'API доступен, PostgreSQL недоступен'
-    else status.value = 'API вернул неожиданный ответ'
-  } catch {
-    status.value = 'Нет ответа от API'
-  } finally {
-    loading.value = false
+const DemoPage = defineAsyncComponent(async () => {
+  const { createDemoOrders } = await import('./orders/demo/demoOrders')
+  const storageError = ref(false)
+  const reportStorageError = () => {
+    storageError.value = true
   }
-}
-
-onMounted(check)
+  let storage: Storage | undefined
+  try {
+    storage = sessionStorage
+  } catch {
+    reportStorageError()
+  }
+  const demo = createDemoOrders(storage, reportStorageError)
+  return () => h(SupplyOrderPage, { branchId: 'demo', demo, storageError: storageError.value })
+})
 </script>
 
 <template>
-  <h1>Среда разработки</h1>
-  <p role="status">{{ status }}</p>
-  <button :disabled="loading" @click="check">Проверить соединение</button>
+  <HealthPage v-if="isHealth" />
+  <DemoPage v-else-if="isDemo" />
+  <SupplyOrderPage v-else :branch-id="branchId" />
 </template>

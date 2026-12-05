@@ -16,7 +16,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Откройте [страницу Vue](http://localhost:5173). Она отправляет запрос в [Django Ninja через прокси Vite](http://localhost:5173/api/health). Надпись «API и PostgreSQL доступны» означает, что Django выполнил запрос к базе. При первом запуске API дожидается PostgreSQL и применяет миграции. Схема и интерактивная [документация API](http://localhost:8000/api/docs) доступны напрямую.
+Откройте [демо заявки](http://localhost:5173/?mode=demo) или [заявку через API](http://localhost:5173/?branch=demo), подставив идентификатор филиала в `branch`. Для проверки Django и PostgreSQL откройте [диагностику Vue](http://localhost:5173/health). При первом запуске API дожидается PostgreSQL и применяет миграции. Схема и интерактивная [документация API](http://localhost:8000/api/docs) доступны напрямую. Настройка, контракт заявки и проверка обоих режимов описаны в [руководстве по фронтенду](frontend.md).
 
 Веб-приложение и API по умолчанию слушают только на `127.0.0.1`. Если порты заняты, задайте `WEB_PORT` и `API_PORT` в `.env`. PostgreSQL доступен контейнерам по имени `db`. Файл `.env.example` содержит только значения для локальной разработки. Храните свои значения в `.env`, этот файл исключён из Git.
 
@@ -30,10 +30,11 @@ docker compose exec api python -m unittest discover -s backend/tests -v
 docker compose exec api python -m django test backend.planning -v 2
 docker compose exec web bun --bun run typecheck
 docker compose exec web bun --bun run build
+docker compose exec web bun test
 docker compose down
 ```
 
-Обычный `docker compose down` сохраняет именованный том с данными. Флаг `-v` **удаляет локальную БД**. Для диагностики остановленной базы выполните `docker compose up -d --wait db` и нажмите «Проверить соединение» на странице Vue.
+Обычный `docker compose down` сохраняет именованный том с данными. Флаг `-v` **удаляет локальную БД**. Для диагностики остановленной базы выполните `docker compose up -d --wait db` и нажмите «Проверить соединение» на странице `/health`.
 
 ## Проверки Git
 
