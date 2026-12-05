@@ -53,10 +53,12 @@ jobs:
         env:
           BROWSER_BIN: google-chrome
         run: ./scripts/test-health
-      - name: Test order evaluation
+      - name: Test order evaluation and transfer adapter
         run: docker compose exec -T api python -m unittest discover -s backend/tests -v
       - name: Test planning and catalog integration on PostgreSQL
         run: docker compose exec -T api python -m django test backend.planning backend.catalog -v 2
+      - name: Test order confirmation and queue on PostgreSQL
+        run: docker compose exec -T api python -m django test backend.integration_tests -v 2
       - name: Print service logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=80
