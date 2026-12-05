@@ -36,8 +36,10 @@ def _result(submission: Submission, doc: Document | None) -> DeliveryResult:
     )
 
 
-def reconcile(submission: Submission, adapter: OneC) -> DeliveryResult:
-    """Resolve an uncertain attempt by lookup only, even when no match is found."""
+def reconcile(
+    submission: Submission, adapter: OneC, *, resend_if_missing: bool = False
+) -> DeliveryResult:
+    """Find an uncertain document. Resending requires an idempotent adapter."""
     try:
         document = adapter.find(submission.external_key)
     except (ConnectionError, TimeoutError):
@@ -47,6 +49,8 @@ def reconcile(submission: Submission, adapter: OneC) -> DeliveryResult:
             "unknown",
             error_code="lookup_unavailable",
         )
+    if document is None and resend_if_missing:
+        return send_once(submission, adapter)
     return _result(submission, document)
 
 

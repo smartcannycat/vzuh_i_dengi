@@ -27,12 +27,15 @@ docker compose ps
 ```sh
 docker compose logs -f api web
 docker compose exec api python -m unittest discover -s backend/tests -v
+docker compose exec -T api python -m django test backend.integration_tests -v 2
 docker compose exec web bun --bun run typecheck
 docker compose exec web bun --bun run build
 docker compose down
 ```
 
-Обычный `docker compose down` сохраняет именованный том с данными. Флаг `-v` **удаляет локальную БД**. Для диагностики остановленной базы выполните `docker compose up -d --wait db` и нажмите «Проверить соединение» на странице Vue.
+Обычный `docker compose down` сохраняет данные PostgreSQL и имитатора 1С. Флаг `-v` **удаляет оба тома**. Для диагностики остановленной базы выполните `docker compose up -d --wait db` и нажмите «Проверить соединение» на странице Vue.
+
+Сервис `onec-worker` запускается после миграций API и обрабатывает подтверждённые заявки. Порядок проверки на тестовом черновике описан в [документации имитатора 1С](docs/architecture/ONEC_SIMULATOR.md#подтверждение-и-очередь).
 
 ## Проверки Git
 

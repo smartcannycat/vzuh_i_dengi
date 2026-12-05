@@ -11,10 +11,10 @@ services:
       - ./frontend/index.html:/app/index.html:ro
       - ./frontend/vite.config.ts:/app/vite.config.ts:ro
   api:
-    build:
+    build: &backend-build
       context: .
       dockerfile: backend/Dockerfile
-    environment:
+    environment: &backend-environment
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Copy .env.example to .env}
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -26,6 +26,22 @@ services:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
       - ./backend:/app/backend
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  onec-worker:
+    build: *backend-build
+    environment: *backend-environment
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["python", "-m", "django", "run_onec_worker", "--database-file", "/simulator/onec.sqlite"]
+    restart: on-failure
+    volumes:
+      - ./backend:/app/backend
+      - onec_data:/simulator
   db:
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     environment:
@@ -42,3 +58,4 @@ services:
 
 volumes:
   pgdata:
+  onec_data:
