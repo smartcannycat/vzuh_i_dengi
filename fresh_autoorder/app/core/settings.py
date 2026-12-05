@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote_plus
 
 _DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -73,7 +74,9 @@ class ServiceSettings:
     @property
     def database_url(self) -> str:
         """Return async SQLAlchemy PostgreSQL connection URI."""
+        user = quote_plus(self.postgres_user)
+        pwd = quote_plus(self.postgres_password)
         return (
-            f"postgresql+asyncpg://{self.postgres_user}:{self.postgres_password}"
+            f"postgresql+asyncpg://{user}:{pwd}"
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
         )

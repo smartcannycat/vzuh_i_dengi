@@ -214,9 +214,7 @@ class PostgresStateRepository:
         )
 
         self._engine = create_async_engine(database_url, pool_pre_ping=True)
-        self._session_factory = async_sessionmaker(
-            self._engine, expire_on_commit=False
-        )
+        self._session_factory = async_sessionmaker(self._engine, expire_on_commit=False)
         self._champion_version: str | None = None
 
     @property
@@ -236,6 +234,10 @@ class PostgresStateRepository:
             return True
         except Exception:
             return False
+
+    async def close(self) -> None:
+        """Dispose async SQLAlchemy engine pool on shutdown."""
+        await self._engine.dispose()
 
     async def sync_champion_cache(self) -> str | None:
         from sqlalchemy import select  # type: ignore[import-not-found]
@@ -530,9 +532,7 @@ class PostgresStateRepository:
                 )
             ).all()
             mean_cov = (
-                round(
-                    sum(r.empirical_coverage for r in cqr_rows) / len(cqr_rows), 4
-                )
+                round(sum(r.empirical_coverage for r in cqr_rows) / len(cqr_rows), 4)
                 if cqr_rows
                 else None
             )

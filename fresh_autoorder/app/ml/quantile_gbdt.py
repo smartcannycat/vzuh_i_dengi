@@ -77,9 +77,7 @@ def norm_ppf(p: float) -> float:
     if p_c <= 1.0 - 0.02425:
         q = p_c - 0.5
         r = q * q
-        num = (
-            ((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]
-        ) * q
+        num = (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q
         den = (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r) + 1.0
         return num / den
     q = math.sqrt(-2.0 * math.log(1.0 - p_c))
@@ -205,9 +203,7 @@ class _NumpyPinballBoost:
         self.stumps: list[_StumpSplit] = []
 
     @staticmethod
-    def _weighted_quantile(
-        values: np.ndarray, weights: np.ndarray, q: float
-    ) -> float:
+    def _weighted_quantile(values: np.ndarray, weights: np.ndarray, q: float) -> float:
         if len(values) == 0:
             return 0.0
         order = np.argsort(values)
@@ -231,9 +227,7 @@ class _NumpyPinballBoost:
 
         for _ in range(self.n_estimators):
             residual = y - preds
-            grad = (
-                np.where(residual > 0.0, self.tau, -(1.0 - self.tau)) * sample_weight
-            )
+            grad = np.where(residual > 0.0, self.tau, -(1.0 - self.tau)) * sample_weight
             best_gain = 0.0
             best_split: _StumpSplit | None = None
             total_g = float(np.sum(grad))

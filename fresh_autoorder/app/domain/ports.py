@@ -79,14 +79,10 @@ class StateRepositoryPort(Protocol):
     ) -> None:
         """Persist CQR calibration quantile shifts."""
 
-    async def get_by_idempotency(
-        self, idempotency_key: str, request_hash: str
-    ) -> Any:
+    async def get_by_idempotency(self, idempotency_key: str, request_hash: str) -> Any:
         """Fetch existing ForecastRun or raise IdempotencyConflictError."""
 
-    async def save_run(
-        self, run: Any, items: Sequence[dict[str, Any]] = ()
-    ) -> None:
+    async def save_run(self, run: Any, items: Sequence[dict[str, Any]] = ()) -> None:
         """Persist ForecastRun and line-item ForecastItem rows."""
 
     async def get_run(self, run_id: str) -> Any:

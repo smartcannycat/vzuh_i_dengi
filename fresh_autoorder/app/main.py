@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hmac
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -261,7 +262,11 @@ def create_app(settings: ServiceSettings | None = None):
         await _ensure_latest_champion_registered(
             container.artifact_store, container.state_repo
         )
-        yield
+        try:
+            yield
+        finally:
+            if hasattr(container.state_repo, "close"):
+                await container.state_repo.close()
 
     application = FastAPI(
         title="fresh-autoorder-service",
@@ -284,7 +289,7 @@ def create_app(settings: ServiceSettings | None = None):
             and request.url.path != "/api/v1/demo/summary"
         ):
             auth_hdr = request.headers.get("Authorization", "")
-            if auth_hdr != f"Bearer {token}":
+            if not hmac.compare_digest(auth_hdr, f"Bearer {token}"):
                 container.metrics.errors_total += 1
                 resp = JSONResponse(
                     status_code=401,

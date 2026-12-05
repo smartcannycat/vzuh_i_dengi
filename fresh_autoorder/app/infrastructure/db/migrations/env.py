@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 import os
 from logging.config import fileConfig
+from urllib.parse import quote_plus
 
 from alembic import context
+from app.infrastructure.db.models import Base
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
-
-from app.infrastructure.db.models import Base
 
 config = context.config
 if config.config_file_name is not None:
@@ -23,8 +23,8 @@ def _database_url() -> str:
     host = os.environ.get("ML_POSTGRES_HOST", "ml-db")
     port = os.environ.get("ML_POSTGRES_PORT", "5432")
     db = os.environ.get("ML_POSTGRES_DB", "fresh_autoorder")
-    user = os.environ.get("ML_POSTGRES_USER", "fresh_autoorder")
-    pwd = os.environ.get("ML_POSTGRES_PASSWORD", "local-development-only")
+    user = quote_plus(os.environ.get("ML_POSTGRES_USER", "fresh_autoorder"))
+    pwd = quote_plus(os.environ.get("ML_POSTGRES_PASSWORD", "local-development-only"))
     return f"postgresql+asyncpg://{user}:{pwd}@{host}:{port}/{db}"
 
 

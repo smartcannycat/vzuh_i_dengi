@@ -179,7 +179,7 @@ def _optimal_discrete_newsvendor_order(
     """Minimize discrete SAA expected Newsvendor loss over K unit quantiles."""
     q_arr = np.asarray(unit_quantiles, dtype=np.float64)
     lo = max(0, int(display_min))
-    raw_hi = max(lo, int(math.ceil(float(np.max(q_arr)))))
+    raw_hi = max(lo, math.ceil(float(np.max(q_arr))))
     hi = max(lo, min(int(guardrail_max), raw_hi))
     if lo == hi:
         return lo
@@ -286,9 +286,7 @@ def _milp_orders_from_quantiles(
             pack = ws.pack_size if ws is not None else 1
             guard_max = _guardrail_for_row(frow, sku.display_min_qty, pack)
             extra_g = (
-                pop_g + (sku.price_kopecks * pop_bps) // 10000
-                if sku.popular
-                else 0
+                pop_g + (sku.price_kopecks * pop_bps) // 10000 if sku.popular else 0
             )
             snap = compute_sku_economics(
                 sku,
@@ -338,7 +336,7 @@ def _milp_orders_from_quantiles(
             pack = ws.pack_size if ws is not None else 1
             if qty < s.display_min_qty or qty % pack != 0:
                 violations += 1
-    return orders, violations, int(round(100.0 * l1_days / max(1, open_days)))
+    return orders, violations, round(100.0 * l1_days / max(1, open_days))
 
 
 def _mean_q_star(
@@ -484,9 +482,7 @@ def _rolling_cqr_predict_test(
             if f.date.year == yr and f.date.month == mo
         ]
         t_strata = [resolve_cqr_stratum(test_feats[i], stratify_by) for i in t_idxs]
-        out_log[t_idxs] = last_cqr.apply_log_shifts(
-            pred_test[t_idxs], strata=t_strata
-        )
+        out_log[t_idxs] = last_cqr.apply_log_shifts(pred_test[t_idxs], strata=t_strata)
 
     return out_log, last_cqr
 
@@ -510,9 +506,7 @@ def run_scenario_backtest(
     train_cfg = load_training_config(training_cfg_path)
 
     adapter = VzuhSynthAdapter()
-    dataset = adapter.load(
-        source_dir, branch, data_version=f"vzuh-synth-{scenario}"
-    )
+    dataset = adapter.load(source_dir, branch, data_version=f"vzuh-synth-{scenario}")
     dq_report = DataQualityGateEngine().validate(dataset)
     if dq_report.block_training:
         raise RuntimeError(f"[{scenario}] DQ-01/DQ-06 blocked training")
@@ -534,9 +528,7 @@ def run_scenario_backtest(
     warmup_start = dt.date(2024, 2, 1)
 
     profile = OrderStatProfileEstimator()
-    profile.fit(
-        _slice_dataset_up_to(dataset, train_end), train_end_date=train_end
-    )
+    profile.fit(_slice_dataset_up_to(dataset, train_end), train_end_date=train_end)
     targets = TargetBuilder().build(dataset, dq_report, profile)
     all_feats = LeakageSafeFeatureStore().build_matrix(dataset, targets)
     tmap = {(t.date, t.sku_id): t for t in targets}
@@ -559,9 +551,7 @@ def run_scenario_backtest(
     mean_q = _mean_q_star(test_feats, dataset)
 
     as_is_orders = {
-        (f.date, f.sku_id): f.qty_ordered
-        for f in dataset.facts
-        if f.date in test_dates
+        (f.date, f.sku_id): f.qty_ordered for f in dataset.facts if f.date in test_dates
     }
     as_is_sum = evaluate_decisions_kopecks(
         dataset.skus, dataset.calendar, demands_all, as_is_orders, branch
@@ -569,9 +559,7 @@ def run_scenario_backtest(
     as_is_loss = as_is_sum.total_nv_loss_kopecks
 
     baseline_q = SeasonalDowBaseline().predict_quantiles(test_feats, quantiles)
-    base_orders = _unconstrained_orders_from_quantiles(
-        test_feats, baseline_q, dataset
-    )
+    base_orders = _unconstrained_orders_from_quantiles(test_feats, baseline_q, dataset)
     base_sum = evaluate_decisions_kopecks(
         dataset.skus, dataset.calendar, demands_all, base_orders, branch
     )
@@ -619,9 +607,7 @@ def run_scenario_backtest(
         pred_test_log = model.predict_log_quantiles(test_feats)
         unit_test = np.maximum(np.expm1(pred_test_log), 0.0)
         pb = mean_pinball_loss(y_test, pred_test_log, quantiles)
-        orders = _unconstrained_orders_from_quantiles(
-            test_feats, unit_test, dataset
-        )
+        orders = _unconstrained_orders_from_quantiles(test_feats, unit_test, dataset)
         summary = evaluate_decisions_kopecks(
             dataset.skus, dataset.calendar, demands_all, orders, branch
         )
@@ -669,9 +655,7 @@ def run_scenario_backtest(
     )
     cqr_unit_test = np.maximum(np.expm1(cqr_test_log), 0.0)
     cqr_pb = mean_pinball_loss(y_test, cqr_test_log, quantiles)
-    l7_orders = _unconstrained_orders_from_quantiles(
-        test_feats, cqr_unit_test, dataset
-    )
+    l7_orders = _unconstrained_orders_from_quantiles(test_feats, cqr_unit_test, dataset)
     l7_sum = evaluate_decisions_kopecks(
         dataset.skus, dataset.calendar, demands_all, l7_orders, branch
     )
@@ -716,9 +700,7 @@ def run_scenario_backtest(
     breakdown: dict[str, dict[str, Any]] = {}
     for seg_name, keep in (("SEEN_SKUS", True), ("NEW_2026_SKUS", False)):
         seg_keys = {
-            (f.date, f.sku_id)
-            for f in test_feats
-            if (f.sku_id in seen_skus) == keep
+            (f.date, f.sku_id) for f in test_feats if (f.sku_id in seen_skus) == keep
         }
         if not seg_keys:
             continue
@@ -795,9 +777,7 @@ def run_scenario_backtest(
         for fold_name, f_tr_end, f_cal_end, f_te_start, f_te_end in CV_FOLDS:
             sub_ds = _slice_dataset_up_to(dataset, f_te_end)
             f_prof = OrderStatProfileEstimator()
-            f_prof.fit(
-                _slice_dataset_up_to(sub_ds, f_tr_end), train_end_date=f_tr_end
-            )
+            f_prof.fit(_slice_dataset_up_to(sub_ds, f_tr_end), train_end_date=f_tr_end)
             f_targs = TargetBuilder().build(sub_ds, dq_report, f_prof)
             f_feats = LeakageSafeFeatureStore().build_matrix(sub_ds, f_targs)
             f_tmap = {(t.date, t.sku_id): t for t in f_targs}
@@ -857,9 +837,7 @@ def run_scenario_backtest(
                 sub_ds.skus, sub_ds.calendar, demands_all, f_asis_orders, branch
             )
             f_base_q = SeasonalDowBaseline().predict_quantiles(te_f, quantiles)
-            f_base_orders = _unconstrained_orders_from_quantiles(
-                te_f, f_base_q, sub_ds
-            )
+            f_base_orders = _unconstrained_orders_from_quantiles(te_f, f_base_q, sub_ds)
             f_base_sum = evaluate_decisions_kopecks(
                 sub_ds.skus, sub_ds.calendar, demands_all, f_base_orders, branch
             )
@@ -923,9 +901,7 @@ def run_scenario_backtest(
         "scenario": scenario,
         "backend": full_model.backend,
         "quantiles_count": len(quantiles),
-        "best_iterations": {
-            str(k): v for k, v in full_model.best_iterations.items()
-        },
+        "best_iterations": {str(k): v for k, v in full_model.best_iterations.items()},
         "dq_gates": [
             {"code": g.gate_code, "passed": g.passed, "failed": g.failed_rows_cnt}
             for g in dq_report.gates
@@ -1099,9 +1075,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.merge_json:
-        loaded = [
-            json.loads(p.read_text(encoding="utf-8")) for p in args.merge_json
-        ]
+        loaded = [json.loads(p.read_text(encoding="utf-8")) for p in args.merge_json]
         report = render_markdown_report(loaded)
         args.report_out.parent.mkdir(parents=True, exist_ok=True)
         args.report_out.write_text(report, encoding="utf-8")

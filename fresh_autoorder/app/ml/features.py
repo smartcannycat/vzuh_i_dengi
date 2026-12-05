@@ -41,7 +41,7 @@ def _infer_novelty_phase(sku_age_days: int) -> str:
     if sku_age_days <= 7:
         return "launch_1_7d"
     if sku_age_days <= 21:
-        return "ramp_8_21d"
+        return "decay_check_8_21d"
     return "mature_22d+"
 
 
@@ -176,10 +176,15 @@ class LeakageSafeFeatureStore:
 
             hist = sku_hist.get(sku_id, {})
 
-            def _lag(days_back: int) -> float | None:
-                if days_back < lt_safe:
+            def _lag(
+                days_back: int,
+                _lt: int = lt_safe,
+                _hist: dict[dt.date, TargetRow] = hist,
+                _day: dt.date = day,
+            ) -> float | None:
+                if days_back < _lt:
                     return None
-                row = hist.get(day - dt.timedelta(days=days_back))
+                row = _hist.get(_day - dt.timedelta(days=days_back))
                 return None if row is None else row.log_target
 
             lag_s = _lag(lt_safe)
@@ -285,9 +290,7 @@ class LeakageSafeFeatureStore:
             cannib = (
                 bool(planned.get("cannibalization_group_promo", False))
                 if planned is not None
-                else (
-                    fact.cannibalization_group_promo if fact is not None else False
-                )
+                else (fact.cannibalization_group_promo if fact is not None else False)
             )
             smm_type = (
                 str(planned.get("smm_event_type", "none"))

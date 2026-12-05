@@ -6,7 +6,6 @@ import datetime as dt
 import unittest
 
 import numpy as np
-
 from app.domain.entities import DQReport
 from app.ml.backtest_fva import (
     _optimal_discrete_newsvendor_order,
@@ -16,6 +15,7 @@ from app.ml.features import LeakageSafeFeatureStore
 from app.ml.profile_wh import OrderStatProfileEstimator
 from app.ml.quantile_gbdt import DEFAULT_QUANTILES_10, QuantileGridModel
 from app.ml.target import TargetBuilder
+
 from tests.unit.test_target_and_profile_wh import _build_synthetic_panel
 
 

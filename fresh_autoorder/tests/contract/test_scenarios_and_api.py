@@ -10,7 +10,6 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-
 from app.application.calibrate_service import CalibrationService
 from app.application.ingest_service import IngestService
 from app.application.order_service import ForecastOrderService
@@ -28,13 +27,14 @@ from app.ml.quantile_gbdt import DEFAULT_QUANTILES_10
 from app.ml.scenarios import HourlyScenarioBuilder
 from app.ml.target import TargetBuilder
 from app.optimizer.variants import ThreeVariantPlanner
+
 from tests.unit.test_target_and_profile_wh import _build_synthetic_panel
 
 SERVICE_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = SERVICE_ROOT.parent
 if (REPO_ROOT / "backend").exists() and str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-    from backend.orders import evaluate_orders  # noqa: E402
+    from backend.orders import evaluate_orders
 else:
     evaluate_orders = None
 
@@ -397,9 +397,7 @@ class ScenariosAndServiceContractTests(unittest.TestCase):
                     idempotency_key="future-t1",
                     dq_report=dq,
                 )
-                self.assertGreater(
-                    t1_res["variants"]["balance"]["total_units"], 0
-                )
+                self.assertGreater(t1_res["variants"]["balance"]["total_units"], 0)
                 with self.assertRaises(IdempotencyConflictError):
                     await order_svc.calculate_orders(
                         ds,

@@ -89,9 +89,7 @@ class _BaseProfileMixin:
     _branch_curve: tuple[float, ...]
     _sample_counts: dict[tuple[str, str], int]
 
-    def _curve_for(
-        self, sku_id: str, *, is_weekend: bool = False
-    ) -> tuple[float, ...]:
+    def _curve_for(self, sku_id: str, *, is_weekend: bool = False) -> tuple[float, ...]:
         ws_id, subcat = self._sku_to_group.get(sku_id, ("", ""))
         wk_key = (ws_id, subcat, is_weekend)
         if wk_key in getattr(self, "_subcat_weekend_curves", {}):
@@ -103,9 +101,7 @@ class _BaseProfileMixin:
             return self._workshop_curves[ws_id]
         return self._branch_curve
 
-    def share_at(
-        self, sku_id: str, hour: float, *, is_weekend: bool = False
-    ) -> float:
+    def share_at(self, sku_id: str, hour: float, *, is_weekend: bool = False) -> float:
         """Return cumulative daytime demand share W(h) in [0.0, 1.0]."""
         opens = getattr(self, "_opens_hour", 10)
         md_hr = getattr(self, "_markdown_hour", 21)
@@ -217,8 +213,7 @@ class OrderStatProfileEstimator(_BaseProfileMixin):
         self._opens_hour = _parse_hour(dataset.branch.opens_at, 10)
         self._markdown_hour = _parse_hour(dataset.branch.markdown_at, 21)
         self._sku_to_group = {
-            sku.sku_id: (sku.workshop_id, sku.subcat)
-            for sku in dataset.skus.values()
+            sku.sku_id: (sku.workshop_id, sku.subcat) for sku in dataset.skus.values()
         }
         by_subcat_wk: dict[tuple[str, str, bool], list[tuple[float, int]]] = (
             defaultdict(list)
@@ -268,10 +263,7 @@ class OrderStatProfileEstimator(_BaseProfileMixin):
         }
         self._sample_counts = {
             **{("workshop", ws): len(r) for ws, r in by_workshop.items()},
-            **{
-                ("subcat", f"{ws}:{sc}"): len(r)
-                for (ws, sc), r in by_subcat.items()
-            },
+            **{("subcat", f"{ws}:{sc}"): len(r) for (ws, sc), r in by_subcat.items()},
         }
 
 
@@ -303,8 +295,7 @@ class HourlyReceiptsProfileEstimator(_BaseProfileMixin):
         self._markdown_hour = _parse_hour(dataset.branch.markdown_at, 21)
         span = max(1, self._markdown_hour - self._opens_hour)
         self._sku_to_group = {
-            sku.sku_id: (sku.workshop_id, sku.subcat)
-            for sku in dataset.skus.values()
+            sku.sku_id: (sku.workshop_id, sku.subcat) for sku in dataset.skus.values()
         }
         min_date = train_end_date - dt.timedelta(days=self.window_days)
         clean_keys = {

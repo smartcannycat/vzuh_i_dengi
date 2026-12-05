@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import math
 from collections.abc import Sequence
@@ -53,7 +54,7 @@ def _pick_nv_orders(
         q_stars.append(snap.critical_quantile)
         q_arr = np.asarray(unit_quantiles[idx], dtype=np.float64)
         lo = max(0, sku.display_min_qty)
-        hi = max(lo, int(math.ceil(float(np.max(q_arr)))))
+        hi = max(lo, math.ceil(float(np.max(q_arr))))
         if lo == hi:
             orders[(frow.date, frow.sku_id)] = lo
         else:
@@ -86,39 +87,41 @@ class TrainingService:
         self.state_repo = state_repo
         self.training_config = training_config or {}
 
-    async def train_and_register(
+    def _train_cpu(
         self,
         dataset: CanonicalDataset,
         dq_report: DQReport,
         *,
         train_end_date: dt.date,
         cal_end_date: dt.date,
-        model_version: str | None = None,
-        quantiles: Sequence[float] | None = None,
-        backend: str = "auto",
-        stratify_cqr_by: str | None = None,
-        warmup_days: int = 31,
-    ) -> TrainedArtifactBundle:
-        """Fit W(h), train Quantile Grid GBDT, calibrate CQR, check gate."""
-        if dq_report.block_training:
-            raise DataQualityBlockedError(
-                "Training blocked by DQ-01/DQ-06 integrity failure"
-            )
-
+        model_version: str | None,
+        quantiles: Sequence[float] | None,
+        backend: str,
+        stratify_cqr_by: str | None,
+        warmup_days: int,
+        champion_version: str | None,
+    ) -> tuple[
+        TrainedArtifactBundle,
+        str,
+        str,
+        str,
+        str,
+        list[dict[str, Any]],
+        list[dict[str, Any]],
+        dict[str, object],
+    ]:
         cfg = self.training_config
         active_q = tuple(
             float(q)
             for q in (
-                quantiles
-                or cfg.get("quantiles_scenarios_20")
-                or DEFAULT_QUANTILES_20
+                quantiles or cfg.get("quantiles_scenarios_20") or DEFAULT_QUANTILES_20
             )
         )
         cqr_cfg = cfg.get("cqr", {})
         strat_key = stratify_cqr_by or str(
             cqr_cfg.get("default_stratification", "workshop_id")
         )
-        min_strata = min(int(cqr_cfg.get("min_stratum_samples", 60)), 60)
+        min_strata = max(1, int(cqr_cfg.get("min_stratum_samples", 60)))
         presets = cfg.get("lgbm_presets", {})
         body_params = dict(presets["body"]) if "body" in presets else None
         tail_params = dict(presets["tail"]) if "tail" in presets else None
@@ -136,9 +139,7 @@ class TrainingService:
             if len(all_dates) > warmup_days + 14
             else (all_dates[0] if all_dates else train_end_date)
         )
-        train_feats = [
-            f for f in features if min_train <= f.date <= train_end_date
-        ]
+        train_feats = [f for f in features if min_train <= f.date <= train_end_date]
         cal_feats = [
             f
             for f in features
@@ -159,9 +160,7 @@ class TrainingService:
         cal_metrics: dict[str, object] = {}
         ml_nv_rub = "0.00"
         fva_rub = "0.00"
-        status = (
-            "CHAMPION" if self.state_repo.champion_version is None else "CHALLENGER"
-        )
+        status = "CHAMPION" if champion_version is None else "CHALLENGER"
         gate_reason = "BOOTSTRAP_NO_CAL"
         cqr_db_rows: list[dict[str, Any]] = []
 
@@ -183,7 +182,7 @@ class TrainingService:
 
             demands = {
                 (f.date, f.sku_id): max(
-                    0, int(round(target_map[(f.date, f.sku_id)].uncensored_demand))
+                    0, round(target_map[(f.date, f.sku_id)].uncensored_demand)
                 )
                 for f in cal_feats
             }
@@ -202,8 +201,7 @@ class TrainingService:
             ml_nv_rub = ml_sum.total_nv_loss_rub
             fva_rub = kopecks_to_rub_str(base_loss - ml_loss)
 
-            champ_ver = self.state_repo.champion_version
-            if champ_ver is None:
+            if champion_version is None:
                 ok, gate_reason = check_champion_vs_challenger(
                     champion_nv_loss_kopecks=base_loss + 1,
                     challenger_nv_loss_kopecks=ml_loss,
@@ -238,6 +236,14 @@ class TrainingService:
                 "gate_reason": gate_reason,
                 "empirical_coverage": [round(c, 4) for c in covs],
             }
+            strata_arr = np.asarray(strata)
+            stratum_covs: dict[str, tuple[int, list[float]]] = {}
+            for skey in state.stratum_shifts:
+                mask = strata_arr == skey
+                stratum_covs[skey] = (
+                    int(np.sum(mask)),
+                    empirical_coverage(y_cal[mask], cal_shifted[mask]),
+                )
             for idx, tau in enumerate(state.quantiles):
                 cqr_db_rows.append(
                     {
@@ -249,13 +255,14 @@ class TrainingService:
                     }
                 )
                 for skey, s_shifts in state.stratum_shifts.items():
+                    n_s, s_cov = stratum_covs[skey]
                     cqr_db_rows.append(
                         {
                             "stratum_key": skey,
                             "quantile_tau": tau,
                             "delta_cqr_log": s_shifts[idx],
-                            "n_cal_samples": sum(1 for s in strata if s == skey),
-                            "empirical_coverage": covs[idx],
+                            "n_cal_samples": n_s,
+                            "empirical_coverage": s_cov[idx],
                         }
                     )
 
@@ -273,23 +280,76 @@ class TrainingService:
             metrics=cal_metrics,
         )
         uri = str(self.artifact_store.save_bundle(bundle))
-
         wh_rows = profile.export_db_rows(
             profile_version=ver,
             estimator_type="order_stat",
             window_start=train_start,
             window_end=train_end_date,
         )
+        return (
+            bundle,
+            uri,
+            status,
+            ml_nv_rub,
+            fva_rub,
+            wh_rows,
+            cqr_db_rows,
+            cal_metrics,
+        )
+
+    async def train_and_register(
+        self,
+        dataset: CanonicalDataset,
+        dq_report: DQReport,
+        *,
+        train_end_date: dt.date,
+        cal_end_date: dt.date,
+        model_version: str | None = None,
+        quantiles: Sequence[float] | None = None,
+        backend: str = "auto",
+        stratify_cqr_by: str | None = None,
+        warmup_days: int = 31,
+    ) -> TrainedArtifactBundle:
+        """Fit W(h), train Quantile Grid GBDT, calibrate CQR, check gate."""
+        if dq_report.block_training:
+            raise DataQualityBlockedError(
+                "Training blocked by DQ-01/DQ-06 integrity failure"
+            )
+
+        (
+            bundle,
+            uri,
+            status,
+            ml_nv_rub,
+            fva_rub,
+            wh_rows,
+            cqr_db_rows,
+            cal_metrics,
+        ) = await asyncio.to_thread(
+            self._train_cpu,
+            dataset,
+            dq_report,
+            train_end_date=train_end_date,
+            cal_end_date=cal_end_date,
+            model_version=model_version,
+            quantiles=quantiles,
+            backend=backend,
+            stratify_cqr_by=stratify_cqr_by,
+            warmup_days=warmup_days,
+            champion_version=self.state_repo.champion_version,
+        )
         await self.state_repo.save_profile_wh(wh_rows)
         if cqr_db_rows:
             await self.state_repo.save_cqr_state(
-                cal_date=cal_end_date, model_version=ver, rows=cqr_db_rows
+                cal_date=cal_end_date,
+                model_version=bundle.model_version,
+                rows=cqr_db_rows,
             )
         await self.state_repo.register_model(
-            model_version=ver,
-            backend=model.backend,
+            model_version=bundle.model_version,
+            backend=bundle.model.backend,
             status=status,
-            train_start=train_start,
+            train_start=bundle.train_start,
             train_end=train_end_date,
             backtest_nv_loss_rub=ml_nv_rub,
             fva_vs_baseline_rub=fva_rub,

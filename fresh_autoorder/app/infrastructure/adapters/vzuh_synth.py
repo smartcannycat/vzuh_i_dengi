@@ -167,8 +167,7 @@ def load_sku_catalog_csv(
         if subcat == "Супы":
             thermal = "hot_soup"
         elif (
-            subcat in {"Горячее и вок", "Бенто", "Завтраки"}
-            or name in _HOT_ROLL_NAMES
+            subcat in {"Горячее и вок", "Бенто", "Завтраки"} or name in _HOT_ROLL_NAMES
         ):
             thermal = "hot_main_baked"
         elif subcat in {"Роллы в тубусе", "Сэндвичи"}:
@@ -218,9 +217,7 @@ class VzuhSynthAdapter:
         fact_cols, fact_rows = _read_table(source_dir, "fact_daily_1c")
         _assert_no_forbidden_columns(fact_cols, table_name="fact_daily_1c")
 
-        min_lt = min(
-            (w.lead_time_days for w in branch.workshops.values()), default=1
-        )
+        min_lt = min((w.lead_time_days for w in branch.workshops.values()), default=1)
         calendar: dict[dt.date, CalendarRecord] = {}
         for row in cal_rows:
             # Drop actual_* columns and raw forecast_temp_delta_7d (recomputed later).

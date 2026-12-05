@@ -234,9 +234,7 @@ class VzuhSynthAdapterTests(unittest.TestCase):
                 VzuhSynthAdapter().load(tmp_dir, self.branch)
 
     def test_real_77_sku_catalog_13_subcats_and_passes_all_dq_gates(self) -> None:
-        skus = load_sku_catalog_csv(
-            DATA_DIR / "sku_catalog_v1.csv", self.branch
-        )
+        skus = load_sku_catalog_csv(DATA_DIR / "sku_catalog_v1.csv", self.branch)
         self.assertEqual(len(skus), 77)
         self.assertEqual(skus["SKU_051"].name, "Калифорния Классик")
         self.assertEqual(skus["SKU_019"].name, "Тонкацу с картофельным пюре")

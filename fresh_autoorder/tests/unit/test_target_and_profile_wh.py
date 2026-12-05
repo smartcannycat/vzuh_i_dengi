@@ -156,9 +156,7 @@ class TargetAndProfileWhTests(unittest.TestCase):
         est = OrderStatProfileEstimator(min_subcat_samples=3, min_workshop_samples=3)
         est.fit(ds, train_end_date=dt.date(2025, 1, 17))
         dq = DQReport(
-            gates=(
-                DQGateResult("DQ-01", True, "PASS", 0, 0.0, "NONE"),
-            ),
+            gates=(DQGateResult("DQ-01", True, "PASS", 0, 0.0, "NONE"),),
             invalid_target_keys=frozenset(),
             blocked_sku_ids=frozenset(),
             requires_relaxed_milp=False,
