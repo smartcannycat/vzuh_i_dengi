@@ -44,7 +44,7 @@ def _allocate_integer_hours(
     if total_units <= 0:
         return [0] * n_slots
     raw = [total_units * w for w in weights]
-    counts = [int(math.floor(x)) for x in raw]
+    counts = [math.floor(x) for x in raw]
     remainder = total_units - sum(counts)
     if remainder > 0:
         fracs = sorted(
@@ -64,7 +64,7 @@ def _evening_slot_units(
     if not discountable or mean_evening <= 0.0:
         return 0
     scale = 0.55 + 0.90 * scenario_prob
-    return max(0, int(round(mean_evening * scale)))
+    return max(0, round(mean_evening * scale))
 
 
 class HourlyScenarioBuilder:
@@ -92,9 +92,7 @@ class HourlyScenarioBuilder:
         else:
             emit_avail = include_availability_known
 
-        use_legacy_even_price = (
-            backend_contract == "v1_legacy" and not emit_avail
-        )
+        use_legacy_even_price = backend_contract == "v1_legacy" and not emit_avail
         is_wk = delivery_date.weekday() >= 5
         opens_hr = int(branch.opens_at.split(":", 1)[0])
         md_hr = int(branch.markdown_at.split(":", 1)[0])
@@ -140,7 +138,7 @@ class HourlyScenarioBuilder:
                 day_val = _interp_or_extrapolate(
                     input_quantiles, calibrated_unit_quantiles[row_i], prob
                 )
-                day_units = max(0, int(round(day_val)))
+                day_units = max(0, round(day_val))
                 daytime_hours = _allocate_integer_hours(
                     day_units, sku_hourly_weights[sku.sku_id], s_idx
                 )

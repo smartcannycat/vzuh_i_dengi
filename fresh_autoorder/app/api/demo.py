@@ -27,17 +27,13 @@ def build_demo_router() -> APIRouter:
         fva_dir: Path = c.settings.fva_dir
         synth_dir = c.settings.data_dir / "synthetic"
         scenarios_available = [
-            name
-            for name in ("base", "weak", "strong")
-            if (synth_dir / name).exists()
+            name for name in ("base", "weak", "strong") if (synth_dir / name).exists()
         ]
         fva_reports: dict[str, Any] = {}
         for name in ("base", "weak", "strong"):
             report_path = fva_dir / f"fva_{name}.json"
             if report_path.exists():
-                fva_reports[name] = json.loads(
-                    report_path.read_text(encoding="utf-8")
-                )
+                fva_reports[name] = json.loads(report_path.read_text(encoding="utf-8"))
         return {
             "branch_id": "tukhachevskogo-31",
             "champion_version": c.state_repo.champion_version,

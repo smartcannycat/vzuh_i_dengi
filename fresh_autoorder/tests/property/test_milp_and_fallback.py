@@ -43,9 +43,7 @@ class MilpPropertyTests(unittest.TestCase):
                 pack = rng.choice([1, 2, 4])
                 disp = rng.choice([0, 1, 2, 3])
                 dow_mean = rng.uniform(1.0, 20.0)
-                guard = compute_guardrail_max_qty(
-                    dow_mean * 1.3, disp, pack
-                )
+                guard = compute_guardrail_max_qty(dow_mean * 1.3, disp, pack)
                 base_q = sorted(rng.uniform(0.0, dow_mean * 1.5) for _ in range(10))
                 items.append(
                     SkuOptimizationInput(
@@ -71,7 +69,7 @@ class MilpPropertyTests(unittest.TestCase):
                 if case_idx % 4 == 0
                 else {}
             )
-            ml_ok = (case_idx % 10 != 0)
+            ml_ok = case_idx % 10 != 0
             feats = [
                 FeatureRow(
                     date=dt.date(2026, 11, 20),

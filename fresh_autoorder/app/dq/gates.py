@@ -80,9 +80,7 @@ class DataQualityGateEngine:
 
         for fact in dataset.facts:
             total_by_day[fact.date] += 1
-            mass_out = (
-                fact.qty_sold_daytime + fact.qty_markdown_50 + fact.qty_writeoff
-            )
+            mass_out = fact.qty_sold_daytime + fact.qty_markdown_50 + fact.qty_writeoff
             diff = abs(mass_out - fact.qty_received)
             limit = self.balance_tolerance * max(1, fact.qty_received)
             if diff > limit:
@@ -98,9 +96,7 @@ class DataQualityGateEngine:
             for d in bad_by_day
         )
         passed = failed_cnt == 0
-        severity = (
-            "PASS" if passed else ("CRITICAL" if block_train else "WARN_ISOLATE")
-        )
+        severity = "PASS" if passed else ("CRITICAL" if block_train else "WARN_ISOLATE")
         action = (
             "NONE"
             if passed
@@ -223,9 +219,7 @@ class DataQualityGateEngine:
     ) -> tuple[DQGateResult, bool]:
         branch = dataset.branch
         bad_packs = [
-            ws.workshop_id
-            for ws in branch.workshops.values()
-            if ws.pack_size < 1
+            ws.workshop_id for ws in branch.workshops.values() if ws.pack_size < 1
         ]
         required_vol = 0.0
         for sku in dataset.skus.values():

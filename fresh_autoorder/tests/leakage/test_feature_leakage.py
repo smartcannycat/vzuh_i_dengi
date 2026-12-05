@@ -15,6 +15,7 @@ from app.ml.features import (
 )
 from app.ml.profile_wh import OrderStatProfileEstimator
 from app.ml.target import TargetBuilder
+
 from tests.unit.test_target_and_profile_wh import _build_synthetic_panel
 
 SERVICE_ROOT = Path(__file__).resolve().parents[2]

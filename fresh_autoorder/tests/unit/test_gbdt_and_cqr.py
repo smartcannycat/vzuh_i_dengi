@@ -8,7 +8,6 @@ import math
 import unittest
 
 import numpy as np
-
 from app.domain.entities import DQReport
 from app.ml.cqr import CQRCalibrator
 from app.ml.evaluation import (
@@ -27,6 +26,7 @@ from app.ml.quantile_gbdt import (
     _FeatureEncoder,
 )
 from app.ml.target import TargetBuilder
+
 from tests.unit.test_target_and_profile_wh import _build_synthetic_panel
 
 
@@ -98,8 +98,7 @@ class GbdtCqrEvaluationTests(unittest.TestCase):
 
         demands = {(f.date, f.sku_id): 8 for f in valid_cal}
         orders = {
-            (f.date, f.sku_id): int(round(units[i, 8]))
-            for i, f in enumerate(valid_cal)
+            (f.date, f.sku_id): round(units[i, 8]) for i, f in enumerate(valid_cal)
         }
         summary = evaluate_decisions_kopecks(
             ds.skus, ds.calendar, demands, orders, ds.branch
@@ -122,7 +121,7 @@ class GbdtCqrEvaluationTests(unittest.TestCase):
                 qty_sold_daytime=14 if (idx % 5 == 0 or idx % 7 >= 5) else 6,
                 qty_ordered=18,
                 qty_received=18,
-                qty_writeoff=2 if idx % 5 != 0 else 2,
+                qty_writeoff=2,
                 qty_markdown_50=18 - (14 if (idx % 5 == 0 or idx % 7 >= 5) else 6) - 2,
             )
             for idx, f in enumerate(base_ds.facts)

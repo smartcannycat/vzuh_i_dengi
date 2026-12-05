@@ -106,9 +106,7 @@ class ThreeVariantPlanner:
                 )
 
                 extra_g = (
-                    pop_g + (sku.price_kopecks * pop_bps) // 10000
-                    if sku.popular
-                    else 0
+                    pop_g + (sku.price_kopecks * pop_bps) // 10000 if sku.popular else 0
                 )
                 snap = compute_sku_economics(
                     sku,

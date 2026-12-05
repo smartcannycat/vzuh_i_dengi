@@ -75,9 +75,7 @@ class CalibrationService:
                 dtype=np.float64,
             )
             strata = [resolve_cqr_stratum(f, stratify_by) for f in cal_feats]
-            state = bundle.cqr.fit(
-                pred_cal, y_cal, sample_weights=w_cal, strata=strata
-            )
+            state = bundle.cqr.fit(pred_cal, y_cal, sample_weights=w_cal, strata=strata)
             shifted = bundle.cqr.apply_log_shifts(pred_cal, strata=strata)
             covs = empirical_coverage(y_cal, shifted)
             bundle.metrics["cal_samples"] = len(cal_feats)

@@ -186,7 +186,7 @@ def compute_guardrail_max_qty(
     else:
         base_ref = max(same_dow_max_4w, fallback_proxy_max, 2.0)
     return max(
-        int(math.floor(max_mult * base_ref)),
+        math.floor(max_mult * base_ref),
         max(0, display_min_qty) + 2 * pack,
         2 * pack,
     )

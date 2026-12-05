@@ -49,7 +49,9 @@ class SettingsAndHealthTests(unittest.TestCase):
 
     def test_model_version_blocks_path_traversal(self) -> None:
         store = LocalArtifactStore(SERVICE_ROOT / "artifacts" / "models")
-        self.assertEqual(validate_model_version("qgrid-lgbm-v2.1_0"), "qgrid-lgbm-v2.1_0")
+        self.assertEqual(
+            validate_model_version("qgrid-lgbm-v2.1_0"), "qgrid-lgbm-v2.1_0"
+        )
         for bad in ("../evil", "a/b", "..", ".hidden", "foo..bar", ""):
             with self.assertRaises(InvalidConfigurationError):
                 store.artifact_path(bad)

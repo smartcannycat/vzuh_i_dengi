@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 
 
-class MarkdownPolicyMode(str, Enum):
+class MarkdownPolicyMode(StrEnum):
     """Supported policies for accounting evening markdown (-50%) in Newsvendor."""
 
     EFFECTIVE_MARKDOWN_PENALTY = "EFFECTIVE_MARKDOWN_PENALTY"

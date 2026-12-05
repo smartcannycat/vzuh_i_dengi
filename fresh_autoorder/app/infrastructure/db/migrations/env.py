@@ -8,10 +8,9 @@ from logging.config import fileConfig
 from urllib.parse import quote_plus
 
 from alembic import context
+from app.infrastructure.db.models import Base
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
-
-from app.infrastructure.db.models import Base
 
 config = context.config
 if config.config_file_name is not None:

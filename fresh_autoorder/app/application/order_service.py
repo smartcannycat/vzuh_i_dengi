@@ -70,15 +70,15 @@ def _estimate_evening_demand(
         sku_obj = dataset.skus.get(fact.sku_id)
         lt_safe = lt_safe_by_ws.get(sku_obj.workshop_id, 2) if sku_obj else 2
         cutoff_day = target_date - dt.timedelta(days=lt_safe)
-        if min_date <= fact.date <= cutoff_day:
-            if fact.store_open and fact.qty_markdown_50 >= 0:
-                if (
-                    fact.qty_markdown_50 > 0
-                    or fact.qty_received > fact.qty_sold_daytime
-                ):
-                    by_sku[fact.sku_id].append(fact.qty_markdown_50)
-                    if sku_obj is not None:
-                        by_subcat[sku_obj.subcat].append(fact.qty_markdown_50)
+        if (
+            min_date <= fact.date <= cutoff_day
+            and fact.store_open
+            and fact.qty_markdown_50 >= 0
+            and (fact.qty_markdown_50 > 0 or fact.qty_received > fact.qty_sold_daytime)
+        ):
+            by_sku[fact.sku_id].append(fact.qty_markdown_50)
+            if sku_obj is not None:
+                by_subcat[sku_obj.subcat].append(fact.qty_markdown_50)
 
     out: dict[str, float] = {}
     for sku in skus:
@@ -197,9 +197,7 @@ class ForecastOrderService:
                 "goodwill_penalty_kopecks" in ov
                 and ov["goodwill_penalty_kopecks"] is not None
             ):
-                kwargs["goodwill_penalty_kopecks"] = int(
-                    ov["goodwill_penalty_kopecks"]
-                )
+                kwargs["goodwill_penalty_kopecks"] = int(ov["goodwill_penalty_kopecks"])
         return replace(sku, **kwargs) if kwargs else sku
 
     def _get_targets_cached(
@@ -422,7 +420,7 @@ class ForecastOrderService:
 
             for i, s in enumerate(skus):
                 if s.sku_id in blocked_set:
-                    fb_qty = max(0, int(round(feats[i].same_dow_mean_4w)))
+                    fb_qty = max(0, round(feats[i].same_dow_mean_4w))
                     selected_qty[s.sku_id] = fb_qty
                     selected_flags[s.sku_id] = "DQ_BLOCKED_FALLBACK"
                     for pv in plan_variants.values():
@@ -518,9 +516,7 @@ class ForecastOrderService:
         workshops_out = []
         for ws_id, items in sorted(by_ws.items()):
             ws_cfg = dataset.branch.workshops.get(ws_id)
-            tot_kop = sum(
-                it["order_qty_units"] * it["cost_kopecks"] for it in items
-            )
+            tot_kop = sum(it["order_qty_units"] * it["cost_kopecks"] for it in items)
             workshops_out.append(
                 {
                     "workshop_id": ws_id,
@@ -592,7 +588,7 @@ class ForecastOrderService:
         response, db_items, solver_status, fallback_lvl = await asyncio.to_thread(
             self._run_calculate_cpu, dataset, bundle, request_data, dq_report
         )
-        latency_ms = int(round((time.perf_counter() - t0) * 1000.0))
+        latency_ms = round((time.perf_counter() - t0) * 1000.0)
 
         if not dry_run:
             await self.state_repo.save_run(
@@ -781,9 +777,7 @@ class ForecastOrderService:
             self._run_predict_cpu, dataset, bundle, request_data, dq_report
         )
 
-    async def record_override_feedback(
-        self, payload: dict[str, Any]
-    ) -> dict[str, Any]:
+    async def record_override_feedback(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Passively store manager override event emitted by Django for FVA."""
         override_id = str(uuid.uuid4())
         record = {

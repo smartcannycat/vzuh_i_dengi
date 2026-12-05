@@ -144,7 +144,7 @@ class CascadingOrderSolver:
                 )
             else:
                 target_u = item.same_dow_mean_4w
-            m = int(round(target_u / pack))
+            m = round(target_u / pack)
             packs[item.sku_id] = min(hi, max(lo, m))
 
         if shelf_capacity_vol is not None:
@@ -168,12 +168,8 @@ class CascadingOrderSolver:
         quantities = {
             it.sku_id: packs[it.sku_id] * max(1, it.pack_size) for it in items
         }
-        loss_kop = int(
-            round(
-                sum(
-                    _expected_loss_kopecks(it, quantities[it.sku_id]) for it in items
-                )
-            )
+        loss_kop = round(
+            sum(_expected_loss_kopecks(it, quantities[it.sku_id]) for it in items)
         )
         shelf_vol = round(
             sum(quantities[it.sku_id] * it.unit_volume for it in items), 4

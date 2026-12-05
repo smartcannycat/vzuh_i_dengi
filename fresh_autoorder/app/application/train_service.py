@@ -54,7 +54,7 @@ def _pick_nv_orders(
         q_stars.append(snap.critical_quantile)
         q_arr = np.asarray(unit_quantiles[idx], dtype=np.float64)
         lo = max(0, sku.display_min_qty)
-        hi = max(lo, int(math.ceil(float(np.max(q_arr)))))
+        hi = max(lo, math.ceil(float(np.max(q_arr))))
         if lo == hi:
             orders[(frow.date, frow.sku_id)] = lo
         else:
@@ -114,9 +114,7 @@ class TrainingService:
         active_q = tuple(
             float(q)
             for q in (
-                quantiles
-                or cfg.get("quantiles_scenarios_20")
-                or DEFAULT_QUANTILES_20
+                quantiles or cfg.get("quantiles_scenarios_20") or DEFAULT_QUANTILES_20
             )
         )
         cqr_cfg = cfg.get("cqr", {})
@@ -141,9 +139,7 @@ class TrainingService:
             if len(all_dates) > warmup_days + 14
             else (all_dates[0] if all_dates else train_end_date)
         )
-        train_feats = [
-            f for f in features if min_train <= f.date <= train_end_date
-        ]
+        train_feats = [f for f in features if min_train <= f.date <= train_end_date]
         cal_feats = [
             f
             for f in features
@@ -186,7 +182,7 @@ class TrainingService:
 
             demands = {
                 (f.date, f.sku_id): max(
-                    0, int(round(target_map[(f.date, f.sku_id)].uncensored_demand))
+                    0, round(target_map[(f.date, f.sku_id)].uncensored_demand)
                 )
                 for f in cal_feats
             }

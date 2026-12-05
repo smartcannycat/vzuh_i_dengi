@@ -43,9 +43,7 @@ class SolverOutcome:
     mov_satisfied_by_workshop: dict[str, bool] = field(default_factory=dict)
 
 
-def _expected_loss_kopecks(
-    item: SkuOptimizationInput, qty_units: int
-) -> float:
+def _expected_loss_kopecks(item: SkuOptimizationInput, qty_units: int) -> float:
     k_len = max(1, len(item.quantile_demands))
     loss = 0.0
     for d_k in item.quantile_demands:
@@ -288,10 +286,7 @@ class HighsMilpSolver:
         if not res.success or res.x is None:
             return self._infeasible_outcome(items, mov_map)
 
-        packs = {
-            item.sku_id: int(round(res.x[i]))
-            for i, item in enumerate(items)
-        }
+        packs = {item.sku_id: round(res.x[i]) for i, item in enumerate(items)}
         return self._finalize_outcome(
             items,
             packs,
@@ -454,12 +449,8 @@ class HighsMilpSolver:
         quantities = {
             it.sku_id: packs[it.sku_id] * max(1, it.pack_size) for it in items
         }
-        loss_kop = int(
-            round(
-                sum(
-                    _expected_loss_kopecks(it, quantities[it.sku_id]) for it in items
-                )
-            )
+        loss_kop = round(
+            sum(_expected_loss_kopecks(it, quantities[it.sku_id]) for it in items)
         )
         shelf_vol = round(
             sum(quantities[it.sku_id] * it.unit_volume for it in items), 4
