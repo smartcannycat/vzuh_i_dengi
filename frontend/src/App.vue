@@ -10,7 +10,8 @@ async function check() {
     const response = await fetch('/api/health', { cache: 'no-store' })
     const body = await response.json()
     if (response.ok && body.database === 'ok') status.value = 'API и PostgreSQL доступны'
-    else if (response.status === 503 && body.database === 'unavailable') status.value = 'API доступен, PostgreSQL недоступен'
+    else if (response.status === 503 && body.database === 'unavailable')
+      status.value = 'API доступен, PostgreSQL недоступен'
     else status.value = 'API вернул неожиданный ответ'
   } catch {
     status.value = 'Нет ответа от API'

@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+mkdir "$tmp/tree"
+paths="$tmp/paths"
+set -- "${1:-staged}" '*.py' '*.vue' '*.ts' '*.tsx' '*.js'
+mode=$1
+shift
+case "$mode" in
+  staged) git diff --cached --diff-filter=ACMRT --name-only -z -- "$@" > "$paths" ;;
+  all) git ls-files -z -- "$@" > "$paths" ;;
+  *) echo "Usage: scripts/check-code [staged|all]" >&2; exit 2 ;;
+esac
+[ -s "$paths" ] || exit 0
+if ! docker info >/dev/null 2>&1; then
+  echo 'Запустите Docker и повторите проверку.' >&2
+  exit 1
+fi
+# Do not stash, rewrite or mount the developer's checkout inside the checker.
+git checkout-index --all --prefix="$tmp/tree/"
+export VZUH_PATHS="$paths"
+docker compose -p vzuh-code-checks -f "$tmp/tree/tools/compose.yaml" run --rm --build --no-deps -T checks

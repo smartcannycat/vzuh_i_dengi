@@ -1,0 +1,9 @@
+glob_matcher: doublestar
+pre-commit:
+  jobs:
+    - name: python
+      glob: "**/*.py"
+      run: ruff check -- {staged_files} && ruff format --check -- {staged_files}
+    - name: frontend
+      glob: "**/*.{vue,js,ts,tsx}"
+      run: oxlint --deny-warnings -- {staged_files} && oxfmt --check -- {staged_files}

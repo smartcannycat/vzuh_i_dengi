@@ -1,0 +1,37 @@
+#!/bin/sh
+# Exercise real commits in a disposable clone on the CI runner.
+set -eu
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git clone -q --no-local . "$tmp/repo"
+cd "$tmp/repo"
+git config user.name "Hook check"
+git config user.email "hook-check@example.invalid"
+git config core.hooksPath .githooks
+file="backend/hook_probe.py"
+printf 'print(missing_name)\n' > "$file"
+git add "$file"
+printf 'print(1)\n' > "$file"
+if git commit -qm 'test(hooks): exercise staged content' >"$tmp/log" 2>&1; then
+  echo 'Invalid staged Python was accepted' >&2
+  exit 1
+fi
+grep -F 'missing_name' "$tmp/log" || { cat "$tmp/log"; exit 1; }
+test "$(git show ":$file")" = 'print(missing_name)'
+test "$(cat "$file")" = 'print(1)'
+git add "$file"
+printf 'print(working_copy_only)\n' > "$file"
+git commit -qm 'test(hooks): accept valid staged content'
+test "$(git show "HEAD:$file")" = 'print(1)'
+test "$(cat "$file")" = 'print(working_copy_only)'
+if git commit --allow-empty -qm 'invalid subject' >"$tmp/log" 2>&1; then
+  echo 'Invalid commit subject was accepted' >&2
+  exit 1
+fi
+grep -F 'feat(api)' "$tmp/log"
+git add "$file"
+if DOCKER_HOST=unix:///nonexistent-vzuh-docker.sock git commit -qm 'test(hooks): check offline message' >"$tmp/log" 2>&1; then
+  echo 'Code commit was accepted without Docker' >&2
+  exit 1
+fi
+grep -F 'Запустите Docker' "$tmp/log"

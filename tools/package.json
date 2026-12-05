@@ -1,0 +1,9 @@
+{
+  "name": "vzuh-checks",
+  "private": true,
+  "dependencies": {
+    "lefthook": "2.3.1",
+    "oxfmt": "0.81.0",
+    "oxlint": "^1.0.0"
+  }
+}
