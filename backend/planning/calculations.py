@@ -9,6 +9,7 @@ from typing import Any
 from django.db import transaction
 from django.db.models import Q
 
+from backend.adapters.forecast import ExternalForecast, fetch_branch_forecast
 from backend.catalog.models import DishRoute
 from backend.orders import evaluate_orders
 from backend.orders.models import MARKDOWN_AT, RULES_VERSION, Dish, Request
@@ -126,7 +127,12 @@ def _workshop_arrivals(plan: DailyPlan) -> dict[str, str]:
     return result
 
 
-def _calculate(plan: DailyPlan) -> tuple[dict[str, Any], Request]:
+def _calculate(
+    plan: DailyPlan,
+    *,
+    external_forecast: ExternalForecast | None = None,
+    forecast_issue: str | None = None,
+) -> tuple[dict[str, Any], Request]:
     profile = BranchOrderProfile.objects.filter(branch_id=plan.branch_id).first()
     if profile is None:
         raise CalculationUnavailable("missing_order_profile")
@@ -175,6 +181,35 @@ def _calculate(plan: DailyPlan) -> tuple[dict[str, Any], Request]:
         }
         for route in assignments
     ]
+    warnings = list(bundle.warnings)
+    if forecast_issue is not None:
+        warnings.append(forecast_issue)
+    if external_forecast is not None:
+        warnings.extend(external_forecast.warnings)
+    forecast_source_meta: dict[str, Any] = {
+        "mode": "ml" if external_forecast is not None else "history",
+        "forecast_version": (
+            external_forecast.forecast_version if external_forecast else None
+        ),
+        "data_version": external_forecast.data_version if external_forecast else None,
+        "source_by_sku": {
+            route.dish.sku_code: (
+                "ml"
+                if (
+                    external_forecast is not None
+                    and route.dish.sku_code in external_forecast.expected_demand_by_sku
+                )
+                else "history"
+            )
+            for route in assignments
+        },
+        "expected_demand_by_sku": (
+            dict(external_forecast.expected_demand_by_sku)
+            if external_forecast is not None
+            else {}
+        ),
+    }
+
     metadata = {
         "as_of": plan.as_of.astimezone(UTC).isoformat(),
         "strategy": {
@@ -218,7 +253,8 @@ def _calculate(plan: DailyPlan) -> tuple[dict[str, Any], Request]:
                 }
                 for route in assignments
             },
-            "warnings": bundle.warnings,
+            "forecast": forecast_source_meta,
+            "warnings": warnings,
         },
     }
     request: Request = {
@@ -245,7 +281,12 @@ def _calculate(plan: DailyPlan) -> tuple[dict[str, Any], Request]:
 
 
 @transaction.atomic
-def ensure_plan_calculation(plan: DailyPlan) -> PlanCalculation:
+def ensure_plan_calculation(
+    plan: DailyPlan,
+    *,
+    external_forecast: ExternalForecast | None = None,
+    forecast_issue: str | None = None,
+) -> PlanCalculation:
     """Reuse the frozen result under the same plan lock used by competing workers."""
     locked = (
         DailyPlan.objects.select_related("branch")
@@ -258,7 +299,11 @@ def ensure_plan_calculation(plan: DailyPlan) -> PlanCalculation:
     if locked.status != DailyPlan.Status.DRAFT:
         raise CalculationUnavailable("plan_confirmed")
 
-    inputs, request = _calculate(locked)
+    inputs, request = _calculate(
+        locked,
+        external_forecast=external_forecast,
+        forecast_issue=forecast_issue,
+    )
     return PlanCalculation.objects.create(
         plan=locked, inputs=inputs, evaluation=evaluate_orders(request)
     )
@@ -270,8 +315,26 @@ def prepare_daily_calculations(
     """Fill the existing daily plans. A missing input only affects that branch."""
     results = []
     for plan_result in prepare_daily_plans(as_of=as_of, branch_code=branch_code):
+        plan = plan_result.plan
+        external_forecast = None
+        forecast_issue = None
+        if not PlanCalculation.objects.filter(plan=plan).exists():
+            routes = _routes_on_delivery(plan)
+            if routes:
+                # Network call stays outside the DB transaction lock.
+                dish_routes = {r.dish.sku_code: r.workshop.code for r in routes}
+                external_forecast, forecast_issue = fetch_branch_forecast(
+                    branch_id=plan.branch.code,
+                    delivery_date=plan.delivery_date,
+                    known_skus=dish_routes.keys(),
+                    dish_routes=dish_routes,
+                )
         try:
-            calculation = ensure_plan_calculation(plan_result.plan)
+            calculation = ensure_plan_calculation(
+                plan,
+                external_forecast=external_forecast,
+                forecast_issue=forecast_issue,
+            )
         except CalculationUnavailable as exc:
             results.append(DailyCalculationResult(plan_result, None, str(exc)))
         else:

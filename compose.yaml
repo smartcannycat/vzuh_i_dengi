@@ -10,6 +10,8 @@ x-backend-common: &backend-common
     POSTGRES_USER: ${POSTGRES_USER}
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+    ML_SERVICE_URL: ${ML_SERVICE_URL:-}
+    ML_API_TOKEN: ${ML_API_TOKEN:-}
   volumes:
     - ./backend:/app/backend
     - ./data:/app/data:ro
@@ -97,7 +99,63 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+  ml-autoorder:
+    profiles: ["ml"]
+    build:
+      context: ./fresh_autoorder
+      dockerfile: Dockerfile
+    environment:
+      ML_POSTGRES_HOST: ml-db
+      ML_POSTGRES_PORT: 5432
+      ML_POSTGRES_DB: ${ML_POSTGRES_DB:-fresh_autoorder}
+      ML_POSTGRES_USER: ${ML_POSTGRES_USER:-fresh_autoorder}
+      ML_POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:-local-development-only}
+      ML_USE_POSTGRES: "true"
+      ML_BACKEND_CONTRACT: "v2_target"
+      ML_API_TOKEN: ${ML_API_TOKEN:-}
+      ML_CONFIG_DIR: /app/configs
+      ML_DATA_DIR: /app/data
+      ML_ARTIFACTS_DIR: /app/artifacts/models
+      ML_FVA_DIR: /app/artifacts
+    depends_on:
+      ml-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/ready', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 8s
+    ports:
+      - "127.0.0.1:${ML_API_PORT:-8001}:8001"
+    volumes:
+      - ./fresh_autoorder/alembic.ini:/app/alembic.ini:ro
+      - ./fresh_autoorder/app:/app/app
+      - ./fresh_autoorder/configs:/app/configs:ro
+      - ./fresh_autoorder/artifacts:/app/artifacts
+      - ./data:/app/data:ro
+  ml-db:
+    profiles: ["ml"]
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_DB: ${ML_POSTGRES_DB:-fresh_autoorder}
+      POSTGRES_USER: ${ML_POSTGRES_USER:-fresh_autoorder}
+      POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:-local-development-only}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - ml_pgdata:/var/lib/postgresql/data
 
 volumes:
   pgdata:
   onec_data:
+  ml_pgdata:
