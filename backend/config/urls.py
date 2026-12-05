@@ -2,6 +2,7 @@ from django.db import DatabaseError, connection
 from django.urls import path
 from ninja import NinjaAPI, Schema
 
+from backend.api.administration import router as administration_router
 from backend.api.manager import branches, orders
 from backend.api.session import router as session_router
 
@@ -24,6 +25,7 @@ def health(request):
 
 
 api.add_router("/v1", session_router)
+api.add_router("/v1/admin", administration_router)
 api.add_router("/v1/orders", orders)
 api.add_router("/v1/branches", branches)
 

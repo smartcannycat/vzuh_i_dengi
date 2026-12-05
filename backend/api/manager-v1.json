@@ -1111,6 +1111,329 @@
           }
         }
       }
+    },
+    "/api/v1/admin/branches": {
+      "get": {
+        "operationId": "listAssignableBranches",
+        "summary": "Получить активные филиалы",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BranchInfo"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Требуется роль администратора или действительный токен CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "AdministratorAuth": []
+          }
+        ],
+        "x-status": "implemented"
+      }
+    },
+    "/api/v1/admin/managers": {
+      "get": {
+        "operationId": "listManagers",
+        "summary": "Получить менеджеров и назначения",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ManagerAccount"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Требуется роль администратора или действительный токен CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "AdministratorAuth": []
+          }
+        ],
+        "x-status": "implemented"
+      },
+      "post": {
+        "operationId": "issueManager",
+        "summary": "Выдать аккаунт менеджера",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Токен из cookie csrftoken."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerAccount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Требуется роль администратора или действительный токен CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Невалидный JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Невалидные данные",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HttpError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Логин занят",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Administration"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateManagerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "AdministratorAuth": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-status": "implemented"
+      }
+    },
+    "/api/v1/admin/managers/{manager_id}/branches": {
+      "put": {
+        "operationId": "assignManagerBranches",
+        "summary": "Заменить назначения менеджера",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "manager_id",
+            "schema": {
+              "title": "Manager Id",
+              "type": "integer"
+            },
+            "required": true
+          },
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Токен из cookie csrftoken."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerAccount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Требуется роль администратора или действительный токен CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Невалидный JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Невалидные данные",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HttpError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Менеджер не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Administration"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignBranchesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "AdministratorAuth": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-status": "implemented"
+      }
     }
   },
   "components": {
@@ -1916,6 +2239,21 @@
             ],
             "title": "Username"
           },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "administrator",
+                  "manager"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
           "branches": {
             "items": {
               "$ref": "#/components/schemas/BranchInfo"
@@ -1926,6 +2264,7 @@
         },
         "required": [
           "username",
+          "role",
           "branches"
         ],
         "title": "SessionInfo",
@@ -3643,6 +3982,79 @@
         ],
         "title": "ReconciliationChange",
         "type": "object"
+      },
+      "AssignBranchesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Branch Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "branch_ids"
+        ],
+        "title": "AssignBranchesRequest",
+        "type": "object"
+      },
+      "CreateManagerRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "title": "Username",
+            "type": "string"
+          },
+          "password": {
+            "format": "password",
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "branch_ids": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Branch Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "username",
+          "password",
+          "branch_ids"
+        ],
+        "title": "CreateManagerRequest",
+        "type": "object"
+      },
+      "ManagerAccount": {
+        "properties": {
+          "manager_id": {
+            "title": "Manager Id",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          },
+          "branch_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Branch Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "manager_id",
+          "username",
+          "branch_ids"
+        ],
+        "title": "ManagerAccount",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -3655,6 +4067,12 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "csrftoken"
+      },
+      "AdministratorAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "sessionid",
+        "description": "Сессия пользователя с ролью administrator."
       }
     },
     "examples": {

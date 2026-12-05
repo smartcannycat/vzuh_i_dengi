@@ -12,6 +12,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, SimpleTestCase, TestCase
 from pydantic import ValidationError
 
+from backend.access import MANAGER, grant_role
 from backend.api.orders import ConfirmRequest, OrderResponse
 from backend.api.plan_estimates import PlanEstimates
 from backend.api.plans import (
@@ -54,6 +55,9 @@ class ContractTests(SimpleTestCase):
             "SessionInfo",
             "Credentials",
             "BranchInfo",
+            "CreateManagerRequest",
+            "AssignBranchesRequest",
+            "ManagerAccount",
         ):
             self.assertEqual(schemas[name], live["components"]["schemas"][name])
         for model in (
@@ -195,6 +199,7 @@ class HttpContractTests(TestCase):
     def test_read_confirm_and_replay_shared_example(self):
         draft = EXAMPLES["edited"]["order"]
         manager = get_user_model().objects.create_user(username="manager")
+        grant_role(manager, MANAGER)
         BranchManager.objects.create(user=manager, branch_id=draft["branch_id"])
         _, _, routes = example_order()
         reviewed = {

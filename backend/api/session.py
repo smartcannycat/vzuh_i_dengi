@@ -9,6 +9,7 @@ from ninja.security import django_auth
 from ninja.utils import check_csrf
 from pydantic import SecretStr
 
+from backend.access import MANAGER, Role, account_role
 from backend.catalog.models import Branch
 from backend.storage.models import BranchManager
 
@@ -28,6 +29,7 @@ class BranchInfo(Schema):
 
 class SessionInfo(Schema):
     username: str | None
+    role: Role | None
     branches: list[BranchInfo]
 
 
@@ -35,14 +37,19 @@ class SessionInfo(Schema):
 def session(request: HttpRequest) -> SessionInfo:
     get_token(request)
     if not request.user.is_authenticated:
-        return SessionInfo(username=None, branches=[])
-    codes = BranchManager.objects.filter(user=request.user).values("branch_id")
-    return SessionInfo(
-        username=request.user.get_username(),
-        branches=[
+        return SessionInfo(username=None, role=None, branches=[])
+    role = account_role(request.user)
+    branches = []
+    if role == MANAGER:
+        codes = BranchManager.objects.filter(user=request.user).values("branch_id")
+        branches = [
             BranchInfo(branch_id=b.code, name=b.name, timezone=b.timezone)
             for b in Branch.objects.filter(is_active=True, code__in=codes)
-        ],
+        ]
+    return SessionInfo(
+        username=request.user.get_username(),
+        role=role,
+        branches=branches,
     )
 
 

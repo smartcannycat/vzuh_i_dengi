@@ -12,6 +12,7 @@ from django.core.management import call_command
 from django.db import connections
 from django.test import TestCase, TransactionTestCase
 
+from backend.access import MANAGER, grant_role
 from backend.adapters.onec import OneCSimulator
 from backend.catalog.importer import import_pilot_catalog
 from backend.catalog.models import Branch, Dish, DishRoute, Workshop
@@ -107,6 +108,7 @@ class DailyCalculationTests(TestCase):
     @patch("django.utils.timezone.now", return_value=AS_OF)
     def test_history_plan_is_available_to_edit_and_confirm(self, _now) -> None:
         manager = get_user_model().objects.create_user(username="daily-manager")
+        grant_role(manager, MANAGER)
         BranchManager.objects.create(user=manager, branch_id=self.branch.code)
         self.client.force_login(manager)
         url = f"/api/v1/branches/{self.branch.code}/plan"

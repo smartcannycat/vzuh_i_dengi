@@ -10,6 +10,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import Q
 
+from backend.access import MANAGER, grant_role
 from backend.catalog.importer import import_pilot_catalog
 from backend.catalog.models import Branch, Dish, DishRoute, Workshop
 from backend.orders import Request, evaluate_orders
@@ -150,6 +151,7 @@ class Command(BaseCommand):
             if any(model.objects.exists() for model in (Branch, Dish, Workshop, Order)):
                 raise CommandError("Use an empty isolated demo database.")
             actor = users.create_user(username="demo-manager", password=password)
+            grant_role(actor, MANAGER)
         elif not actor.check_password(password):
             raise CommandError("The existing demo password does not match.")
         if Branch.objects.exclude(
