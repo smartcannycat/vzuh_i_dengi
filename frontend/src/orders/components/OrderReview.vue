@@ -8,6 +8,7 @@ import OrderIcon from './OrderIcon.vue'
 const props = defineProps<{
   plan: OrderPlan
   option?: OrderOption
+  previousDraftVersion: number | null
   demo: boolean
   storageError?: boolean
   busy: boolean
@@ -61,7 +62,7 @@ const statusLabel = (value: string) =>
   Object.hasOwn(statusText, value) ? statusText[value] : value
 const workshopName = (id: string | null) =>
   id ? (Object.hasOwn(props.plan.workshops, id) ? props.plan.workshops[id] : id) : 'Цех неизвестен'
-const recommendation = (sku: string) =>
+const optionQuantity = (sku: string) =>
   props.option && Object.hasOwn(props.option.quantities, sku) ? props.option.quantities[sku] : null
 const context = computed(
   () =>
@@ -80,6 +81,10 @@ const context = computed(
     :busy="busy"
     @close="emit('close')"
   >
+    <p v-if="confirmed && previousDraftVersion !== null" class="supply-delivery-note" role="status">
+      Вы проверяли версию {{ previousDraftVersion }}. Подтверждена другая версия —
+      {{ order.version }}.
+    </p>
     <dl v-if="plan.snapshotAvailable || order.lines.length" class="supply-review-totals">
       <div>
         <dt>К поставке</dt>
@@ -111,12 +116,12 @@ const context = computed(
     </section>
     <section v-if="changes.length" class="supply-review-section">
       <h3>Ручные изменения</h3>
-      <p v-if="option" class="muted">Рекомендация → к заказу</p>
+      <p v-if="option" class="muted">Исходные порции выбранного варианта → к заказу</p>
       <ul class="supply-review-lines">
         <li v-for="line in changes" :key="line.sku">
           <span>{{ line.name }}</span>
           <span>
-            <template v-if="option">{{ number(recommendation(line.sku)) }} → </template>
+            <template v-if="option">{{ number(optionQuantity(line.sku)) }} → </template>
             {{ number(order.manualQuantities[line.sku]) }} шт.
           </span>
         </li>

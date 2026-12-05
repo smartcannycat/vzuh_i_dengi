@@ -261,8 +261,9 @@ button.category-total-row:hover > :first-child { text-decoration: underline; tex
 .signal-line small { display: block; font-size: 13px; color: var(--muted); margin-top: 3px; }
 .factor-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .factor-wide { grid-column: 1 / -1; }
-.factor-form label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
-.factor-form :is(input, select) { width: 100%; min-height: 36px; border: 1px solid var(--control-edge); border-radius: 6px; padding: 6px 8px; color: var(--ink); background: var(--surface); }
+.manager-login { display: grid; gap: 12px; max-width: 320px; }
+.manager-login label, .factor-form label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.manager-login input, .factor-form :is(input, select) { width: 100%; min-height: 36px; border: 1px solid var(--control-edge); border-radius: 6px; padding: 6px 8px; color: var(--ink); background: var(--surface); }
 .factor-form select { appearance: auto; }
 @media (max-width: 1180px) {
   .order-overview .workspace { grid-template-columns: minmax(0, 1fr) 294px; gap: 16px; }

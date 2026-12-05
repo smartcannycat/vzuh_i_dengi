@@ -11,6 +11,7 @@ import DemandFactors from './components/DemandFactors.vue'
 import OrderReview from './components/OrderReview.vue'
 import OrderModal from './components/OrderModal.vue'
 import OrderIcon from './components/OrderIcon.vue'
+import ManagerLogin from './components/ManagerLogin.vue'
 
 const props = defineProps<{
   branchId: string
@@ -22,6 +23,10 @@ const {
   plan,
   order,
   selected,
+  recommended,
+  previousDraftVersion,
+  accessIssue,
+  restoreAccess,
   pending,
   pendingNames,
   hasPending,
@@ -92,6 +97,7 @@ watch(
 watch(
   () =>
     !props.demo &&
+    !accessIssue.value &&
     order.value?.status === 'confirmed' &&
     order.value.submissions.some(
       ({ status }) => status === 'queued' || status === 'sending' || status === 'unknown',
@@ -198,11 +204,11 @@ function addFactor(factor: NewFactor) {
         <div class="heading-line">
           <h1>Заявка на поставку</h1>
           <span v-if="isDemoData" class="demo-label muted">Демо</span>
-          <span v-if="order" id="status" class="status">{{
+          <span v-if="order && !accessIssue" id="status" class="status">{{
             order.status === 'confirmed' ? 'Подтверждена' : 'Черновик'
           }}</span>
         </div>
-        <div v-if="plan" class="order-context">
+        <div v-if="plan && !accessIssue" class="order-context">
           <span class="point"
             ><span data-icon="store"><OrderIcon name="store" /></span
             ><span id="point">{{ plan.branchName }}</span></span
@@ -235,7 +241,7 @@ function addFactor(factor: NewFactor) {
           </div>
         </div>
       </div>
-      <div v-if="order" class="overview-actions">
+      <div v-if="order && !accessIssue" class="overview-actions">
         <button
           id="review"
           ref="reviewButton"
@@ -265,13 +271,18 @@ function addFactor(factor: NewFactor) {
       <h2>Укажите филиал</h2>
       <p>Откройте ссылку заявки с идентификатором филиала в параметре <code>branch</code>.</p>
     </section>
-    <section v-else-if="!plan && (busy || !checked)" class="sheet empty-state" role="status">
+    <ManagerLogin v-else-if="accessIssue === 'login'" @authenticated="restoreAccess" />
+    <section
+      v-else-if="(!plan || accessIssue) && (busy || !checked)"
+      class="sheet empty-state"
+      role="status"
+    >
       Загружаем заявку…
     </section>
-    <section v-else-if="!plan" class="sheet empty-state">
+    <section v-else-if="!plan || accessIssue" class="sheet empty-state">
       <template v-if="error">
         <strong class="critical" role="alert">{{ error }}</strong>
-        <button type="button" class="text-button" :disabled="busy" @click="load()">
+        <button type="button" class="text-button" :disabled="busy" @click="restoreAccess">
           Повторить
         </button>
       </template>
@@ -281,7 +292,7 @@ function addFactor(factor: NewFactor) {
       </template>
     </section>
 
-    <template v-if="plan && order">
+    <template v-if="plan && order && !accessIssue">
       <section
         v-if="conflict"
         class="sheet overview-panel order-state"
@@ -379,7 +390,8 @@ function addFactor(factor: NewFactor) {
           :plan="plan"
           :pending="plan.snapshotAvailable ? pending : {}"
           :invalid-skus="invalidSkus"
-          :recommendations="selected?.quantities"
+          :recommendations="recommended?.quantities"
+          :option-quantities="selected?.quantities"
           :locked="locked || !selected"
           :demo="!!demo"
           @quantity="setQuantity"
@@ -399,6 +411,7 @@ function addFactor(factor: NewFactor) {
         v-model:reasons="reasons"
         :plan="plan"
         :option="selected"
+        :previous-draft-version="previousDraftVersion"
         :demo="!!demo"
         :storage-error="storageError"
         :busy="busy"

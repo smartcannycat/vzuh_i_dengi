@@ -33,6 +33,8 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
   const plan = shallowRef<OrderPlan | null>(null)
   const pending = ref<Record<string, string>>({})
   const conflict = ref<Conflict | null>(null)
+  const accessIssue = ref<'login' | 'denied' | 'retry' | null>(null)
+  const previousDraftVersion = ref<number | null>(null)
   const error = ref('')
   const notice = ref('')
   const busy = ref(false)
@@ -59,6 +61,9 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
   const hasPending = computed(() => pendingEntries.value.length > 0)
   const selected = computed(() =>
     plan.value?.options.find((option) => option.id === order.value?.optionId),
+  )
+  const recommended = computed(() =>
+    plan.value?.options.find((option) => option.id === plan.value?.recommendedId),
   )
   const total = computed(() =>
     Object.values(order.value?.quantities ?? {}).reduce((sum, qty) => sum + qty, 0),
@@ -114,9 +119,12 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
         rejectionMessages[cause.code] + (labels.length ? ' ' + labels.join(', ') + '.' : '')
     } else if (cause.code === 'invalid_response')
       error.value = 'API вернул неполные или некорректные данные.'
-    else if (cause.status === 401 || cause.status === 403)
+    else if (cause.status === 401) {
+      accessIssue.value = 'login'
+    } else if (cause.status === 403) {
+      accessIssue.value = 'denied'
       error.value = 'Нет доступа к заявке филиала.'
-    else if (cause.status === 404)
+    } else if (cause.status === 404)
       error.value = 'Заявка недоступна. Проверьте филиал и подключение API заявок.'
     else if (cause.status === 422)
       error.value = 'Не удалось сохранить данные. Проверьте порции или обоснование.'
@@ -145,6 +153,7 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     await run(async () => {
       const next = id ? await api.getOrderPlan(id) : await api.getPlan(branchId, deliveryDate)
       plan.value = next
+      previousDraftVersion.value = null
       pendingPatch = null
       pending.value = {}
       conflict.value = null
@@ -191,6 +200,8 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     const next = order.value!
     checkingConfirmation.value = false
     if (next.status === 'confirmed') {
+      if (before.status === 'draft' && before.version !== next.version)
+        previousDraftVersion.value = before.version
       reasons.value = {}
       if (hasPending.value) {
         review.value = false
@@ -440,6 +451,14 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     return request
   }
 
+  async function restoreAccess() {
+    if (busy.value) return
+    accessIssue.value = 'retry'
+    if (order.value) await refreshOrder()
+    else await load()
+    if (accessIssue.value === 'retry' && !error.value) accessIssue.value = null
+  }
+
   async function pollStatuses() {
     const before = order.value
     if (busy.value || before?.status !== 'confirmed') return true
@@ -456,6 +475,7 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
       return true
     } catch (cause) {
       if (!(cause instanceof ApiError)) throw cause
+      if (order.value === before && (cause.status === 401 || cause.status === 403)) setError(cause)
       return cause.status !== 401 && cause.status !== 403 && cause.status !== 404
     }
   }
@@ -464,6 +484,10 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     plan,
     order,
     selected,
+    recommended,
+    previousDraftVersion,
+    accessIssue,
+    restoreAccess,
     total,
     pending,
     pendingNames,

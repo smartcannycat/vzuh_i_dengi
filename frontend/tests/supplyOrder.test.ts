@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { ApiError } from '../src/api/http'
 import { createDemoOrders } from '../src/orders/demo/demoOrders'
 import { orderCsv } from '../src/orders/exportOrder'
-import { deviationForDisplay } from '../src/orders/format'
+import { deviationForDisplay, orderLineWarning } from '../src/orders/format'
 import { useSupplyOrder } from '../src/orders/useSupplyOrder'
 
 const january = new Date('2026-01-30T15:00:00Z')
@@ -26,6 +26,14 @@ test('отклонения меньше 0,6 по модулю показаны �
   expect(deviationForDisplay(8, 8.59)).toBe(0)
   expect(deviationForDisplay(8, 7.4)).toBeCloseTo(0.6)
   expect(deviationForDisplay(8, 8.6)).toBeCloseTo(-0.6)
+})
+
+test('предупреждения о дефиците и списании учитывают отображаемое округление', () => {
+  const line = { risk: null, expectedShortage: 0.8, expectedWaste: null }
+  expect(orderLineWarning(line)).toBe('Дефицит ≈ 1 шт.')
+  expect(orderLineWarning({ ...line, expectedWaste: 1.5 })).toBe('К списанию ≈ 2 шт.')
+  expect(orderLineWarning({ ...line, expectedShortage: 0.49 })).toBe('')
+  expect(orderLineWarning({ ...line, risk: 'unknown' })).toBe('Риск дефицита неизвестен')
 })
 
 test('демо использует местную дату, 77 позиций и сохраняет состояние отдельно для каждой поставки', async () => {
@@ -304,6 +312,7 @@ test('итог сохраняет подтверждённые порции бе
     lines: [],
     submissions: confirmed.submissions,
   })
+  expect(flow.previousDraftVersion.value).toBe(original.order.version)
   expect(flow.plan.value).toMatchObject({
     deliveryDate: original.deliveryDate,
     options: [],

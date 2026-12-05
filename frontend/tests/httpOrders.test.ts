@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { createHttp } from '../src/api/http'
+import { login } from '../src/api/session'
 import type { components } from '../src/api/manager-v1'
 import type {
   OrderScreenPatchResponse,
@@ -581,6 +582,96 @@ test('при отсутствии снимка читаются только к�
   expect(result.order).toMatchObject({ status: 'confirmed', lines: [], quantities })
   expect(result.order.submissions).toHaveLength(2)
   expect(orderCsv(result)).toBeNull()
+})
+
+test('после входа по постоянной ссылке открывается исходный заказ', async () => {
+  const paths: string[] = []
+  let cookie = ''
+  let authenticated = false
+  const credentials = { username: 'test-manager', password: 'test-password' }
+  const request = createHttp(
+    async (url, init) => {
+      paths.push(String(url))
+      switch (String(url)) {
+        case '/api/v1/session':
+          cookie = 'csrftoken=test-token'
+          return Response.json({ username: null, branches: [] })
+        case '/api/v1/session/login':
+          expect(init?.method).toBe('POST')
+          expect(new Headers(init?.headers).get('X-CSRFToken')).toBe('test-token')
+          expect(JSON.parse(String(init?.body))).toEqual(credentials)
+          authenticated = true
+          return Response.json({ username: credentials.username, branches: [] })
+        default:
+          return authenticated ? Response.json(plan) : Response.json({}, { status: 401 })
+      }
+    },
+    () => cookie,
+  )
+  const flow = useSupplyOrder(createHttpOrders(request), '', snapshot.order_id)
+  await flow.load()
+  expect(flow.accessIssue.value).toBe('login')
+  await login(credentials, request)
+  await flow.restoreAccess()
+  expect(flow.accessIssue.value).toBeNull()
+  expect(flow.order.value?.id).toBe(snapshot.order_id)
+  expect(paths).toEqual([
+    '/api/v1/orders/order%2F1/plan',
+    '/api/v1/session',
+    '/api/v1/session/login',
+    '/api/v1/orders/order%2F1/plan',
+  ])
+})
+
+test('истёкшая сессия сохраняет ручной ноль до восстановления доступа', async () => {
+  let status = 200
+  let writes = 0
+  const api = createHttpOrders(
+    createHttp(async (url, init) => {
+      if (init?.method === 'PATCH') {
+        writes++
+        return Response.json({}, { status: 401 })
+      }
+      if (status === 403) return Response.json({ code: 'branch_access_denied' }, { status })
+      return Response.json(String(url).endsWith('/plan') ? plan : snapshot)
+    }),
+  )
+  const flow = useSupplyOrder(api, snapshot.branch_id)
+  await flow.load()
+  flow.setQuantity('roll', '0')
+  await flow.openReview()
+  expect(flow.accessIssue.value).toBe('login')
+  status = 403
+  await flow.restoreAccess()
+  expect(flow.accessIssue.value).toBe('denied')
+  expect(flow.error.value).toContain('Нет доступа')
+  status = 200
+  await flow.restoreAccess()
+  expect(flow.accessIssue.value).toBeNull()
+  expect(flow.pending.value).toEqual({ roll: '0' })
+  expect(writes).toBe(1)
+})
+
+test('порции рекомендации независимы от выбора менеджера', async () => {
+  const lean = { ...option, quantities: { ...quantities, roll: 3 } }
+  const data = { ...plan, option_id: 'lean', options: { ...plan.options, lean } }
+  let recommendedId: string | null = 'balance'
+  const api = createHttpOrders(
+    createHttp(async () =>
+      Response.json({
+        ...data,
+        recommended_id: recommendedId,
+      }),
+    ),
+  )
+  const flow = useSupplyOrder(api, snapshot.branch_id)
+  await flow.load()
+  expect(flow.selected.value?.quantities.roll).toBe(3)
+  expect(flow.recommended.value?.quantities.roll).toBe(8)
+  recommendedId = null
+  await flow.load()
+  expect(flow.recommended.value).toBeUndefined()
+  expect(flow.selected.value?.quantities.roll).toBe(3)
 })
 
 test('план не готов, нет доступа и нарушена схема ответа', async () => {

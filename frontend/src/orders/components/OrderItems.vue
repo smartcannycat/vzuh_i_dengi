@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { dateRange, number, quantityInput, signed } from '../format'
+import { dateRange, number, orderLineWarning, quantityInput, signed } from '../format'
 import { orderCategory } from '../categories'
 import OrderIcon from './OrderIcon.vue'
 import type { ComparisonPeriod, OrderLine, OrderPlan, Quantities } from '../types'
@@ -10,6 +10,7 @@ const props = defineProps<{
   pending: Record<string, string>
   invalidSkus: string[]
   recommendations?: Quantities
+  optionQuantities?: Quantities
   locked: boolean
   demo: boolean
 }>()
@@ -45,20 +46,14 @@ const editedSkus = computed(
         .map(({ sku }) => sku),
     ),
 )
-const reviewSkus = computed(
-  () =>
-    new Set(
-      lines.value
-        .filter(
-          ({ risk, expectedShortage, expectedWaste }) =>
-            risk === 'above_threshold' ||
-            risk === 'unknown' ||
-            (expectedShortage ?? 0) >= 1 ||
-            (expectedWaste ?? 0) >= 1,
-        )
-        .map(({ sku }) => sku),
-    ),
-)
+const warnings = computed(() => {
+  const result = new Map<string, string>()
+  for (const line of lines.value) {
+    const warning = orderLineWarning(line)
+    if (warning) result.set(line.sku, warning)
+  }
+  return result
+})
 const filtered = computed(() => {
   const needle = query.value.trim().toLocaleLowerCase('ru')
   return lines.value.filter((line) => {
@@ -70,7 +65,7 @@ const filtered = computed(() => {
         sku.toLocaleLowerCase('ru').includes(needle)) &&
       ((!onlyEdited.value && !onlyReview.value) ||
         (onlyEdited.value && editedSkus.value.has(sku)) ||
-        (onlyReview.value && reviewSkus.value.has(sku)))
+        (onlyReview.value && warnings.value.has(sku)))
     )
   })
 })
@@ -81,10 +76,8 @@ const periodLabels = { 1: 'Последний день', 7: 'Среднее за
 function workshopName(id: string) {
   return Object.hasOwn(props.plan.workshops, id) ? props.plan.workshops[id] : id
 }
-function recommendation(sku: string) {
-  return props.recommendations && Object.hasOwn(props.recommendations, sku)
-    ? props.recommendations[sku]
-    : null
+function portions(quantities: Quantities | undefined, sku: string) {
+  return quantities && Object.hasOwn(quantities, sku) ? quantities[sku] : null
 }
 function rawQuantity(sku: string) {
   if (props.plan.order.status === 'draft' && Object.hasOwn(props.pending, sku))
@@ -105,16 +98,6 @@ function basisTitle(line: OrderLine) {
   const base = period.value ? line.baselineDemand[period.value.days] : null
   return base == null ? 'Недостаточно данных' : 'База · ' + number(base, 2) + ' шт./день'
 }
-function riskText(line: OrderLine) {
-  if (line.risk === 'above_threshold') return 'Риск дефицита выше порога'
-  if (line.risk === 'unknown') return 'Риск дефицита неизвестен'
-  const shortage = line.expectedShortage ?? 0
-  const waste = line.expectedWaste ?? 0
-  if (Math.round(Math.max(shortage, waste)) < 1) return ''
-  return shortage >= waste
-    ? 'Дефицит ≈ ' + number(shortage) + ' шт.'
-    : 'К списанию ≈ ' + number(waste) + ' шт.'
-}
 function estimatedUnits(value: number | null) {
   if (value === null) return 'Нет данных'
   if (value > 0 && value < 0.1) return '< 0,1 шт.'
@@ -124,7 +107,7 @@ const emptyMessage = computed(() => {
   if (!lines.value.length) return 'Нет позиций в заявке'
   if (onlyEdited.value && !onlyReview.value && !editedSkus.value.size)
     return 'Ручных изменений пока нет'
-  if (onlyReview.value && !onlyEdited.value && !reviewSkus.value.size)
+  if (onlyReview.value && !onlyEdited.value && !warnings.value.size)
     return 'Позиций для проверки нет'
   return 'Подходящих товаров нет'
 })
@@ -219,7 +202,7 @@ function clearFilters() {
           :aria-pressed="onlyReview"
           @click="onlyReview = !onlyReview"
         >
-          На проверку <span id="review-count">{{ number(reviewSkus.size) }}</span>
+          На проверку <span id="review-count">{{ number(warnings.size) }}</span>
         </button>
       </div>
       <label v-if="!demo && categories.length" class="category-filter">
@@ -268,13 +251,13 @@ function clearFilters() {
                 <OrderIcon name="chevron-right" :size="14" />
                 <span class="product-text">
                   <span class="product-name">{{ line.name }}</span
-                  ><span class="product-category">{{ riskText(line) }}</span>
+                  ><span class="product-category">{{ warnings.get(line.sku) }}</span>
                 </span>
               </button>
             </th>
             <td class="demand">{{ number(line.demand, 1) }}</td>
             <td v-if="period" class="to-base" :title="basisTitle(line)">{{ compare(line) }}</td>
-            <td class="suggestion">{{ number(recommendation(line.sku)) }}</td>
+            <td class="suggestion">{{ number(portions(recommendations, line.sku)) }}</td>
             <td class="quantity">
               <strong v-if="plan.order.status === 'confirmed'">{{
                 number(quantityInput(rawQuantity(line.sku)))
@@ -366,15 +349,15 @@ function clearFilters() {
                 <button
                   v-if="
                     editedSkus.has(line.sku) &&
-                    recommendation(line.sku) !== null &&
+                    portions(optionQuantities, line.sku) !== null &&
                     plan.order.status === 'draft'
                   "
                   type="button"
                   class="text-button"
                   :disabled="locked"
-                  @click="emit('quantity', line.sku, String(recommendation(line.sku)))"
+                  @click="emit('quantity', line.sku, String(portions(optionQuantities, line.sku)))"
                 >
-                  Вернуть рекомендацию
+                  Вернуть порции выбранного варианта
                 </button>
               </div>
             </td>

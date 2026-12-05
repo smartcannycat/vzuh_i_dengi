@@ -1,3 +1,5 @@
+import type { OrderLine } from './types'
+
 const numbers = [0, 1, 2].map(
   (digits) =>
     new Intl.NumberFormat('ru-RU', {
@@ -36,6 +38,19 @@ export function number(value: number | bigint | null | undefined, digits: 0 | 1 
 
 export function signed(value: number, digits: 0 | 1 | 2 = 0) {
   return signedNumbers[digits].format(value).replace('-', '−')
+}
+
+export function orderLineWarning(
+  line: Pick<OrderLine, 'risk' | 'expectedShortage' | 'expectedWaste'>,
+) {
+  if (line.risk === 'above_threshold') return 'Риск дефицита выше порога'
+  if (line.risk === 'unknown') return 'Риск дефицита неизвестен'
+  const shortage = line.expectedShortage ?? 0
+  const waste = line.expectedWaste ?? 0
+  if (Math.round(Math.max(shortage, waste)) < 1) return ''
+  return shortage >= waste
+    ? 'Дефицит ≈ ' + number(shortage) + ' шт.'
+    : 'К списанию ≈ ' + number(waste) + ' шт.'
 }
 
 export function deviationForDisplay(value: number, baseline = 0) {
