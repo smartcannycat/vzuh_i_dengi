@@ -9,7 +9,6 @@ from .models import (
     MAX_SHORTAGES,
     RULES_VERSION,
     SCENARIO_COUNT,
-    WORKSHOPS,
     Dish,
     DishResult,
     Evaluation,
@@ -117,7 +116,8 @@ def _evaluate_dish(
             )
 
     price = dish["price_kopecks"]
-    half_price = None if price is None else price // 2
+    # Half-up per-unit rounding to whole kopeck for 50% evening markdown.
+    half_price = None if price is None else (price + 1) // 2
     totals.revenue = _sum(
         _cost(totals.full, price), _cost(totals.discounted, half_price)
     )
@@ -146,11 +146,12 @@ def evaluate_orders(request: Request) -> Evaluation:
         if dish["cost_kopecks"] is None:
             warnings.append(f"missing_cost:{dish['sku']}")
 
+    workshop_names = sorted({dish["workshop"] for dish in dishes})
     options: dict[str, OptionResult] = {}
     scores: dict[str, tuple[int, int]] = {}
     for option in sorted(request["options"], key=lambda o: o["id"]):
         items = {}
-        workshops = {name: _Totals() for name in WORKSHOPS}
+        workshops = {name: _Totals() for name in workshop_names}
         violations = {}
         for dish in dishes:
             sku = dish["sku"]

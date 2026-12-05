@@ -20,13 +20,13 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                     for alias in node.names:
                         root = alias.name.split(".", 1)[0]
                         if root in FORBIDDEN_TOP_LEVEL_IMPORTS or alias.name.startswith(
-                            "backend.planning"
+                            ("backend.planning", "backend.catalog")
                         ):
                             violations.append(f"{path.name}: import {alias.name}")
                 elif isinstance(node, ast.ImportFrom) and node.module:
                     root = node.module.split(".", 1)[0]
                     if root in FORBIDDEN_TOP_LEVEL_IMPORTS or node.module.startswith(
-                        "backend.planning"
+                        ("backend.planning", "backend.catalog")
                     ):
                         violations.append(f"{path.name}: from {node.module}")
 

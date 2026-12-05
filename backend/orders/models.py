@@ -5,13 +5,18 @@ from __future__ import annotations
 from typing import TypedDict
 
 RULES_VERSION = "single-batch-v1"
-WORKSHOPS = ("FACTORY", "TO_GO")
 SCENARIO_COUNT = 20
 MAX_SHORTAGES = 2
 MARKDOWN_AT = "21:00"
+BPS_SCALE = 10_000
+DEFAULT_MARKDOWN_DISCOUNT_BPS = 5_000
 
 
-class Dish(TypedDict):
+class _DishOptional(TypedDict, total=False):
+    markdown_discount_bps: int
+
+
+class Dish(_DishOptional):
     sku: str
     workshop: str
     price_kopecks: int | None

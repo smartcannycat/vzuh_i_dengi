@@ -16,5 +16,6 @@ COPY backend/pyproject.toml backend/uv.lock ./backend/
 RUN uv sync --frozen --no-dev --no-install-project --directory /app/backend
 
 COPY backend ./backend
+COPY data/sku_catalog_v1.csv ./data/sku_catalog_v1.csv
 
 CMD ["sh", "-ec", "python -m django migrate --noinput && exec python -m django runserver 0.0.0.0:8000"]

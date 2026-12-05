@@ -12,7 +12,7 @@ test:
 	python3 -m unittest discover -s backend/tests -v
 
 test-pg:
-	docker compose exec -T api python -m django test backend.planning -v 2
+	docker compose exec -T api python -m django test backend.planning backend.catalog -v 2
 
 up:
 	docker compose up --build -d

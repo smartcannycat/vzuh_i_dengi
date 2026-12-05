@@ -10,7 +10,6 @@ from typing import Any
 from .models import (
     MARKDOWN_AT,
     SCENARIO_COUNT,
-    WORKSHOPS,
     Dish,
     InvalidRequest,
     Option,
@@ -107,15 +106,12 @@ def validate(request: Request) -> None:
     skus = _rows(request["dishes"], Dish.__required_keys__, "sku", "dishes")
     for dish in request["dishes"]:
         sku = dish["sku"]
-        _require(dish["workshop"] in WORKSHOPS, f"{sku}: unknown workshop")
+        _label(dish["workshop"], f"{sku}.workshop")
         for flag in ("popular", "discountable"):
             _require(type(dish[flag]) is bool, f"{sku}.{flag}: expected boolean")
         for rate in ("price_kopecks", "cost_kopecks"):
             if dish[rate] is not None:
                 _number(dish[rate], f"{sku}.{rate}")
-        price = dish["price_kopecks"]
-        if dish["discountable"] and price is not None:
-            _require(price % 2 == 0, f"{sku}: half price must be whole kopecks")
         expiry = dish["expires_at"]
         _time(expiry, f"{sku}.expires_at")
         _require(start < expiry <= end, f"{sku}: expiry outside trading day")

@@ -51,7 +51,6 @@ class ValidationTests(unittest.TestCase):
                 request["scenarios"][0]["demand"]["roll"][0] = value
                 with self.assertRaisesRegex(InvalidRequest, "s01.*roll.*10:00"):
                     evaluate_orders(request)
-        self.reject(lambda r: r["dishes"][0].update(price_kopecks=101), "half price")
         self.reject(lambda r: r["dishes"][0].update(cost_kopecks=False), "cost_kopecks")
         self.reject(lambda r: r["dishes"][0].update(price_kopecks=-2), "price_kopecks")
 
@@ -76,7 +75,9 @@ class ValidationTests(unittest.TestCase):
         self.reject(lambda r: r.update(delivery_date="2026-02-30"), "delivery_date")
         self.reject(lambda r: r.update(delivery_date="20261206"), "delivery_date")
         self.reject(lambda r: r.update(timezone=None), "timezone")
-        self.reject(lambda r: r["dishes"][0].update(workshop="UNKNOWN"), "workshop")
+        self.reject(lambda r: r["dishes"][0].update(workshop=""), "workshop")
+        self.reject(lambda r: r["dishes"][0].update(workshop=" TO_GO"), "workshop")
+        self.reject(lambda r: r["dishes"][0].update(workshop=123), "workshop")
         self.reject(lambda r: r["dishes"][0].update(popular=1), "popular")
         self.reject(
             lambda r: r["dishes"][0].update(discountable="false"), "discountable"
