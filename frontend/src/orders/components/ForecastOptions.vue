@@ -49,7 +49,6 @@ const profitLabels = {
 const reasonText: Record<string, string> = {
   no_popular_dishes: 'Нет данных о ходовых блюдах.',
   no_eligible_option: 'Нет варианта с подтверждённым допустимым риском.',
-  unknown_popular_risk: 'Не удалось оценить риск дефицита для ходовых блюд.',
   missing_financial_data: 'Недостаточно финансовых данных для сравнения.',
 }
 
@@ -129,24 +128,6 @@ function changeLabel(value: { quantity: number; base: number | null }) {
               <dd>{{ money(option.metrics.wasteCost) }}</dd>
             </div>
           </dl>
-          <details
-            v-if="option.risk && Object.keys(option.risk.shortages).length"
-            class="scenario-note"
-          >
-            <summary>
-              Риск дефицита · порог {{ option.risk.limit }} из {{ option.risk.scenarios }}
-            </summary>
-            <ul>
-              <li
-                v-for="(count, sku) in option.risk.shortages"
-                :key="sku"
-                :class="{ critical: count !== null && count > option.risk.limit }"
-              >
-                {{ plan.order.lines.find((line) => line.sku === sku)?.name ?? sku }} ·
-                {{ count === null ? 'Риск неизвестен' : `${count} из ${option.risk.scenarios}` }}
-              </li>
-            </ul>
-          </details>
         </article>
       </div>
       <p v-if="!plan.options.length" class="report-note">Варианты прогноза недоступны.</p>

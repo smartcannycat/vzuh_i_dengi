@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { date, money, number } from '../format'
+import { date, itemCount, money, number } from '../format'
+import { summarizeWarnings } from '../reviewWarnings'
 import { reasonLabels, type OrderOption, type OrderPlan, type ReasonKind } from '../types'
 import OrderModal from './OrderModal.vue'
 import OrderIcon from './OrderIcon.vue'
@@ -20,6 +21,9 @@ const emit = defineEmits<{ close: []; confirm: []; refresh: []; download: [] }>(
 
 const order = computed(() => props.plan.order)
 const confirmed = computed(() => order.value.status === 'confirmed')
+const warnings = computed(() =>
+  summarizeWarnings(order.value.warnings, order.value.previousWarnings, order.value.lines),
+)
 const lines = computed(() =>
   order.value.lines.filter(
     ({ sku }) => Object.hasOwn(order.value.quantities, sku) && order.value.quantities[sku] > 0,
@@ -47,6 +51,17 @@ const groups = computed(() => {
 const incompleteReason = computed(() =>
   order.value.reasonKinds.some((kind) => !reasons.value[kind]?.trim()),
 )
+const unknownRiskReason = computed({
+  get: () => reasons.value.risk_unknown ?? '',
+  set: (reason) => {
+    reasons.value.risk_unknown = reason
+  },
+})
+const unknownRiskReasons = [
+  'Проверили остатки вручную',
+  'Заказываем к акции или событию',
+  'У блюда пока нет истории наличия',
+]
 const statusText: Record<string, string> = {
   queued: 'В очереди',
   sending: 'Отправляется',
@@ -159,17 +174,39 @@ const context = computed(
         </div>
       </dl>
     </section>
-    <section
-      v-if="
-        !confirmed &&
-        order.previousWarnings !== null &&
-        (order.previousWarnings.length || order.warnings.length)
-      "
-      class="supply-review-section"
-    >
-      <h3>Предупреждения до правки</h3>
-      <p class="muted">{{ order.previousWarnings.join(' ') || 'Предупреждений не было.' }}</p>
-      <p v-if="!order.warnings.length" class="muted">В текущей версии предупреждений нет.</p>
+    <section v-if="!confirmed && warnings.length" class="supply-review-section">
+      <h3>Предупреждения</h3>
+      <p v-if="order.previousWarnings !== null" class="muted">До правки → сейчас</p>
+      <template v-for="warning in warnings" :key="warning.label">
+        <details v-if="warning.items.length" class="supply-shipment">
+          <summary>
+            <span>{{ warning.label }}</span>
+            <span>
+              <span>
+                <template v-if="order.previousWarnings !== null"
+                  >{{ number(warning.before) }} →
+                </template>
+                {{ warning.bySku ? itemCount(warning.current) : number(warning.current) }}
+              </span>
+              <OrderIcon name="chevron-down" :size="14" />
+            </span>
+          </summary>
+          <ul class="supply-review-lines">
+            <li v-for="item in warning.items" :key="item.key">
+              <span>{{ item.label }}</span>
+              <span class="muted">
+                <template v-if="order.previousWarnings !== null">
+                  {{ item.current ? (item.before ? 'Остаётся' : 'Появилось') : 'Снято' }}
+                </template>
+              </span>
+            </li>
+          </ul>
+        </details>
+        <p v-else>
+          {{ warning.label }}
+          <template v-if="!warning.current"> · Снято</template>
+        </p>
+      </template>
     </section>
     <section v-if="confirmed" class="supply-review-section">
       <h3>Статусы отправки</h3>
@@ -205,13 +242,32 @@ const context = computed(
       :order="order"
       :workshops="plan.workshops"
     />
-    <ul v-if="!confirmed && order.warnings.length" class="supply-review-section">
-      <li v-for="(warning, index) in order.warnings" :key="index">{{ warning }}</li>
-    </ul>
-    <p v-if="!confirmed && order.explanation" class="muted">{{ order.explanation }}</p>
+    <p
+      v-if="
+        !confirmed &&
+        !order.previousMetrics &&
+        plan.recommendationReason !== 'unknown_popular_risk' &&
+        order.explanation
+      "
+      class="muted"
+    >
+      {{ order.explanation }}
+    </p>
     <label v-for="kind in !confirmed ? order.reasonKinds : []" :key="kind" class="review-reason">
       {{ reasonLabels[kind] }}
+      <select
+        v-if="kind === 'risk_unknown'"
+        v-model="unknownRiskReason"
+        :disabled="busy || checkingConfirmation"
+        required
+      >
+        <option value="" disabled>Выберите причину</option>
+        <option v-for="reason in unknownRiskReasons" :key="reason" :value="reason">
+          {{ reason }}
+        </option>
+      </select>
       <textarea
+        v-else
         v-model="reasons[kind]"
         rows="2"
         maxlength="2000"

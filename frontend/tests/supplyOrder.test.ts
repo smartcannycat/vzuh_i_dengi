@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test'
+import { createServer } from 'vite'
+import { createSSRApp } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { ApiError } from '../src/api/http'
 import { orderCsv } from '../src/orders/exportOrder'
 import { deviationForDisplay, orderLineWarning } from '../src/orders/format'
@@ -112,6 +115,33 @@ function stubOrders(reasonKinds: ReasonKind[] = []): OrdersApi {
     },
   }
 }
+
+test('карточки показывают финансовый результат без детализации риска дефицита', async () => {
+  const plan = planFixture()
+  plan.options[0].risk = {
+    scenarios: 20,
+    limit: 2,
+    shortages: { [firstSku]: 3, [secondSku]: null },
+  }
+  const vite = await createServer({
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, hmr: false, watch: null },
+  })
+
+  try {
+    const { default: ForecastOptions } = await vite.ssrLoadModule(
+      '/src/orders/components/ForecastOptions.vue',
+    )
+    const html = await renderToString(
+      createSSRApp(ForecastOptions, { plan, quantities: plan.order.quantities, locked: false }),
+    )
+
+    expect(html).toContain('Финансовый результат')
+    expect(html).not.toContain('Риск дефицита')
+  } finally {
+    await vite.close()
+  }
+})
 
 test('сводка объединяет порции по коду цеха и сравнивает только с известной базой', () => {
   const workshops = { rolls: 'Кухня', factory: 'Кухня' }
@@ -424,6 +454,43 @@ test('разные риски требуют отдельных причин, п
   const reloaded = useSupplyOrder(api, branch, flow.order.value?.id)
   await reloaded.load()
   expect(reloaded.order.value?.status).toBe('confirmed')
+})
+
+test('при неполных данных проверка заявки предлагает выбрать причину без поля комментария', async () => {
+  const plan = planFixture()
+  plan.recommendedId = null
+  plan.recommendationReason = 'unknown_popular_risk'
+  plan.order.explanation = 'Риск по ходовым блюдам неизвестен.'
+  plan.order.reasonKinds = ['risk_unknown']
+  const vite = await createServer({
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, hmr: false, watch: null },
+  })
+
+  try {
+    const { default: OrderReview } = await vite.ssrLoadModule(
+      '/src/orders/components/OrderReview.vue',
+    )
+    const html = await renderToString(
+      createSSRApp(OrderReview, {
+        plan,
+        reasons: {},
+        previousDraftVersion: null,
+        busy: false,
+        error: '',
+        checkingConfirmation: false,
+        canViewAnalytics: false,
+      }),
+    )
+
+    expect(html).toContain('<select')
+    expect(html).toContain('Выберите причину')
+    expect(html).not.toContain('<textarea')
+    expect(html).not.toContain('Риск популярного блюда неизвестен')
+    expect(html).not.toContain(plan.order.explanation)
+  } finally {
+    await vite.close()
+  }
 })
 
 test('если ответ подтверждения потерян, черновик блокируется до ожидаемого GET и POST не повторяется', async () => {

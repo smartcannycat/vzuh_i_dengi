@@ -154,5 +154,5 @@ export interface OrdersApi {
 
 export const reasonLabels: Record<ReasonKind, string> = {
   risk_above_threshold: 'Превышение порога риска',
-  risk_unknown: 'Риск популярного блюда неизвестен',
+  risk_unknown: 'Причина подтверждения при неполных данных',
 }
