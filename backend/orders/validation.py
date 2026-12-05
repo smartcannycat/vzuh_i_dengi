@@ -143,5 +143,5 @@ def validate(request: Request) -> None:
                 isinstance(series, list) and len(series) == len(times),
                 f"{path}[{sku}]: expected {len(times)} interval values",
             )
-            for t, demand in zip(times, series):
+            for t, demand in zip(times, series, strict=True):
                 _number(demand, f"{path}[{sku}][{t}]")
