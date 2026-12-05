@@ -7,11 +7,17 @@ from django.db import transaction
 from django.utils import timezone
 
 from backend.access import can_manage_branch
-from backend.catalog.models import Branch
+from backend.catalog.models import Branch, Dish, Workshop
 from backend.orders import evaluate_orders
 from backend.orders.models import RULES_VERSION, OptionResult
+from backend.planning.models import DailyPlan, PlanCalculation
 from backend.planning.services import resolve_order_and_delivery_dates
-from backend.service.confirmation import OrderRejection, read_order, replace_draft
+from backend.service.confirmation import (
+    OrderRejection,
+    read_order,
+    replace_draft,
+    store_locked_draft,
+)
 from backend.storage.models import DeliveryRouting, DraftCalculation, Order
 from backend.storage.snapshots import restore_route
 
@@ -70,6 +76,70 @@ def popular_risks(result: OptionResult) -> dict[str, int | None]:
     return {
         sku: d["shortage_count"] for sku, d in result["dishes"].items() if d["popular"]
     }
+
+
+def _display_catalog(calculation: PlanCalculation) -> dict:
+    if "catalog" in calculation.inputs:
+        return calculation.inputs["catalog"]
+    request = calculation.inputs["request"]
+    workshops = {dish["workshop"] for dish in request["dishes"]}
+    labels = Dish.objects.in_bulk(
+        [dish["sku"] for dish in request["dishes"]], field_name="sku_code"
+    )
+    workshop_labels = Workshop.objects.in_bulk(workshops, field_name="code")
+    routes = calculation.inputs["sources"]["routes_by_sku"]
+    return {
+        "dishes": [
+            {
+                "sku": dish["sku"],
+                "name": labels[dish["sku"]].name,
+                "workshop_id": dish["workshop"],
+                "popular": dish["popular"],
+                "cost_is_estimated": routes[dish["sku"]]["cost_is_estimated"],
+            }
+            for dish in request["dishes"]
+        ],
+        "workshops": {code: workshop_labels[code].name for code in sorted(workshops)},
+    }
+
+
+@transaction.atomic
+def publish_daily_calculation(calculation: PlanCalculation) -> Order:
+    """Make the saved calculation available to the manager without replacing edits."""
+    plan = (
+        DailyPlan.objects.select_related("branch")
+        .select_for_update(of=("self",))
+        .get(pk=calculation.plan_id)
+    )
+    existing = (
+        Order.objects.filter(daily_plan=plan).select_related("calculation").first()
+    )
+    if existing is not None:
+        return _view(existing).order
+
+    request = calculation.inputs["request"]
+    evaluation = calculation.evaluation
+    selected = evaluation["recommended_id"] or "balance"
+    option = next(option for option in request["options"] if option["id"] == selected)
+    current = evaluation["options"][selected]
+    order = store_locked_draft(
+        plan,
+        calculation_id=str(calculation.pk),
+        quantities=option["quantities"],
+        popular_risk_cases=popular_risks(current),
+        planned_routes=calculation.inputs["sources"]["routes_by_sku"],
+    )
+    DraftCalculation.objects.create(
+        id=order.calculation_id,
+        order=order,
+        version=order.version,
+        option_id=selected,
+        inputs=request,
+        catalog=_display_catalog(calculation),
+        original=evaluation,
+        current=current,
+    )
+    return order
 
 
 @transaction.atomic

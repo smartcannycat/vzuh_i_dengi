@@ -104,8 +104,29 @@ def create_plan_draft(
     branch = plan.branch
     if not can_manage_branch(actor, branch.code):
         raise OrderRejection("forbidden", "branch_access_denied")
-    if plan.status != DailyPlan.Status.DRAFT or plan.version != version:
+    if plan.version != version:
         raise OrderRejection("conflict", "stale_plan")
+    return store_locked_draft(
+        plan,
+        calculation_id=calculation_id,
+        quantities=quantities,
+        popular_risk_cases=popular_risk_cases,
+    )
+
+
+def store_locked_draft(
+    plan: DailyPlan,
+    *,
+    calculation_id: str,
+    quantities: Mapping[str, int],
+    popular_risk_cases: Mapping[str, int | None],
+    planned_routes: Mapping[str, Mapping[str, str]] | None = None,
+) -> Order:
+    """Store the initial quantities while the caller holds the daily plan lock."""
+    if plan.status != DailyPlan.Status.DRAFT:
+        raise OrderRejection("conflict", "stale_plan")
+    branch = plan.branch
+    version = plan.version
     if Order.objects.filter(
         branch_id=branch.code, delivery_date=plan.delivery_date
     ).exists():
@@ -120,8 +141,23 @@ def create_plan_draft(
         branch.timezone,
     )
     try:
-        routes = selected_catalog_routes(plan, routing, quantities)
-        prepare_submissions(ref, quantities, reviewed=routes, current=routes.values())
+        selected = [sku for sku, quantity in quantities.items() if quantity]
+        routes = selected_catalog_routes(
+            plan, routing, selected if planned_routes is None else planned_routes.keys()
+        )
+        if planned_routes is not None:
+            for sku, planned in planned_routes.items():
+                route = routes.get(sku)
+                if route is None or (
+                    route.workshop_id != planned["workshop"]
+                    or route.item_ref != planned["onec_nomenclature_code"]
+                    or route.header.sender_warehouse_ref != planned["warehouse_1c"]
+                ):
+                    raise InvalidSelection("route_changed", sku)
+        if selected or planned_routes is None:
+            prepare_submissions(
+                ref, quantities, reviewed=routes, current=routes.values()
+            )
     except InvalidSelection as exc:
         raise _selection_error(exc) from exc
     return Order.objects.create(
@@ -282,7 +318,9 @@ def confirm_order(
     try:
         if daily_plan is not None:
             current = selected_catalog_routes(
-                daily_plan, routing, order.quantities
+                daily_plan,
+                routing,
+                [sku for sku, qty in order.quantities.items() if qty],
             ).values()
         submissions = prepare_submissions(
             plan, order.quantities, reviewed=reviewed, current=current

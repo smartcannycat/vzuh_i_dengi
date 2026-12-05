@@ -17,6 +17,7 @@ from backend.planning.services import resolve_order_and_delivery_dates
 DEFAULT_INTERVAL_STARTS: tuple[str, ...] = tuple(
     f"{hour:02d}:00" for hour in range(10, 22)
 )
+DEFAULT_CLOSES_AT = "22:00"
 DEFAULT_LOOKBACK_DAYS = 180
 DEFAULT_MIN_HISTORY_DAYS = 10
 MIN_OBSERVED_CDF_SHARE = 0.25
@@ -65,9 +66,13 @@ class ScenarioBuildResult:
     warnings: list[str]
 
 
+def _hhmm_to_minutes(value: str) -> int:
+    hour, minute = value.split(":")
+    return int(hour) * 60 + int(minute)
+
+
 def _hhmm_to_hour(value: str) -> float:
-    hour_str, minute_str = value.split(":")
-    return int(hour_str) + int(minute_str) / 60.0
+    return _hhmm_to_minutes(value) / 60
 
 
 def profile_name_for_dish(subcat: str, workshop_code: str) -> str:
@@ -155,6 +160,7 @@ def reconstruct_day_intervals(
     profile_name: str,
     interval_starts: Sequence[str],
     markdown_at: str = MARKDOWN_AT,
+    closes_at: str = DEFAULT_CLOSES_AT,
 ) -> tuple[list[int], AvailabilityGap | None]:
     """Disaggregate one closed day into hourly intervals with exact slot uncensoring."""
     day_starts = [t for t in interval_starts if t < markdown_at]
@@ -226,12 +232,9 @@ def reconstruct_day_intervals(
     else:
         day_series = allocate_integer_demand(qty_full_price, weights)
 
-    evening_series = (
-        allocate_integer_demand(qty_markdown, [1.0] * len(evening_starts))
-        if evening_starts
-        else []
-    )
-    return day_series + evening_series, gap
+    evening_boundaries = [_hhmm_to_minutes(at) for at in (*evening_starts, closes_at)]
+    evening_weights = [end - start for start, end in pairwise(evening_boundaries)]
+    return day_series + allocate_integer_demand(qty_markdown, evening_weights), gap
 
 
 def _select_20_comparable_dates(
@@ -263,6 +266,7 @@ def build_demand_scenarios(
     dishes: Sequence[Dish],
     workshop_by_sku: Mapping[str, str],
     interval_starts: Sequence[str] = DEFAULT_INTERVAL_STARTS,
+    closes_at: str = DEFAULT_CLOSES_AT,
     lookback_days: int = DEFAULT_LOOKBACK_DAYS,
     min_history_days: int = DEFAULT_MIN_HISTORY_DAYS,
 ) -> ScenarioBuildResult:
@@ -351,6 +355,7 @@ def build_demand_scenarios(
                 unavailable_from_hour=fact.unavailable_from_hour,
                 profile_name=profile,
                 interval_starts=intervals,
+                closes_at=closes_at,
             )
             sku_scenarios.append(series)
             if gap is not None and src_date not in recorded_gap_dates:

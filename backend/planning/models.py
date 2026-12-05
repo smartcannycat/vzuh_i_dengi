@@ -117,3 +117,52 @@ class DailySalesFact(models.Model):
             f"(full={self.qty_full_price}, promo={self.qty_promo}, "
             f"md={self.qty_markdown})"
         )
+
+
+class BranchOrderProfile(models.Model):
+    """Explicit local selling hours and batch expiry for one branch."""
+
+    branch = models.OneToOneField(
+        "catalog.Branch", on_delete=models.CASCADE, related_name="order_profile"
+    )
+    opens_at = models.TimeField()
+    closes_at = models.TimeField()
+    default_expires_at = models.TimeField()
+    expiry_by_sku = models.JSONField(default=dict, blank=True)
+
+
+class PlanningEvent(models.Model):
+    """One revision of an event or forecast as it became available."""
+
+    class Kind(models.TextChoices):
+        WEATHER = "weather"
+        HOLIDAY = "holiday"
+        PAYDAY = "payday"
+        PROMOTION = "promotion"
+
+    branch = models.ForeignKey("catalog.Branch", on_delete=models.PROTECT)
+    delivery_date = models.DateField()
+    kind = models.CharField(max_length=12, choices=Kind)
+    event_key = models.CharField(max_length=128)
+    known_at = models.DateTimeField()
+    details = models.JSONField()
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=("branch", "delivery_date", "kind", "event_key", "known_at"),
+                name="unique_planning_event_revision",
+            ),
+        )
+
+
+class PlanCalculation(models.Model):
+    """The first saved daily calculation, independent of any order revision."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    plan = models.OneToOneField(
+        DailyPlan, on_delete=models.PROTECT, related_name="calculation"
+    )
+    inputs = models.JSONField()
+    evaluation = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
