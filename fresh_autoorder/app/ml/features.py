@@ -41,7 +41,7 @@ def _infer_novelty_phase(sku_age_days: int) -> str:
     if sku_age_days <= 7:
         return "launch_1_7d"
     if sku_age_days <= 21:
-        return "ramp_8_21d"
+        return "decay_check_8_21d"
     return "mature_22d+"
 
 

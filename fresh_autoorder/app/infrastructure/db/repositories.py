@@ -237,6 +237,10 @@ class PostgresStateRepository:
         except Exception:
             return False
 
+    async def close(self) -> None:
+        """Dispose async SQLAlchemy engine pool on shutdown."""
+        await self._engine.dispose()
+
     async def sync_champion_cache(self) -> str | None:
         from sqlalchemy import select  # type: ignore[import-not-found]
 

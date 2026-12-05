@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 from typing import Any
 
@@ -34,17 +35,16 @@ class CalibrationService:
         self.state_repo = state_repo
         self.cqr_window_days = cqr_window_days
 
-    async def refresh_calibration(
+    def _refresh_cpu(
         self,
         dataset: CanonicalDataset,
         dq_report: DQReport,
         bundle: TrainedArtifactBundle,
         *,
         cal_end_date: dt.date,
-        window_days: int | None = None,
-        stratify_by: str = "workshop_id",
-    ) -> TrainedArtifactBundle:
-        """Recalibrate CQR on valid days strictly after bundle.train_end."""
+        window_days: int | None,
+        stratify_by: str,
+    ) -> list[dict[str, Any]]:
         win = window_days or self.cqr_window_days
         cal_start = max(
             bundle.train_end + dt.timedelta(days=1),
@@ -63,6 +63,7 @@ class CalibrationService:
             and (f.date, f.sku_id) in target_map
             and target_map[(f.date, f.sku_id)].is_valid_target
         ]
+        cqr_rows: list[dict[str, Any]] = []
         if cal_feats:
             pred_cal = bundle.model.predict_log_quantiles(cal_feats)
             y_cal = np.asarray(
@@ -85,35 +86,64 @@ class CalibrationService:
             )
             bundle.metrics["empirical_coverage"] = [round(c, 4) for c in covs]
 
-            if self.state_repo is not None:
-                cqr_rows: list[dict[str, Any]] = []
-                for idx, tau in enumerate(state.quantiles):
+            strata_arr = np.asarray(strata)
+            stratum_covs: dict[str, tuple[int, list[float]]] = {}
+            for skey in state.stratum_shifts:
+                mask = strata_arr == skey
+                stratum_covs[skey] = (
+                    int(np.sum(mask)),
+                    empirical_coverage(y_cal[mask], shifted[mask]),
+                )
+            for idx, tau in enumerate(state.quantiles):
+                cqr_rows.append(
+                    {
+                        "stratum_key": "GLOBAL",
+                        "quantile_tau": tau,
+                        "delta_cqr_log": state.global_shifts[idx],
+                        "n_cal_samples": state.n_samples,
+                        "empirical_coverage": covs[idx],
+                    }
+                )
+                for skey, s_shifts in state.stratum_shifts.items():
+                    n_s, s_cov = stratum_covs[skey]
                     cqr_rows.append(
                         {
-                            "stratum_key": "GLOBAL",
+                            "stratum_key": skey,
                             "quantile_tau": tau,
-                            "delta_cqr_log": state.global_shifts[idx],
-                            "n_cal_samples": state.n_samples,
-                            "empirical_coverage": covs[idx],
+                            "delta_cqr_log": s_shifts[idx],
+                            "n_cal_samples": n_s,
+                            "empirical_coverage": s_cov[idx],
                         }
                     )
-                    for skey, s_shifts in state.stratum_shifts.items():
-                        n_s = sum(1 for s in strata if s == skey)
-                        cqr_rows.append(
-                            {
-                                "stratum_key": skey,
-                                "quantile_tau": tau,
-                                "delta_cqr_log": s_shifts[idx],
-                                "n_cal_samples": n_s,
-                                "empirical_coverage": covs[idx],
-                            }
-                        )
-                await self.state_repo.save_cqr_state(
-                    cal_date=cal_end_date,
-                    model_version=bundle.model_version,
-                    rows=cqr_rows,
-                )
 
         bundle.cal_date = cal_end_date
         self.artifact_store.save_bundle(bundle)
+        return cqr_rows
+
+    async def refresh_calibration(
+        self,
+        dataset: CanonicalDataset,
+        dq_report: DQReport,
+        bundle: TrainedArtifactBundle,
+        *,
+        cal_end_date: dt.date,
+        window_days: int | None = None,
+        stratify_by: str = "workshop_id",
+    ) -> TrainedArtifactBundle:
+        """Recalibrate CQR on valid days strictly after bundle.train_end."""
+        cqr_rows = await asyncio.to_thread(
+            self._refresh_cpu,
+            dataset,
+            dq_report,
+            bundle,
+            cal_end_date=cal_end_date,
+            window_days=window_days,
+            stratify_by=stratify_by,
+        )
+        if cqr_rows and self.state_repo is not None:
+            await self.state_repo.save_cqr_state(
+                cal_date=cal_end_date,
+                model_version=bundle.model_version,
+                rows=cqr_rows,
+            )
         return bundle

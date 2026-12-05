@@ -98,10 +98,17 @@ class TargetBuilder:
                 d_hat = 1.05 * sales
                 weight = self.early_stockout_weight
             elif fact.last_sale_hour < md_hour - 1.0:
-                wh = max(
-                    profile_estimator.share_at(fact.sku_id, fact.last_sale_hour),
-                    1.0 / self.m_cap,
-                )
+                cal = dataset.calendar.get(fact.date)
+                is_wk = cal.is_weekend if cal is not None else fact.date.weekday() >= 5
+                try:
+                    raw_wh = profile_estimator.share_at(
+                        fact.sku_id, fact.last_sale_hour, is_weekend=is_wk
+                    )
+                except TypeError:
+                    raw_wh = profile_estimator.share_at(
+                        fact.sku_id, fact.last_sale_hour
+                    )
+                wh = max(raw_wh, 1.0 / self.m_cap)
                 d_hat = min(sales / wh, self.m_cap * sales)
                 weight = (
                     self.late_stockout_weight

@@ -69,6 +69,8 @@ async def _get_ingested(
         data_version=data_version,
         dish_routes=dish_routes,
     )
+    if force_refresh:
+        container.order_service.clear_targets_cache()
     container.dataset_cache[cache_key] = outcome
     return outcome
 
@@ -131,7 +133,7 @@ def build_v1_router() -> APIRouter:
     ) -> dict[str, Any]:
         c = request.app.state.container
         ing = await _get_ingested(c, payload.source_dir)
-        bundle = c.order_service._active_bundle(payload.model_version)
+        bundle = c.order_service.get_active_bundle(payload.model_version)
         updated = await c.calibrate_service.refresh_calibration(
             ing.dataset,
             ing.dq_report,

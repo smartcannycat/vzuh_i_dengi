@@ -16,3 +16,4 @@ data/synthetic/
 *.py[cod]
 node_modules/
 dist/
+fresh_autoorder/artifacts/models/
