@@ -1,6 +1,6 @@
 # Техническое задание (ТЗ) на разработку ML-микросервиса автозаказа 1-дневных товаров (`fresh-autoorder-service`)
 
-**Статус документа:** Целевая спецификация (готово к реализации).  
+**Статус документа:** Целевая спецификация (согласована с аудитом датаконтрактов `vzuh_i_dengi`).  
 **Код микросервиса:** `fresh-autoorder-service`  
 **Математическое ядро:** *Estimate-then-Optimize* — `Quantile Grid GBDT` + `Conformalized Quantile Regression (CQR)` + `HiGHS MILP`.  
 **Главная целевая метрика:** `Total Expected Newsvendor Loss` (в рублях).  
@@ -11,202 +11,115 @@
 
 ## 1. Общие сведения, назначение и границы микросервиса
 
-### 1.1. Назначение и место в экосистеме «Вжух и Суши»
+### 1.1. Назначение и разграничение владения в «Вжух и Суши»
 
-Микросервис `fresh-autoorder-service` предназначен для ежедневного расчёта экономически оптимальных заявок на пополнение готовой ultra-fresh продукции со сроком годности 1 торговый день (без переноса остатков на следующий день, $I_0 = 0$).
+Микросервис `fresh-autoorder-service` предназначен для прогнозирования спроса и расчёта экономически оптимальных вариантов заказа готовой ultra-fresh продукции со сроком годности 1 торговый день (без переноса остатков на следующий день, $I_0 = 0$).
 
-В архитектуре проекта `vzuh_i_dengi` (см. [Обзор системы](../architecture/SYSTEM_OVERVIEW.md), [Слои сервера](../architecture/BACKEND_LAYERS.md) и [Контракты](../architecture/CONTRACTS.md)) микросервис закрывает роль интеллектуального расчётного и прогнозного контура:
-- выступает внешним ML-поставщиком для адаптера `adapters.forecast` и планировщика `planning`;
-- поддерживает **оба режима выдачи решений**:
-  1. одиночный экономически оптимальный заказ (`single_milp`) для прямого автозаказа / ERP;
-  2. генерацию **3 продуктовых стратегий** (`lean` — «Меньше списаний», `balance` — «Баланс», `stock` — «Запас ходовых блюд») и **20 равновероятных часовых сценариев спроса** (`10:00–22:00`), полностью совместимых со входом чистого калькулятора [evaluate_orders](../../backend/orders/evaluate.py) и контрактом [orders/models.py](../../backend/orders/models.py).
+В архитектуре `vzuh_i_dengi` ([Обзор системы](../architecture/SYSTEM_OVERVIEW.md), [Слои сервера](../architecture/BACKEND_LAYERS.md), [Контракты](../architecture/CONTRACTS.md)) действует строгое разделение ответственности (без split-brain):
+- **Единственным владельцем заказов, версий, ручных правок, подтверждения и отправки в 1С является Django-бэкенд** (`GET /api/v1/branches/{id}/plan`, `PATCH /api/v1/orders/{id}`, `POST /api/v1/orders/{id}/confirm`).
+- **`fresh-autoorder-service` работает как ML-провайдер** (`adapters.forecast` / расчётный движок):
+  - принимает исторические данные, проводит DQ-валидацию, обучение, калибровку CQR, расчёт SHAP и мониторинг дрейфа;
+  - генерирует **3 продуктовых варианта** (`lean` / «Меньше списаний», `balance` / «Баланс», `stock` / «Запас ходовых блюд») и **20 равновероятных часовых сценариев спроса (`10:00–22:00`)** в формате [backend/orders/models.py](../../backend/orders/models.py);
+  - **не принимает итоговое продуктовое решение за менеджера:** выбор `recommended_id` (сначала фильтр риска $\le 2/20$ по каждому популярному блюду, затем максимум средней маржи) принадлежит серверному [evaluate_orders](../../backend/orders/evaluate.py);
+  - пассивно принимает события ручных правок от Django через `/api/v1/feedback/overrides` для расчёта `FVA`.
 
-### 1.2. Поэтапность архитектуры: Фаза 1 (MVP) и Фаза 2 (Scale)
+### 1.2. Поэтапность архитектуры: Фаза 1 (MVP) и Фаза 2 (Scale / Standalone)
 
-Чтобы не перегружать пилот избыточной инфраструктурой, но сохранить готовность к масштабированию на всю сеть, требования разделены на две фазы за едиными интерфейсными портами:
-
-| Измерение | Фаза 1: MVP (текущий контур «Вжух-Маркет») | Фаза 2: Scale (сеть 100–500 точек) |
+| Измерение | Фаза 1: MVP (пилот `tukhachevskogo-31`) | Фаза 2: Scale / Post-MVP (сеть 100–500 точек) |
 | --- | --- | --- |
-| **Охват** | 1 филиал (Тухачевского, 31, `Asia/Vladivostok`), 77 SKU (`31 TO_GO + 46 FACTORY`), ~58 570 активных строк истории за 3 года | Мультифилиальность, разные `store_format` и города, > 25 000 рядов `точка × SKU` |
-| **Источник данных** | Выгрузки `vzuh-synth` (`weak` / `base` / `strong` в Parquet/CSV) + YAML-профиль точки и цехов | Инкрементальные выгрузки 1С:УНФ / ККТ (включая `fact_sales_hourly`) и API погоды |
-| **Стек исполнения** | FastAPI + Uvicorn, Polars + DuckDB, LightGBM/CatBoost, SciPy HiGHS, SHAP, PostgreSQL 17, локальное хранилище артефактов (`Parquet` + `JSON`), Docker Compose | Добавляются брокер/оркестратор (Prefect/Celery + Redis), MLflow + S3/MinIO, Evidently AI, Prometheus + Grafana, Kubernetes/Helm, mTLS |
-| **Профиль $W(h)$** | `OrderStatProfileEstimator` (честная оценка по `last_sale_hour` и $S$ чистых дней без почасовых чеков) | `HourlyReceiptsProfileEstimator` по `fact_sales_hourly` с иерархией `(store_format, category, is_weekend, hour)` |
-| **Холодный старт** | Иерархический прокси по `(dept, subcat, price_tier)` для 28 новинок | Подключаемый zero-shot адаптер (например, Chronos-2) |
+| **Охват** | 1 филиал (`branch_id = "tukhachevskogo-31"`, `Asia/Vladivostok`), 77 SKU (`31 TO_GO + 46 FACTORY`, 13 подкатегорий) | Мультифилиальность, разные `store_format` и города, > 25 000 рядов |
+| **Поставка и маршруты** | `delivery_date = order_date + 1` (`LT=1`, `cut_off=14:00`), поштучно (`pack_size=1`), без `MOV` и `ShelfCapacity`; в проде `workshop_id` из `DishRoute` | `LT >= 2`, `pack_size > 1`, `MOV`, `ShelfCapacity`, `committed_shelf_reservations` (`/commit` только в Standalone ERP-режиме) |
+| **Стек исполнения** | FastAPI + Uvicorn, Polars + DuckDB, LightGBM/CatBoost, SciPy HiGHS, SHAP, PostgreSQL 17, Docker Compose (`:8001`) | Prefect/Celery + Redis, MLflow + S3/MinIO, Evidently AI, Prometheus + Grafana, Kubernetes/Helm, Chronos-2 |
+| **Профиль $W(h)$** | `OrderStatProfileEstimator` (оценка по `last_sale_hour` и $S$ чистых дней без почасовых чеков) | `HourlyReceiptsProfileEstimator` по `fact_sales_hourly` |
 
-### 1.3. Границы ответственности (In-Scope / Out-of-Scope)
-
-- **Входит в контур (`In-Scope`):**
-  - приём данных через универсальный контракт или встроенный адаптер `vzuh-synth`, выполнение 6 блокирующих проверок качества (`DQ-01..DQ-06`);
-  - подготовка целевой переменной: объединение дневных продаж до уценки (`qty_full_price + qty_promo`), фильтрация закрытых дней и опозданий поставки, честная оценка $W(h)$, восстановление скрытого спроса (`Demand Uncensoring`), расчёт весов `sample_weight`, логарифмирование $z = \ln(1 + \hat{D})$;
-  - построение Leakage-Safe матрицы признаков с учётом `lead_time_days` и `cut_off_time` (включая доменные признаки Владивостока и вычисляемую Масленицу);
-  - обучение ансамбля глобальных квантильных моделей `Quantile Grid GBDT` (10 квантилей для MILP и опционально 20 квантилей для генерации 20 сценариев) с гарантией монотонности;
-  - ежедневная логарифмическая калибровка `CQR` на скользящем 30-дневном окне;
-  - совместная целочисленная оптимизация точки-дня через `HiGHS MILP`, генерация 3 вариантов заказа (`lean`, `balance`, `stock`), генерация 20 часовых сценариев для [backend/orders](../../backend/orders/evaluate.py), 3-уровневый каскадный `Fallback`;
-  - объяснимость `SHAP` (топ-3 драйвера на SKU), журнал ручных правок `Override Log`, расчёт `FVA` и мониторинг дрейфа.
-- **Исключено из контура (`Out-of-Scope`):**
-  - изменение кода или выходных таблиц генератора `synthetic_generator` (он является внешним неизменяемым эталоном);
-  - производственный контур, ТТК/BOM и переходящие остатки (> 24 часов, включая Кондитерский цех 72 ч);
-  - прямая отправка документов в боевую 1С (это зона `adapters.onec` и `jobs` основного сервиса) и хранение ПДн покупателей.
-
-### 1.4. Словарь терминов и экономическая математика
+### 1.3. Словарь терминов и экономическая математика
 
 | Термин | Определение / Формула | Специфика контура «Вжух и Суши» |
 | --- | --- | --- |
-| $C_u$ (Underage Cost) | Цена дефицита 1 шт.: $C_u = p - c + g$ | $p$ — `unit_price_rub`, $c$ — `unit_cost_rub`, $g \ge 0$ — штраф лояльности (управляет стратегиями `lean`/`balance`/`stock`). |
-| $C_o$ (Overage Cost) | Цена избытка 1 шт. При списании в ноль $C_o = c$. | **Важно:** при марже 65–86% цена вечерней уценки $-50\%$ ($p_2 = 0{,}5p$) больше себестоимости $c$ ($p_2 > c$). Подробнее в [п. 1.5](#15-три-режима-учёта-вечерней-уценки). |
-| $\text{NV\_Loss}$ | $\sum_{i,t} [ C_{u,i} \max(D_{i,t} - Q_{i,t}, 0) + C_{o,i} \max(Q_{i,t} - D_{i,t}, 0) ]$ | В бэктестах на `vzuh-synth` дополнительно сверяется с `total_newsvendor_loss_rub` (упущенная маржа + списания + `0.35 * c` на вечернюю уценку). |
-| $q^*$ | Критический квантиль: $q^* = \frac{C_u}{C_u + C_o}$ | При $C_{o,\text{eff}} = 0{,}35 \cdot c$ для уценяемых блюд и $C_o = c$ для тубусов, Кимчи, Кактуги и `31.12`. |
-| $\text{LT}, \text{LT}_{\text{safe}}$ | Плечо поставки (`delivery_date - order_date`, дней) и безопасный сдвиг лагов. | В пилоте `LT = 1` (`delivery_date = order_date + 1` в `Asia/Vladivostok`, `cut_off_time = 14:00`). При `cut_off < close_hour` вчерашний день $t-1$ на момент заказа ещё не закрыт, поэтому $\text{LT}_{\text{safe}} = \text{LT} + 1 = 2$. |
-| `PackSize`, `MOV`, `DisplayMin`, `ShelfCapacity` | Логистические и полочные ограничения MILP. | В пилоте `pack_size = 1`, ограничения `MOV` и `ShelfCapacity` задаются в профиле точки (опционально для стресс-тестов и Фазы 2). |
-| `Guardrail` | Коридор: предупреждение при $> \pm 40\%$ от 4-недельной базы; потолок $\max(2{,}5 \cdot \text{same\_dow\_max\_4w}, \text{DisplayMin} + 2 \cdot \text{PackSize})$. | Для неактивных или новых SKU (< 14 дн.) потолок берётся из иерархического прокси подкатегории. |
+| $C_u$ (Underage Cost) | Цена дефицита 1 шт.: $C_u = p - c + g$ | В копейках на границах API/БД (`cu_kopecks`). $g \ge 0$ управляет стратегиями `lean`/`balance`/`stock`. |
+| $C_o$ (Overage Cost) | Цена избытка 1 шт. | При марже 55–86% $0{,}5p \ge c$. Поэтому используется $C_{o,\text{eff}} = \alpha_{\text{md}} \cdot c$ ($\alpha_{\text{md}} = 0{,}35$) для уценяемых блюд и $C_o = c$ для 8 исключений и `31.12`. |
+| $\text{NV\_Loss}$ | $\sum_{i,t} [ C_{u,i} \max(D_{i,t} - Q_{i,t}, 0) + C_{o,i} \max(Q_{i,t} - D_{i,t}, 0) ]$ | Главная метрика ML-слоя (сравнивается с `total_newsvendor_loss_rub` в `vzuh-synth`). |
+| $q^*$ | Критический квантиль: $q^* = \frac{C_u}{C_u + C_o}$ | Используется как ориентир MILP/Fallback (итоговый выбор между 3 вариантами в продукте делает `evaluate_orders`). |
+| $\text{LT}, \text{LT}_{\text{safe}}$ | Плечо поставки и безопасный сдвиг лагов. | В пилоте `LT = 1` (`delivery_date = order_date + 1`, `cut_off_time = 14:00 < 22:00`) $\implies \text{LT}_{\text{safe}} = 2$. |
 | `FVA` | $\text{NV\_Loss}(\text{Baseline или AS-IS}) - \text{NV\_Loss}(\text{Model})$ | Оценивается на **всех трёх** сценариях `weak`, `base`, `strong`. |
 
-### 1.5. Три режима учёта вечерней уценки
-
-Микросервис поддерживает выбор режима через конфигурацию `markdown_policy_mode`:
+### 1.4. Три режима учёта вечерней уценки (`markdown_policy_mode`)
 
 1. **`EFFECTIVE_MARKDOWN_PENALTY` (режим по умолчанию для «Вжух и Суши»):**  
-   Вечерняя уценка $-50\%$ считается сигналом избытка на витрине, а не целевым каналом заработка (правило из [01-process-and-scope.md](../../research/01-process-and-scope.md#L59)). Так как $0{,}5p > c$, классическая формула $v = 0{,}5p \cdot P_{\text{md}}$ даёт $C_o < 0$. Чтобы исключить закупку «под вечернюю скидку» и согласовать модель с функцией потерь генератора, используется эффективный штраф избытка:
-   $$C_{o,i,t} = \begin{cases} c_i, & \text{если } \neg \text{evening\_discount\_50}_i \text{ или дата } 31.12, \\ \alpha_{\text{md}} \cdot c_i, & \text{иначе (по умолчанию } \alpha_{\text{md}} = 0{,}35 \text{)}. \end{cases}$$
-   При желании допускается ограничение $v_{\text{eff}} = \min(0{,}5p \cdot P_{\text{md}},\ (1 - \alpha_{\text{md}}) \cdot c)$.
+   $C_{o,i,t} = c_i$ если `not evening_discount_50` или `31.12` (`no_evening_discount`), иначе $\alpha_{\text{md}} \cdot c_i$ ($\alpha_{\text{md}} = 0{,}35$). Исключает искусственное условие $v < c$, из-за которого отбраковывались бы все 69 уценяемых SKU.
 2. **`SINGLE_STAGE_SALVAGE`:**  
-   Классический Newsvendor с $C_o = c - v$, где $v = p(1 - d_{\text{md}})P_{\text{md}}$; применяется для категорий/сетей, где гарантированно выполняется $0 \le v < c$.
-3. **`TWO_STAGE_CLEARANCE` (расширенный режим для сетей с обязательной двухэтапной уценкой):**  
-   Обучаются два лог-таргета: дневной $z^{(1)} = \ln(1 + D_1)$ и суммарный $z^{(\text{tot})} = \ln(1 + D_1 + D_2)$, а в MILP вводятся две переменные избытка: переход в уценку $o^{(1)}$ со штрафом $(p - p_{2,\text{eff}})$ и списание $o^{(\text{tot})}$ со штрафом $p_{2,\text{eff}}$, где $p_{2,\text{eff}} = \min(p_2, \text{cap\_ratio} \cdot c)$ запрещает преднамеренный перезаказ ради уценки.
+   Классический Newsvendor $C_o = c - v$, где $v = p(1 - d_{\text{md}})P_{\text{md}}$; **не применим** к 50%-й уценке «Вжух и Суши» (используется только для чистой ликвидационной стоимости строго ниже себестоимости $v < c$).
+3. **`TWO_STAGE_CLEARANCE` (расширенный режим):**  
+   Два лог-таргета $z^{(1)}$ и $z^{(\text{tot})}$ с ограничением $p_{2,\text{eff}} = \min(p_2, \text{cap\_ratio} \cdot c)$.
 
 ---
 
 ## 2. Функциональные требования
 
-### FR-01. Приём данных, адаптер `vzuh-synth` и 6 блокирующих Data Quality Gates
+### FR-01. Приём данных, адаптер `vzuh-synth` и 6 Data Quality Gates
 
-Микросервис принимает данные либо в каноническом формате (7 сущностей), либо напрямую из каталога сценария `data/synthetic/<scenario>/` (`weak`, `base`, `strong`) через адаптер `vzuh-synth` с дополнением статическим YAML-профилем филиала. Подробные схемы описаны в [FRESH_AUTOORDER_DATA_CONTRACTS.md](FRESH_AUTOORDER_DATA_CONTRACTS.md).
+Микросервис принимает данные либо в каноническом формате, либо из `data/synthetic/<scenario>/` (`weak`, `base`, `strong`) через очищающий адаптер `VzuhSynthAdapter`. Подробные схемы — в [FRESH_AUTOORDER_DATA_CONTRACTS.md](FRESH_AUTOORDER_DATA_CONTRACTS.md).
 
-Перед обучением, калибровкой и инференсом запускаются 6 гейтов качества (`dq_audit_log`):
+- **`DQ-01` (Материальный баланс дня):** `abs(qty_sold_daytime + qty_markdown_50 + qty_writeoff - qty_received) <= 0.02 * max(1, qty_received)`. Нарушившие строки исключаются из обучения (`is_valid_target = false`); при $> 10\%$ за день — блокировка обучения.
+- **`DQ-02` (Экономическая валидность в копейках):** `price_kopecks > cost_kopecks > 0`, `cu_kopecks > 0`, `co_kopecks > 0`, $0{,}05 \le q^* \le 0{,}98$ (без проверки $v < c$ для 50%-й уценки в режиме `EFFECTIVE_MARKDOWN_PENALTY`).
+- **`DQ-03` (Защита от утечки на каноническом слое):** выполняется **после** того, как `VzuhSynthAdapter` отбрасывает `actual_*` и сырой `forecast_temp_delta_7d` из `dim_calendar_features`. Любые `actual_*`/`true_*`/`latent_traffic_shock` в фактах, справочнике SKU или прямых 1С-батчах, а также `forecast_issued_date > delivery_date - lead_time_days` отклоняются с `HTTP 422 (LEAKAGE_ATTEMPT)`.
+- **`DQ-04` (Изоляция причин списаний):** допускаются только акты просрочки 24 ч (`EXPIRED`, `05 Списание TO GO`, `21 ТСП фабрика`).
+- **`DQ-05` (Геометрия полки — *Post-MVP / Optional*):** `pack_size >= 1` и проверка вместимости витрины `shelf_capacity_vol` (когда задана).
+- **`DQ-06` (Непрерывность панели и закрытые дни):** рабочие дни с `qty_received > 0` не содержат `NULL`; дни `store_closed` (`01.01`) имеют строго нулевые продажи и приёмку.
 
-| Код | Гейт | Правило в контуре `vzuh-synth` / 1С | Реакция при нарушении |
-| --- | --- | --- | --- |
-| `DQ-01` | Материальный баланс дня | $\|(\text{qty\_full\_price} + \text{qty\_promo}) + \text{qty\_markdown\_50} + \text{qty\_writeoff} - \text{qty\_received}\| \le 0{,}02 \cdot \max(1, \text{qty\_received})$ | Строка помечается `is_valid_target = false`; при $> 10\%$ нарушений за день — алерт и блокировка обучения. |
-| `DQ-02` | Экономическая валидность | $p > c > 0$, $C_u > 0$, $C_{o,\text{eff}} > 0$, $0{,}05 \le q^* \le 0{,}98$ (в `SINGLE_STAGE_SALVAGE` также $v < c$). В демо-режиме для нечётных цен уценяемых SKU применяется правило `(p_kop + 1) // 2`. | Блокировка расчёта битого SKU, логирование `DQ_ECONOMICS_INVALID`, перевод позиции в `Fallback Level 3` или исключение по конфигу. |
-| `DQ-03` | Защита от утечки погоды и будущего | Запрещены все колонки `actual_*`, `true_*`, `latent_traffic_shock` и таблица `ground_truth_latent`. Для внешнего API погоды обязательно `forecast_issued_date <= target_date - lead_time_days`. | Жёсткий отказ загрузки (`HTTP 422`) и инцидент `LEAKAGE_ATTEMPT`. |
-| `DQ-04` | Изоляция причин списаний | В `qty_writeoff` / `qty_written_off_expired` допускаются только статьи просрочки 24 ч (`05 Списание TO GO`, `21 ТСП фабрика` / `EXPIRED`), без брака, питания и недостач. | Изоляция/отклонение неизвестных кодов причин. |
-| `DQ-05` | Геометрическая осуществимость полки | `pack_size >= 1`; если задан `shelf_capacity_vol`, то $\sum_i \lceil \text{display\_min}_i / \text{pack\_size}_i \rceil \cdot \text{pack\_size}_i \cdot \text{unit\_volume}_i \le \text{shelf\_capacity\_vol}$. | Критический алерт по точке и автоматический переход MILP на `Fallback Level 2` (ослабление `DisplayMin`). |
-| `DQ-06` | Непрерывность панели и закрытые дни | Для рабочих дней (`op_override != "store_closed"`) с поставкой и нулевыми продажами значение равно `0`, а не `NULL`. Дни `op_override == "store_closed"` (`01.01`) помечаются `store_open = 0` и не попадают в активный расчёт. | Автозаполнение нулём с записью в аудит; при пропуске целой рабочей точки — блокировка расчёта. |
+### FR-02. Подготовка целевой переменной, профиль $W(h)$ и Uncensoring
 
-### FR-02. Подготовка целевой переменной, честный профиль $W(h)$ и Uncensoring
+1. **Дневные продажи до уценки:** `qty_sold_daytime = qty_full_price + qty_promo`, с сохранением раздельных `qty_full_price`, `qty_promo` и `promo_type` (включая кейс `basket_threshold_gift`, где `promo_discount_pct == 0.0` и продажи лежат в `qty_full_price`).
+2. **Маска валидности (`is_valid_target`):** `store_open == True`, `qty_received > 0`, `delivery_delay_min <= 120`, пройден `DQ-01`, `date >= launch_date`.
+3. **Два сменных оценщика $W(h)$ строго внутри `Train`:**
+   - `OrderStatProfileEstimator` (для `vzuh-synth`): по `(last_sale_hour, qty_sold_daytime)` в чистые дни через статистику максимума $P(h_{\text{last}} \le h \mid S) = W(h)^S$ по иерархии `(dept, subcat)` $\to$ `(dept)`.
+   - `HourlyReceiptsProfileEstimator` (для боевой 1С с `fact_sales_hourly`): иерархия `(store_format, category, is_weekend, hour)`.
+4. **Demand Uncensoring и веса:** $\hat{D}_{i,t} = \min(S / \max(W(h_{\text{last}}), 1/M_{\text{cap}}),\ M_{\text{cap}} \cdot S)$ с $M_{\text{cap}} \in [1{,}8;\ 2{,}2]$, `sample_weight` = `1.0` (чистый день) / `0.8` (поздний стоп-лист $W \ge 0{,}70$) / `0.45` (ранний стоп-лист), лог-таргет $z = \ln(1 + \hat{D})$.
 
-1. **Объединение дневных продаж до уценки (критично для `vzuh-synth`):**  
-   $$S_{i,t} = \text{qty\_full\_price}_{i,t} + \text{qty\_promo}_{i,t}$$
-   В промо-дни `vzuh-synth` обнуляет `qty_full_price` и переносит весь дневной объём в `qty_promo`. Объединение гарантирует, что промо-акции не выглядят как нулевой спрос.
-2. **Маска валидности (`is_valid_target`):**  
-   Строка допускается в `Train` и `Calibration`, только если: `store_open == 1`, `qty_received > 0`, `delivery_delay_min <= 120` (исключает левое цензурирование при сильном опоздании машины к 10:00), пройден `DQ-01`, и дата $t \ge \text{launch\_date}_i$.
-3. **Флаг дефицита (`is_stockout`):**  
-   Берётся из `is_stockout` (или из кассовых стоп-листов / эвристики $S \ge 0{,}95 \cdot Q_{\text{recv}}$, `last_sale_hour < close_hour - 1`, `qty_markdown_50 == 0`).
-4. **Два сменных оценщика внутридневного профиля $W(h)$ строго внутри `Train`:**
-   - **`OrderStatProfileEstimator` (для `vzuh-synth` без почасовых чеков):** оценивает кумулятивный профиль $W(h)$ по часам $[10, 21]$ из наблюдаемых `(last_sale_hour, S_{i,t})` в чистые дни (`is_stockout == False`, `S >= 1`, `delivery_delay_min == 0`) через статистику максимума $S$ независимых продаж $F_{\max}(h) \approx W(h)^S$ по иерархии `(dept, subcat)` $\to$ `(dept)`. Не использует скрытые узлы генератора.
-   - **`HourlyReceiptsProfileEstimator` (для боевой 1С при наличии `fact_sales_hourly`):** иерархический расчёт по почасовым чекам `(store_format, category, is_weekend, hour)` $\to$ `(store_format, is_weekend, hour)` на окне 60–90 чистых дней (порог $\ge 30$ наблюдений в ячейке).
-5. **Demand Uncensoring и доверительные веса:**
-   - при `is_stockout == False`: $\hat{D}_{i,t} = S_{i,t}$, `sample_weight = 1.0`;
-   - при `is_stockout == True` и `last_sale_hour < close_hour - 1`:
-     $$\hat{D}_{i,t} = \min\!\left(\frac{S_{i,t}}{\max(W(h_{\text{last}}),\ 1 / M_{\text{cap}})},\ M_{\text{cap}} \cdot S_{i,t}\right), \quad M_{\text{cap}} \in [1{,}8;\ 2{,}2],$$
-     `sample_weight = 0.8` если $W(h_{\text{last}}) \ge 0{,}70$, иначе `0.45`;
-   - при `is_stockout == True` в последний час до уценки: $\hat{D}_{i,t} = 1{,}05 \cdot S_{i,t}$, `sample_weight = 0.8`.
-   - при хроническом дефиците SKU ($> 35\%$ дней со стоп-листом) поддерживается опция `Censored Pinball Loss`.
-6. **Логарифмический таргет:** $z_{i,t} = \ln(1 + \hat{D}_{i,t})$.
+### FR-03. LT-Safe Feature Store и холодный старт
 
-### FR-03. Lead-Time-Safe Feature Store и холодный старт
+- Строгий сдвиг лагов и скользящих окон $\ge \text{LT}_{\text{safe}}$ (`= 2` при `LT=1, cut_off=14:00`).
+- Пересчёт `temp_delta_7d` строго по закрытым датам $\le t - 2$ (из-за утечки дня `t-1` в исходном `forecast_temp_delta_7d` генератора) и алгоритмическое вычисление `is_maslenitsa`.
+- Включение всех доменных признаков Владивостока (праздники/фазы, выплаты $\times$ `price_tier`, погода `forecast_*` $\times$ `sku_thermal_profile`, промо, `promo_cooldown`, `cannibalization_group_promo`, SMM, `sku_age_days`, `novelty_phase`).
+- Холодный старт (`sku_age_days < 14`): иерархический прокси по `(workshop_id, subcat, price_tier)` и передача флага **`availability_known: false`** для новинок в `/api/v1/scenarios/generate`.
 
-1. **Безопасный сдвиг $\text{LT}_{\text{safe}}$:**  
-   $$\text{LT}_{\text{safe}} = \begin{cases} \text{LT}, & \text{если } \text{cut\_off\_time} \text{ после закрытия дня } t-1 \text{ (утренний заказ)}, \\ \text{LT} + 1, & \text{если } \text{cut\_off\_time} < \text{close\_hour} \text{ (дневной заказ, например 14:00)}. \end{cases}$$
-   Для пилота (`LT = 1`, `cut_off = 14:00`, `close_hour = 22:00`) $\text{LT}_{\text{safe}} = 2$: при расчёте на дату поставки `T+1` в 14:00 дня `T` закрыты только данные по `T-1` включительно.
-2. **Обязательные группы признаков:**
-   - **Статика SKU и точки:** `sku_id`, `dept`, `subcat`, `price_tier`, `sku_thermal_profile`, `evening_discount_50`, `store_id`, `store_format`, `shelf_capacity_vol`.
-   - **Календарь и праздники:** `dow`, `is_weekend`, `is_working_day_transfer`, `doy_sin`, `doy_cos`, `week_of_month`, `holiday_tier`, `holiday_phase`, `op_override`, `is_maslenitsa` (вычисляется алгоритмически по православному календарю, т.к. `_is_maslenitsa` не экспортируется генератором).
-   - **Выплаты Владивостока:** `income_window`, `payout_intensity_index`, `is_shifted_payday_friday`, `days_since_major_payout` + взаимодействия с `price_tier`.
-   - **Погода `T+1` (строго `forecast_*`):** `forecast_apparent_temp_max`, `forecast_precip_bucket`, `forecast_wind_gust_alert`, `forecast_ice_snow_flag`, пересчитанный без утечки `temp_delta_7d` (относительно закрытых дней $\le t - \text{LT}_{\text{safe}}$ или исторических прогнозов), взаимодействия с `sku_thermal_profile`.
-   - **Промо, SMM и новизна:** `promo_type`, `promo_discount_pct`, `promo_cooldown`, `cannibalization_group_promo`, `smm_event_type`, `sku_age_days`, `novelty_phase`, `new_competitors_in_subcat`, $\ln(1 + p_i)$.
-   - **Безопасные лаги и иерархические агрегаты (строго $\le t - \text{LT}_{\text{safe}}$):** `lag_safe`, `lag_safe+1`, `lag_7`, `lag_14`, `lag_21`, `lag_28`, `same_dow_{mean,std,max,iqr}_4w`, `roll_{mean,std}_14d`, тренд `7d/28d`, `roll_stockout_rate_28d`, скользящие средние по `(dept, subcat)` и по всему филиалу.
-3. **Холодный старт (`sku_age_days < 14`):**  
-   Критично для 28 новинок `vzuh-synth`. Недостающие лаги заполняются иерархическим прокси по `(dept, subcat, price_tier)` и `sku_age_days`, без искусственного обнуления.
+### FR-04..FR-05. Quantile Grid GBDT, Rolling-Origin CV и CQR
 
-### FR-04. Обучение Quantile Grid GBDT, Rolling-Origin CV и отбор Champion
+- 10 (и опционально 20) глобальных моделей LightGBM/CatBoost с `Pinball Loss` в лог-шкале $z$ + изотоническая сортировка (`Rearrangement`).
+- `Rolling-Origin CV` внутри `2024–2025` (`2026` — строгий holdout), отбор `Champion vs Challenger`.
+- Ежедневная логарифмическая калибровка `CQR` на 30-дневном окне (стратификация на 1 точке по `dept` или `price_tier`, на сети — по `store_format`).
 
-- Обучение набора глобальных моделей бустинга (`LightGBM` и/или `CatBoost` через единый интерфейс) с `Pinball Loss` в лог-шкале $z$ и весами `sample_weight`:
-  - **Основная сетка (10 моделей, для MILP):** $\tau \in \{0{,}05,\ 0{,}15,\ \dots,\ 0{,}95\}$, равные веса сценариев $w_k = 0{,}10$.
-  - **Расширенная сетка (опционально 20 моделей, для моста к `backend/orders`):** $\tau \in \{0{,}025,\ 0{,}075,\ \dots,\ 0{,}975\}$, равные веса $w_k = 0{,}05$ (либо линейная интерполяция между 10 откалиброванными квантилями, чтобы не удваивать время обучения).
-- Усиленная регуляризация хвостовых квантилей ($\tau \le 0{,}15$ и $\tau \ge 0{,}85$) и обязательная **изотоническая сортировка (`Rearrangement`)** для гарантии непересечения.
-- **Rolling-Origin CV:** строгие срезы по времени (Warmup 28 дн. $\to$ Train $\ge 90$ дн. $\to$ Calibration 30 дн. $\to$ OOT Validation 14–60 дн.). При тестировании на синтетике год `2026` остаётся **неприкосновенным holdout**, а подбор гиперпараметров и FVA-проверка фичей выполняются внутри `2024–2025` (плюс кросс-проверка на `weak` / `base` / `strong`).
-- **Champion vs Challenger:** автоматический промоушен только если Challenger не хуже Champion по `NV_Loss` на контрольном окне, имеет `FVA > 0` к `Baseline` и укладывается в допуск калибровки `OSA vs q*` ($\pm 4$ п.п.).
+### FR-06. HiGHS MILP, 3 стратегии, 20 сценариев и Fallback
 
-### FR-05. Ежедневная калибровка CQR в лог-пространстве
+- Совместная оптимизация `scipy.optimize.milp` по активным позициям филиала.
+- Генерация **3 вариантов (`lean`, `balance`, `stock`)** через параметризацию $C_u$, **без** принятия финальной продуктовой рекомендации на стороне ML-сервиса.
+- Генерация **20 часовых сценариев** для `backend/orders/evaluate_orders()` через `/api/v1/scenarios/generate`:
+  - цены и себестоимости в целых копейках (`price_kopecks`, `cost_kopecks`);
+  - `workshop` на `delivery_date` берётся из `DishRoute` (fallback `dept` для `vzuh-synth`);
+  - при `op_override == "no_evening_discount"` (`31.12`) принудительно выставляется `discountable: false` для всех блюд;
+  - при `cold_start_mode == true` (`< 14` дн. истории) выставляется `availability_known: false`.
+- 3-уровневый каскадный Fallback (`OPTIMAL_MILP` $\to$ `RELAXED_MILP / QUANTILE_ROUND` $\to$ `BASELINE_FALLBACK`).
 
-- Скользящее окно последних 30 валидных дней `cal_df`, не входивших в `Train` текущей модели.
-- Логарифмические неконформные остатки $r_{i,t}^{(\tau)} = z_{i,t} - \hat{z}_{i,t}^{(\tau)}$ и сдвиг $\Delta_{\text{CQR},\tau}$ с конечной поправкой и учётом `sample_weight`.
-- **Стратификация:** на 1 точке (`Тухачевского, 31`) стратификация по `store_format` вырождена; при наличии $\ge 200$ наблюдений на страту используется стратификация по `dept` (`TO_GO` / `FACTORY`) или `price_tier`, иначе — глобальный вектор $\Delta_{\text{CQR},\tau}$. В Фазе 2 добавляется `store_format`.
-- Обратное преобразование: $\hat{D}_{i,\tau} = \max(\exp(\hat{z}_{i,\tau} + \Delta_{\text{CQR},\tau}) - 1,\ 0)$ после повторной изотонической сортировки.
+### FR-07..FR-10. SHAP, обратная связь правок, мониторинг и What-If
 
-### FR-06. Оптимизатор HiGHS MILP, 3 стратегии (`lean`/`balance`/`stock`), 20 сценариев и Fallback
-
-1. **Совместная оптимизация точки-дня (`scipy.optimize.milp`):**  
-   Минимизирует $\sum_{i=1}^N \frac{1}{K} \sum_{k=1}^K (C_{u,i} u_{i,k} + C_{o,i} o_{i,k})$ при целых коробках $m_i \in \mathbb{Z}_{\ge 0}$, $Q_i = m_i \cdot \text{PackSize}_i$, с ограничениями `DisplayMin`, `Guardrail`, опциональными `MOV` по цехам/поставщикам и общей вместимостью `ShelfCapacity_free` (с резервированием витрины при `LT > 1`).
-2. **Генерация 3 продуктовых вариантов заказа (без переобучения ML):**
-   - `balance` — базовый экономический оптимум (`g = g_base`, по умолчанию `0`);
-   - `lean` («Меньше списаний») — пониженный/нулевой штраф дефицита или мультипликатор $C_u^{\text{lean}} = \beta_{\text{lean}} C_u$ ($\beta_{\text{lean}} < 1$, либо повышенный штраф списания) на кривой Парето;
-   - `stock` («Запас ходовых блюд») — повышенный штраф дефицита $g_{\text{stock}} > 0$ (в т.ч. целевой буст $g_{\text{popular}}$ для `popular = True` блюд, чтобы удерживать риск нехватки $\le 2$ из 20 сценариев).
-   Все 3 варианта рассчитываются одним быстрым прогоном MILP (или аналитическим квантильным решением при `PackSize=1` и ненагруженных ограничениях) за миллисекунды.
-3. **Генерация 20 часовых сценариев для `backend/orders`:**  
-   Эндпоинт `/api/v1/scenarios/generate` (или флаг `include_scenarios_20=true`) преобразует откалиброванную квантильную сетку (20 квантилей) и профиль $W(h)$ в ровно 20 целочисленных сценариев спроса по интервалам (`10:00`..`21:00`) и готовый JSON-пейлоад `Request` по контракту [backend/orders/models.py](../../backend/orders/models.py), чтобы менеджер мог оценить риск популярных блюд (порог $\le 2/20$) и интерактивно редактировать порции в `vzuh_i_dengi`.
-4. **Трёхуровневый каскадный Fallback:**
-   - `Level 1 (OPTIMAL_MILP)`: штатный `HiGHS MILP` (лимит 3,0 с).
-   - `Level 2 (RELAXED_MILP / QUANTILE_ROUND)`: Slack-переменные на мягких ограничениях или прямое округление квантиля $q^*_i$ до `PackSize_i` с подгонкой под `ShelfCapacity_free`.
-   - `Level 3 (BASELINE_FALLBACK)`: 4-недельное среднее и СКО того же дня недели + нормальный квантиль $q^*_i$ (работает даже при полном сбое GBDT).
-
-### FR-07..FR-10. Объяснимость, HITL, Мониторинг, What-If и интеграция с `vzuh_i_dengi`
-
-- **FR-07 (SHAP + Override Log):** `TreeExplainer` по медианной ($\tau = 0{,}55$) и ближайшей к $q^*_i$ модели возвращает топ-3 понятных фактора на русском (`label` + `impact_pct`). Приём ручных правок через `POST /api/v1/orders/{order_item_id}/overrides` с кодами причин (`LOCAL_EVENT`, `EQUIPMENT_ISSUE`, `SUPPLIER_SHORTAGE`, `VISUAL_STOCK_CHECK`, `OTHER`) и расчётом FVA правок.
-- **FR-08 (Мониторинг и дрейфы):** ежедневный расчёт `NV_Loss`, `FVA`, `Mean Pinball Loss`, `Empirical Coverage`, `OSA vs q*`, `Fill Rate`, `% списаний`, `Constraint Violation Rate` (= 0%), `Override Rate`, `Fallback Rate`; детекция `DATA_DRIFT`, `CALIBRATION_DRIFT` ($\pm 4$ п.п. за 7 дн.) и `CONCEPT_DRIFT` (хуже Baseline 2 недели подряд).
-- **FR-09 (What-If / Dry-Run):** расчёт без фиксации резервов и без записи в 1С при варьировании $p, c, g, \alpha_{\text{md}}, \text{MOV}, \text{ShelfCapacity}$ (кривая Парето «Списания % vs OSA %»).
-- **FR-10 (Совместимость с `adapters.forecast`):** контракт возврата поддерживает передачу `branch_id`, `delivery_date`, `as_of`, `data_version`, версии прогноза и предупреждений; при ошибке внешнего ответа `vzuh_i_dengi` штатно откатывается на базовый расчёт (см. [CONTRACTS.md](../architecture/CONTRACTS.md#прогноз-спроса)).
+- **FR-07:** `SHAP TreeExplainer` (топ-3 фактора на русском) + пассивный приём правок от Django через `POST /api/v1/feedback/overrides` для расчёта `FVA`.
+- **FR-08:** Ежедневный мониторинг `NV_Loss`, `FVA`, `Mean Pinball Loss`, `OSA vs q*`, `Fill Rate`, `% списаний`, `DATA_DRIFT`, `CALIBRATION_DRIFT`, `CONCEPT_DRIFT`.
+- **FR-09:** `dry_run = true` (What-If и кривая Парето без записи в БД и без `Idempotency-Key`).
+- **FR-10:** Интеграция с `adapters.forecast` основного бэкенда (`branch_id`, `delivery_date`, `data_version`, `warnings`, откат на базовый расчёт при недоступности ML-сервиса).
 
 ---
 
-## 3. Нефункциональные требования (NFR)
+## 3. Нефункциональные требования (NFR) и приёмка (Go / No-Go)
 
-| Категория | Требование | Целевой показатель Фазы 1 (MVP) | Целевой показатель Фазы 2 (Scale) |
-| --- | --- | --- | --- |
-| Производительность MILP | Время решения 1 точки-дня (77 SKU, 10 сценариев, включая 3 варианта) | `p95 <= 0.3 s` (таймаут 3.0 s) | `p95 <= 1.5 s` на точку (до 50–100 SKU) |
-| Пакетный прогон / обучение | Полное обучение 10 моделей GBDT на 58 570 строках + CQR + бэктест 365 дн. | `<= 3 мин` на CPU | `<= 10 мин` инференс 100 точек |
-| SLA до Cut-off | Готовность черновиков до `cut_off_time = 14:00` | За 60 мин до Cut-off в $\ge 99{,}5\%$ дней | То же + мульти-таймзона |
-| Отказоустойчивость | Выдача валидного заказа при падении ML или `infeasible` MILP | 100% открытых дней (`Fallback Level 1..3`) | 100% открытых дней |
-| Ресурсы (контейнер в `compose.yaml`) | Минимальный сайзинг | `1` процесс API/ML (2 vCPU, 2–4 GB RAM) + PostgreSQL | API ×2 + Workers ×2..4 + Redis + S3 + MLflow |
-| Воспроизводимость | Воспроизведение любого расчёта и аудит | `snapshot_hash`, `model_version`, `cal_date`, `git_sha` ($\ge 12$ мес.) | Полный реестр MLflow + S3 |
-| Безопасность | Доступ, изоляция контуров | Bearer/внутренний токен в Docker-сети, 0 ПДн | TLS 1.3, JWT/mTLS, RBAC, Vault |
-
----
-
-## 4. Требования к тестированию и критерии приёмки (Go / No-Go)
-
-### 4.1. Шесть обязательных категорий автотестов
-
-1. **Unit-тесты ядра:** расчёт $C_u, C_{o,\text{eff}}, q^*$, правило округления уценки `(p_kop + 1) // 2`, логарифмическое преобразование, `OrderStatProfileEstimator`, изотоническая сортировка, 6 `DQ Gates`.
-2. **Тесты отсутствия утечки данных (`Data Leakage Tests` — блокирующие):**
-   - подмена фактов продаж/погоды на `target_date` и `target_date - 1` (при `LT=1, cut_off=14:00`) **не меняет** вектор признаков `X` на `target_date`;
-   - оценка $W(h)$ не видит строки позже `train_end_date`;
-   - попытка загрузить `actual_*` или `ground_truth_latent` в модуль `ml/` вызывает ошибку импорта / `DQ-03`.
-3. **Property-based тесты оптимизатора MILP:** $\ge 500$ случайных конфигураций (тесная витрина, высокий MOV, дробные объёмы, `infeasible`) с проверкой 0% нарушений и штатного срабатывания `Fallback`.
-4. **Контрактные и интеграционные тесты API:** проверка `/api/v1/*`, идемпотентности (`Idempotency-Key`), резервирования полки, совместимости ответа `/api/v1/scenarios/generate` с валидатором [backend/orders/validation.py](../../backend/orders/validation.py).
-5. **Ступенчатый регрессионный FVA-бэктест:** прогон на всех **3 сценариях `vzuh-synth` (`weak`, `base`, `strong`)**.
-6. **Нагрузочный тест:** проверка укладки в SLA по времени и памяти.
-
-### 4.2. Матрица приёмки (Go / No-Go) на синтетике `vzuh-synth` (holdout `2026`)
-
-> **Важное методологическое примечание:** в `ground_truth_latent.parquet` поле `oracle_newsvendor_loss_rub` рассчитано через гауссово приближение (`lam + oracle_z * std`, см. [simulation.py](../../synthetic_generator/src/vzuh_synth/simulation.py#L307-L309)), что завышает потери Оракула на правоасимметричных медленных SKU. Поэтому главными критериями приёмки модели выступают `AS-IS` из `fact_daily_1c` и внутренний статистический `Baseline`, а `oracle_newsvendor_loss_rub` используется как ориентирный бенчмарк.
-
-| Этап | Контрольный критерий | Порог приёмки |
+| Категория | Фаза 1 (MVP: 1 филиал, 77 SKU) | Фаза 2 (Scale: 100–500 точек) |
 | --- | --- | --- |
-| 1. Stage / CI | Все unit, Data Leakage, MILP property (500+ кейсов) и API-контрактные тесты (включая прогон в `backend/orders/evaluate.py`) | 100% pass, покрытие доменного ядра $\ge 80\%$ |
-| 2. Офлайн-бэктест (`base`) | Снижение `Total NV_Loss (₽)` против исторического `AS-IS` (`total_newsvendor_loss_rub`) на holdout `2026` | Не менее **$-15{,}0\%$** в рублях |
-| 2. Офлайн-бэктест (`base`) | Снижение `Total NV_Loss (₽)` против статистического `Baseline` (4w DOW + $q^*$) | Не менее **$-5{,}0\%$** в рублях (`FVA > 0`) |
-| 2. Стресс-тест (`weak` и `strong`) | Поведение контекстных V2-фичей во всех трёх мирах генератора | Строгий `FVA > 0` на `base` и `strong`, и **отсутствие деградации** ($\text{FVA} \ge 0$) на `weak` |
-| 2. Калибровка и ограничения | Отклонение фактического `OSA %` от среднего $q^*$; нарушения ограничений | `OSA - q*` в пределах **$\pm 4{,}0$ п.п.**; нарушения ограничений $= \mathbf{0\%}$ |
-| 3. Онлайн-пилот (после интеграции 1С) | `FVA > 0` в $\ge 70\%$ недель, `Override Rate <= 25%`, SLA до `14:00` $\ge 99{,}5\%$ | Подтверждается на боевых данных филиала |
+| Время MILP / полный цикл | MILP `p95 <= 0.3 s`; обучение + CQR + бэктест `<= 3 мин` | MILP `p95 <= 1.5 s`; сеть 100 точек `<= 10 мин` |
+| SLA и отказоустойчивость | Готовность до `14:00` ($\ge 99{,}5\%$ дней), Fallback $100\%$ открытых дней | То же + мульти-таймзона |
+| Деньги и аудит | Копейки `int` / `NUMERIC(12,2)` / строки; хранение снапшотов $\ge 12$ мес., 0 ПДн | То же + MLflow/S3, mTLS, RBAC |
+
+### Критерии приёмки на синтетике (`vzuh-synth`, holdout `2026`)
+
+1. **Stage / CI:** 100% прохождение всех 6 категорий тестов (включая `Data Leakage Tests`, 500+ property-тестов MILP, валидацию выхода `/scenarios/generate` через `backend/orders/validation.py` и `evaluate_orders()`).
+2. **Офлайн-бэктест (`base`):** снижение `Total NV_Loss (₽)` минимум на **$-15{,}0\%$** к `AS-IS` (`total_newsvendor_loss_rub`) и на **$-5{,}0\%$** к статистическому `Baseline`.
+3. **Кросс-сценарная устойчивость (`weak`, `base`, `strong`):** строгий `FVA > 0` на `base` и `strong`, и отсутствие деградации ($\text{FVA} \ge 0$) на `weak`. *(Сравнение с `oracle_newsvendor_loss_rub` носит ориентировочный характер из-за гауссова приближения в генераторе.)*
+4. **Калибровка и ограничения:** отклонение `OSA - q*` в пределах **$\pm 4{,}0$ п.п.**; нарушения ограничений $= \mathbf{0\%}$.
