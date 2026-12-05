@@ -5,13 +5,11 @@ from typing import Annotated, Literal
 from ninja import Schema
 from pydantic import AwareDatetime, ConfigDict, Field
 
+from backend.api.items import Portions, PreviousItem, Rubles, ShortageCount
 from backend.api.orders import OrderResponse
 from backend.orders.models import MAX_SHORTAGES, SCENARIO_COUNT, OptionResult
 
 OptionId = Literal["lean", "balance", "stock"]
-Portions = Annotated[int, Field(ge=0, strict=True)]
-ShortageCount = Annotated[int, Field(ge=0, le=SCENARIO_COUNT, strict=True)]
-Rubles = Annotated[str, Field(pattern=r"^-?[0-9]+\.[0-9]{4}$")]
 
 
 class PatchRequest(Schema):
@@ -102,3 +100,4 @@ class PlanResponse(Schema):
 
 class PatchResponse(PlanResponse):
     before: Assessment
+    before_items: dict[str, PreviousItem]

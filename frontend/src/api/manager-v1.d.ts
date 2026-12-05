@@ -13,7 +13,7 @@ export interface paths {
     }
     /**
      * Получить план филиала
-     * @description Текущий местный день, поставка завтра. Чтение не создаёт заказ. До готовности расчёта — 409 plan_not_ready. При успехе сервер устанавливает csrftoken.
+     * @description Текущий местный день, поставка завтра. Чтение не создаёт заказ. До готовности расчёта — 409 plan_not_ready. При успехе сервер устанавливает csrftoken. Подробный состав находится в order.items.
      */
     get: operations['getPlan']
     put?: never
@@ -33,7 +33,7 @@ export interface paths {
     }
     /**
      * Проверить заказ и заявки
-     * @description Чтение по постоянному идентификатору, в том числе после смены даты. Устанавливает csrftoken.
+     * @description Чтение по постоянному идентификатору, в том числе после смены даты. Устанавливает csrftoken. Поле items содержит строки сохранённой редакции.
      */
     get: operations['getOrder']
     put?: never
@@ -43,7 +43,7 @@ export interface paths {
     head?: never
     /**
      * Сохранить правку черновика
-     * @description В прежнем варианте меняются только перечисленные SKU. При смене варианта основой служит его исходный состав. Явный ноль сохраняется. before и assessment — оценки до и после.
+     * @description В прежнем варианте меняются только перечисленные SKU. При смене варианта основой служит его исходный состав. Явный ноль сохраняется. before и assessment — оценки до и после. В order.items — новый состав, в before_items — прежние оценки и порции изменившихся блюд.
      */
     patch: operations['patchOrder']
     trace?: never
@@ -59,7 +59,7 @@ export interface paths {
     put?: never
     /**
      * Подтвердить редакцию заказа
-     * @description Первое подтверждение закрывает правки, сохраняет заявки по непустым цехам. Повтор для той же версии сохраняет прежние заявки и причины. Для разных рисков нужны отдельные обоснования.
+     * @description Первое подтверждение закрывает правки, сохраняет заявки по непустым цехам. Повтор для той же версии сохраняет прежние заявки и причины. Для разных рисков нужны отдельные обоснования. Поле items содержит строки сохранённой редакции.
      */
     post: operations['confirmOrder']
     delete?: never
@@ -149,6 +149,8 @@ export interface components {
       quantities: {
         [key: string]: number
       }
+      /** Items */
+      items: components['schemas']['OrderItem'][]
       /**
        * Status
        * @enum {string}
@@ -370,6 +372,10 @@ export interface components {
       /** Explanation */
       explanation: string
       before: components['schemas']['Assessment']
+      /** Before Items */
+      before_items: {
+        [key: string]: components['schemas']['PreviousItem']
+      }
     }
     /** PatchRequest */
     PatchRequest: {
@@ -420,6 +426,74 @@ export interface components {
       name: string
       /** Timezone */
       timezone: string
+    }
+    /** ItemAssessment */
+    ItemAssessment: {
+      /** Mean Full Price Sales */
+      mean_full_price_sales: string
+      /** Mean Discount Sales */
+      mean_discount_sales: string
+      /** Mean Waste Units */
+      mean_waste_units: string
+      /** Mean Revenue Rub */
+      mean_revenue_rub: string | null
+      /** Batch Cost Rub */
+      batch_cost_rub: string | null
+      /** Mean Waste Cost Rub */
+      mean_waste_cost_rub: string | null
+      /** Mean Margin Rub */
+      mean_margin_rub: string | null
+      /** Shortage Count */
+      shortage_count: number | null
+      /** Shortage Rate */
+      shortage_rate: string | null
+      /**
+       * Risk Status
+       * @enum {string}
+       */
+      risk_status: 'within_limit' | 'above_limit' | 'unknown' | 'not_popular'
+    }
+    /** OrderItem */
+    OrderItem: {
+      /** Sku */
+      sku: string
+      /** Name */
+      name: string | null
+      /** Category */
+      category: string | null
+      /** Workshop Id */
+      workshop_id: string | null
+      /** Workshop Name */
+      workshop_name: string | null
+      /** Popular */
+      popular: boolean
+      /** Quantity */
+      quantity: number
+      /** Option Quantity */
+      option_quantity: number | null
+      /** Recommended Quantity */
+      recommended_quantity: number | null
+      /** Price Kopecks */
+      price_kopecks: number | null
+      /** Cost Kopecks */
+      cost_kopecks: number | null
+      /** Cost Is Estimated */
+      cost_is_estimated: boolean | null
+      /** Markdown Discount Bps */
+      markdown_discount_bps: number | null
+      /** Markdown At */
+      markdown_at: string | null
+      /** Markdown Price Kopecks */
+      markdown_price_kopecks: number | null
+      /** Expires At */
+      expires_at: string | null
+      assessment: components['schemas']['ItemAssessment'] | null
+    }
+    /** PreviousItem */
+    PreviousItem: {
+      /** Quantity */
+      quantity: number
+      assessment: components['schemas']['ItemAssessment']
     }
   }
   responses: never

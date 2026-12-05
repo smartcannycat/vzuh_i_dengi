@@ -1,6 +1,7 @@
 """Browser-style requests against the seeded branch, session and real draft store."""
 
 import os
+from decimal import Decimal
 from io import StringIO
 from secrets import token_urlsafe
 from unittest.mock import patch
@@ -9,7 +10,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client, TestCase
 
-from backend.catalog.models import Branch
+from backend.catalog.models import Branch, Dish
 from backend.storage.models import BranchManager, Order, TransferJob
 
 SESSION = "/api/v1/session"
@@ -45,6 +46,51 @@ class ManagerFlowTests(TestCase):
             self.url,
             {"version": version, "option_id": option, "quantities": quantities},
         )
+
+    def test_all_lines_and_rounding(self):
+        items = self.plan["order"]["items"]
+        self.assertEqual(len(items), 77)
+        self.assertEqual(
+            {i["sku"]: i["quantity"] for i in items}, self.plan["order"]["quantities"]
+        )
+        self.assertEqual(sum(i["cost_is_estimated"] for i in items), 6)
+        self.assertEqual(sum(i["markdown_discount_bps"] == 0 for i in items), 8)
+        odd = 0
+        for item in items:
+            self.assertTrue(item["name"] and item["category"] and item["workshop_name"])
+            self.assertEqual(item["quantity"], item["option_quantity"])
+            self.assertEqual(item["expires_at"], "22:00")
+            if item["markdown_discount_bps"]:
+                odd += item["price_kopecks"] % 2
+                self.assertEqual(item["markdown_at"], "21:00")
+                self.assertEqual(
+                    item["markdown_price_kopecks"], (item["price_kopecks"] + 1) // 2
+                )
+            else:
+                self.assertIsNone(item["markdown_price_kopecks"])
+                self.assertIsNone(item["markdown_at"])
+            metrics = item["assessment"]
+            self.assertEqual(
+                Decimal(metrics["batch_cost_rub"]) * 100,
+                item["cost_kopecks"] * item["quantity"],
+            )
+            self.assertEqual(
+                sum(
+                    Decimal(metrics[k])
+                    for k in (
+                        "mean_full_price_sales",
+                        "mean_discount_sales",
+                        "mean_waste_units",
+                    )
+                ),
+                item["quantity"],
+            )
+        self.assertEqual(odd, 25)
+        for key in ("mean_revenue_rub", "mean_margin_rub", "mean_waste_cost_rub"):
+            self.assertEqual(
+                sum(Decimal(i["assessment"][key]) for i in items),
+                Decimal(self.plan["assessment"][key]),
+            )
 
     def test_login_csrf_logout(self):
         self.client = Client(enforce_csrf_checks=True)
@@ -85,12 +131,31 @@ class ManagerFlowTests(TestCase):
         self.assertEqual(edited["assessment"]["shortages"][self.sku], 3)
         self.assertTrue(edited["assessment"]["requires_reason"])
         self.assertEqual(edited["options"], self.plan["options"])
+        self.assertEqual(set(edited["before_items"]), {self.sku})
+        old = edited["before_items"][self.sku]
+        self.assertEqual(old["quantity"], 9)
+        self.assertEqual(old["assessment"]["risk_status"], "within_limit")
+        self.assertEqual(old["assessment"]["shortage_rate"], "0.10")
+        items = edited["order"]["items"]
+        hit = next(i for i in items if i["sku"] == self.sku)
+        self.assertEqual(
+            (hit["quantity"], hit["option_quantity"], hit["recommended_quantity"]),
+            (8, 9, 9),
+        )
+        self.assertEqual(hit["assessment"]["risk_status"], "above_limit")
+        self.assertEqual(hit["assessment"]["shortage_rate"], "0.15")
         self.assertEqual(self.edit({self.sku: 9}).status_code, 409)
         confirm = self.url + "/confirm"
         self.assertEqual(self.write("post", confirm, {"version": 2}).status_code, 422)
         body = {"version": 2, "reason": "Мероприятие отменено"}
-        self.assertEqual(self.write("post", confirm, body).status_code, 202)
-        self.assertEqual(self.write("post", confirm, body).status_code, 200)
+        accepted = self.write("post", confirm, body)
+        self.assertEqual(accepted.status_code, 202)
+        self.assertEqual(accepted.json()["items"], items)
+        Dish.objects.filter(sku_code=self.sku).update(price_kopecks=1, name="Изменено")
+        repeated = self.write("post", confirm, body)
+        self.assertEqual(repeated.status_code, 200)
+        self.assertEqual(repeated.json()["items"], items)
+        self.assertEqual(self.client.get(self.url).json()["items"], items)
         self.assertEqual(TransferJob.objects.count(), 2)
         self.assertEqual(self.edit({self.sku: 9}, 2).status_code, 409)
         self.assertEqual(
@@ -106,7 +171,15 @@ class ManagerFlowTests(TestCase):
         second = self.edit({other: 1}, 2).json()
         self.assertEqual(second["order"]["quantities"][self.sku], 0)
         self.assertEqual(second["before"], first["assessment"])
+        zero = next(i for i in second["order"]["items"] if i["sku"] == self.sku)
+        self.assertEqual(zero["quantity"], 0)
+        self.assertEqual(zero["assessment"]["batch_cost_rub"], "0.0000")
+        self.assertNotIn(self.sku, second["before_items"])
         third = self.edit({}, 3, "stock").json()
+        self.assertEqual(third["before_items"][self.sku]["quantity"], 0)
+        hit = next(i for i in third["order"]["items"] if i["sku"] == self.sku)
+        self.assertEqual(hit["quantity"], hit["option_quantity"])
+        self.assertNotEqual(hit["option_quantity"], hit["recommended_quantity"])
         self.assertEqual(
             third["order"]["quantities"], self.plan["options"]["stock"]["quantities"]
         )
@@ -141,6 +214,11 @@ class ManagerFlowTests(TestCase):
             )
         p = self.client.get("/api/v1/branches/demo-unknown/plan").json()
         self.assertIsNone(p["recommended_id"])
+        unknown = next(i for i in p["order"]["items"] if i["sku"] == self.sku)
+        self.assertIsNone(unknown["recommended_quantity"])
+        self.assertIsNone(unknown["assessment"]["shortage_rate"])
+        self.assertIsNone(unknown["assessment"]["shortage_count"])
+        self.assertEqual(unknown["assessment"]["risk_status"], "unknown")
         self.assertIsNone(p["assessment"]["shortages"][self.sku])
         self.url = "/api/v1/orders/" + p["order"]["order_id"]
         edited = self.edit({}, option="lean").json()

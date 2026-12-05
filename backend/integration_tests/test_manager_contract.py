@@ -1,6 +1,7 @@
 """Check the portable specification against Ninja, the calculator and HTTP."""
 
 import json
+from copy import deepcopy
 from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
@@ -14,7 +15,12 @@ from backend.api.orders import ConfirmRequest, OrderResponse
 from backend.api.plans import Assessment, PatchRequest, PatchResponse, PlanResponse
 from backend.config.urls import api
 from backend.orders import evaluate_orders
-from backend.storage.models import BranchManager, DeliveryRouting, Order
+from backend.storage.models import (
+    BranchManager,
+    DeliveryRouting,
+    DraftCalculation,
+    Order,
+)
 from backend.storage.snapshots import route_snapshot
 from backend.tests.example import example_request, shared_order_fixture
 from backend.tests.onec_example import example_order
@@ -164,7 +170,7 @@ class HttpContractTests(TestCase):
             **{
                 k: v
                 for k, v in draft.items()
-                if k not in ("order_id", "submissions", "status")
+                if k not in ("order_id", "submissions", "status", "items")
             },
         )
         url = f"/api/v1/orders/{order.pk}"
@@ -173,6 +179,34 @@ class HttpContractTests(TestCase):
         now = datetime.fromisoformat(EXAMPLES["queued"]["confirmed_at"])
         with patch("django.utils.timezone.now", return_value=now):
             client.force_login(manager)
+            legacy = client.get(url).json()["items"][0]
+            self.assertEqual(legacy["quantity"], 8)
+            self.assertEqual(legacy["workshop_id"], "TO_GO")
+            self.assertIsNone(legacy["assessment"])
+            self.assertIsNone(legacy["price_kopecks"])
+
+            inputs = example_request()
+            revised = deepcopy(inputs)
+            next(o for o in revised["options"] if o["id"] == "balance")[
+                "quantities"
+            ] = draft["quantities"]
+            categories = {"roll": "Роллы", "sandwich": "Сэндвичи"}
+            DraftCalculation.objects.create(
+                id=order.calculation_id,
+                order=order,
+                version=order.version,
+                option_id="balance",
+                inputs=inputs,
+                original=evaluate_orders(inputs),
+                current=evaluate_orders(revised)["options"]["balance"],
+                catalog={
+                    "workshops": EXAMPLES["plan"]["workshops"],
+                    "dishes": [
+                        {**d, "category": categories[d["sku"]]}
+                        for d in EXAMPLES["plan"]["dishes"]
+                    ],
+                },
+            )
             self.assertEqual(client.get(url).json(), EXAMPLES["draft"])
             for body, status, expected in (
                 ({"version": 1}, 409, "stale"),

@@ -39,7 +39,13 @@ class OrderRejection(Exception):
 def _manager_order(
     order_id: str, actor: AbstractBaseUser, *, lock: bool = False
 ) -> Order:
-    orders = Order.objects.select_for_update() if lock else Order.objects
+    # Read the revision and its calculation in the same snapshot. Writes
+    # lock only the order, since legacy orders can lack a calculation.
+    orders = (
+        Order.objects.select_for_update()
+        if lock
+        else Order.objects.select_related("calculation")
+    )
     order = orders.filter(pk=order_id).first()
     if order is None:
         raise OrderRejection("not_found", "order_not_found")
