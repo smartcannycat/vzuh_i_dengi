@@ -16,6 +16,7 @@ class _DishOptional(TypedDict, total=False):
     markdown_discount_bps: int
     availability_known: bool
     available_from: str
+    opening_stock_units: int
 
 
 class Dish(_DishOptional):

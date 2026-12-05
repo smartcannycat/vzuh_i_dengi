@@ -13,11 +13,20 @@ from django.test import Client, SimpleTestCase, TestCase
 from pydantic import ValidationError
 
 from backend.access import MANAGER, grant_role
-from backend.api.analytics import AnalyticsOverview
+from backend.api.analytics import (
+    AnalyticsOverview,
+    AnalyticsProductDeliveries,
+    AnalyticsProductDetail,
+    AnalyticsProducts,
+    AnalyticsRecommendations,
+)
+from backend.api.order_dates import OrderDateList
 from backend.api.orders import ConfirmRequest, OrderResponse
 from backend.api.plan_estimates import PlanEstimates
 from backend.api.plans import (
     Assessment,
+    DemandFactorRequest,
+    DemandFactorResponse,
     OrderScreenPatchResponse,
     OrderScreenResponse,
     PatchRequest,
@@ -68,6 +77,13 @@ class ContractTests(SimpleTestCase):
             OrderReconciliationResponse,
             BranchReconciliationResponse,
             AnalyticsOverview,
+            AnalyticsProducts,
+            AnalyticsProductDetail,
+            AnalyticsProductDeliveries,
+            AnalyticsRecommendations,
+            OrderDateList,
+            DemandFactorRequest,
+            DemandFactorResponse,
         ):
             schema = model.model_json_schema(
                 ref_template="#/components/schemas/{model}"

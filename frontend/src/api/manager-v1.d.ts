@@ -251,6 +251,126 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/branches/{branch_id}/analytics/products': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Товары филиала
+     * @description Список SKU с наблюдаемыми показателями за период.
+     */
+    get: operations['getAnalyticsProducts']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/branches/{branch_id}/analytics/products/{sku}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Карточка товара
+     * @description Дневные продажи до возвратов, выручка, списания и исполнение поставок.
+     */
+    get: operations['getAnalyticsProduct']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/branches/{branch_id}/analytics/products/{sku}/deliveries': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * История поставок товара
+     * @description Подтверждённые поставки и связанные записи приёмки.
+     */
+    get: operations['getAnalyticsDeliveries']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/branches/{branch_id}/analytics/recommendations': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Отчёт по рекомендациям
+     * @description Подтверждённые позиции и сравнение с выбранным вариантом и рекомендацией.
+     */
+    get: operations['getAnalyticsRecommendations']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/branches/{branch_id}/orders': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Заявки по датам поставки
+     * @description По умолчанию возвращается 30 дней до последней плановой даты либо текущей местной даты.
+     */
+    get: operations['getOrderDates']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/orders/{order_id}/demand-factors': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Сохранить фактор спроса
+     * @description Новый фактор создаёт следующую версию черновика. Повтор с тем же ключом и полями возвращает сохранённый фактор.
+     */
+    post: operations['addDemandFactor']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -522,6 +642,10 @@ export interface components {
       quantities: {
         [key: string]: number
       }
+      /** Stock Overrides */
+      stock_overrides?: {
+        [key: string]: number | null
+      }
     }
     HttpError: {
       detail: string
@@ -759,6 +883,11 @@ export interface components {
       /** Explanation */
       explanation: string
       /**
+       * Can Edit
+       * @default false
+       */
+      can_edit?: boolean
+      /**
        * Data Mode
        * @enum {string}
        */
@@ -823,6 +952,16 @@ export interface components {
       demand_units_per_day: number | null
       /** Available Stock Units */
       available_stock_units: number | null
+      /**
+       * Can Edit Stock
+       * @default false
+       */
+      can_edit_stock?: boolean
+      /**
+       * Stock Override Units
+       * @default null
+       */
+      stock_override_units?: number | null
       /** Shelf Life Hours */
       shelf_life_hours: number | null
     }
@@ -895,6 +1034,11 @@ export interface components {
       warnings: string[]
       /** Explanation */
       explanation: string
+      /**
+       * Can Edit
+       * @default false
+       */
+      can_edit?: boolean
       /**
        * Data Mode
        * @enum {string}
@@ -1415,6 +1559,349 @@ export interface components {
       profit_rub: string
       /** Profit Estimated */
       profit_estimated: boolean
+    }
+    /** DemandFactorRequest */
+    DemandFactorRequest: {
+      /** Version */
+      version: number
+      /**
+       * Request Id
+       * Format: uuid
+       */
+      request_id: string
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'calendar' | 'weather' | 'payday' | 'event' | 'campaign' | 'offer' | 'social'
+      /** Name */
+      name: string
+      /** Sku */
+      sku: string | null
+      /**
+       * Start Date
+       * Format: date
+       */
+      start_date: string
+      /**
+       * End Date
+       * Format: date
+       */
+      end_date: string
+    }
+    /** DemandFactorResponse */
+    DemandFactorResponse: {
+      /** Factor Id */
+      factor_id: string
+      plan: components['schemas']['OrderScreenResponse']
+    }
+    /** OrderDateItem */
+    OrderDateItem: {
+      /** Order Id */
+      order_id: string
+      /** Version */
+      version: number
+      /**
+       * Order Date
+       * Format: date
+       */
+      order_date: string
+      /**
+       * Delivery Date
+       * Format: date
+       */
+      delivery_date: string
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'draft' | 'confirmed'
+    }
+    /** OrderDateList */
+    OrderDateList: {
+      /** Branch Id */
+      branch_id: string
+      /** Timezone */
+      timezone: string
+      period: components['schemas']['AnalyticsPeriod']
+      /** Items */
+      items: components['schemas']['OrderDateItem'][]
+      /** Next Cursor */
+      next_cursor: string | null
+    }
+    /** AnalyticsProduct */
+    AnalyticsProduct: {
+      /** Sku */
+      sku: string
+      /** Name */
+      name: string
+      /** Sold Units */
+      sold_units: number | null
+      /** Revenue Rub */
+      revenue_rub: string | null
+      /** Change Percent */
+      change_percent: number | null
+      /** Profit Rub */
+      profit_rub: string | null
+      /** Profit Estimated */
+      profit_estimated: boolean
+      /** Written Units */
+      written_units: number | null
+      /** Spoiled Units */
+      spoiled_units: number | null
+      /** Coverage */
+      coverage: {
+        [key: string]: components['schemas']['DayCoverage']
+      }
+      fulfillment: components['schemas']['Fulfillment']
+      availability: components['schemas']['Availability']
+    }
+    /** AnalyticsProducts */
+    AnalyticsProducts: {
+      /** Branch Id */
+      branch_id: string
+      /** Branch Name */
+      branch_name: string
+      /** Timezone */
+      timezone: string
+      /**
+       * Data Mode
+       * @enum {string}
+       */
+      data_mode: 'live' | 'demo'
+      period: components['schemas']['AnalyticsPeriod']
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: 'financial' | 'history'
+      /** Items */
+      items: components['schemas']['AnalyticsProduct'][]
+    }
+    /** LatestDelivery */
+    LatestDelivery: {
+      /**
+       * Date
+       * Format: date
+       */
+      date: string
+      /** Ordered Units */
+      ordered_units: number
+      /** Written Units */
+      written_units: number | null
+      /** Sold Out */
+      sold_out: boolean | null
+    }
+    /** ProductFinancials */
+    ProductFinancials: {
+      /** Covered Days */
+      covered_days: number
+      /** Coverage */
+      coverage: {
+        [key: string]: components['schemas']['DayCoverage']
+      }
+      /** Revenue Rub */
+      revenue_rub: string | null
+      /** Discount Rub */
+      discount_rub: string | null
+      /** Profit Rub */
+      profit_rub: string | null
+      /** Profit Estimated */
+      profit_estimated: boolean
+      /** Written Units */
+      written_units: number | null
+      /** Spoiled Units */
+      spoiled_units: number | null
+    }
+    /** AnalyticsProductDetail */
+    AnalyticsProductDetail: {
+      /** Sku */
+      sku: string
+      /** Name */
+      name: string
+      /** Branch Id */
+      branch_id: string
+      /** Branch Name */
+      branch_name: string
+      /** Timezone */
+      timezone: string
+      /**
+       * Data Mode
+       * @enum {string}
+       */
+      data_mode: 'live' | 'demo'
+      period: components['schemas']['AnalyticsPeriod']
+      financials: components['schemas']['ProductFinancials'] | null
+      history: components['schemas']['SalesSeries']
+      /** Daily Sales */
+      daily_sales: components['schemas']['DailySale'][]
+      sales_mix: components['schemas']['SalesMix']
+      /** Written Units */
+      written_units: number | null
+      /** Spoiled Units */
+      spoiled_units: number | null
+      /** Writeoff Cost Rub */
+      writeoff_cost_rub: string | null
+      /** Writeoff Coverage */
+      writeoff_coverage: {
+        [key: string]: components['schemas']['DayCoverage']
+      }
+      fulfillment: components['schemas']['Fulfillment']
+      availability: components['schemas']['Availability']
+      delivery: components['schemas']['LatestDelivery'] | null
+    }
+    /** BatchResult */
+    BatchResult: {
+      /** Window From */
+      window_from: string | null
+      /** Window To */
+      window_to: string | null
+      /** Expected Days */
+      expected_days: number | null
+      /** Covered Days */
+      covered_days: number
+      sold: components['schemas']['ObservedUnits']
+      written: components['schemas']['ObservedUnits']
+      /** Sold Out */
+      sold_out: boolean | null
+      availability: components['schemas']['Availability']
+      /** Outcome */
+      outcome: ('sold_through' | 'stockout_or_writeoff') | null
+    }
+    /** OrderSkuDelivery */
+    OrderSkuDelivery: {
+      /** Order Id */
+      order_id: string
+      /** Order Version */
+      order_version: number
+      /**
+       * Delivery Date
+       * Format: date
+       */
+      delivery_date: string
+      /** Workshop Id */
+      workshop_id: string | null
+      fulfillment: components['schemas']['Fulfillment']
+      /** Receipts */
+      receipts: components['schemas']['Receipt'][] | null
+      delivery_result: components['schemas']['BatchResult'] | null
+    }
+    /** Receipt */
+    Receipt: {
+      /** Receipt Id */
+      receipt_id: string
+      /**
+       * Received At
+       * Format: date-time
+       */
+      received_at: string
+      /** Units */
+      units: number | null
+    }
+    /** AnalyticsProductDeliveries */
+    AnalyticsProductDeliveries: {
+      /** Branch Id */
+      branch_id: string
+      /** Branch Name */
+      branch_name: string
+      /** Timezone */
+      timezone: string
+      /**
+       * Data Mode
+       * @enum {string}
+       */
+      data_mode: 'live' | 'demo'
+      period: components['schemas']['AnalyticsPeriod']
+      /** Sku */
+      sku: string
+      /** Items */
+      items: components['schemas']['OrderSkuDelivery'][]
+      /** Next Cursor */
+      next_cursor: string | null
+    }
+    /** RecommendationResult */
+    RecommendationResult: {
+      /** Sold Units */
+      sold_units: number | null
+      /** Written Units */
+      written_units: number | null
+      /** Sold Out */
+      sold_out: boolean | null
+      /** Stockout Days */
+      stockout_days: number | null
+      /** Covered Days */
+      covered_days: number
+      /** Expected Days */
+      expected_days: number
+    }
+    /** RecommendationRow */
+    RecommendationRow: {
+      /** Sku */
+      sku: string
+      /** Name */
+      name: string
+      /** Order Id */
+      order_id: string
+      /** Order Version */
+      order_version: number
+      /** Calculation Id */
+      calculation_id: string | null
+      /**
+       * Delivery Date
+       * Format: date
+       */
+      delivery_date: string
+      /** Selected Option Units */
+      selected_option_units: number | null
+      /** Model Recommended Units */
+      model_recommended_units: number | null
+      /** Recommended Units */
+      recommended_units: number | null
+      /** Ordered Units */
+      ordered_units: number
+      fulfillment: components['schemas']['Fulfillment']
+      delivery_result: components['schemas']['BatchResult'] | null
+      result: components['schemas']['RecommendationResult'] | null
+    }
+    /** AnalyticsRecommendations */
+    AnalyticsRecommendations: {
+      /** Branch Id */
+      branch_id: string
+      /** Branch Name */
+      branch_name: string
+      /** Timezone */
+      timezone: string
+      /**
+       * Data Mode
+       * @enum {string}
+       */
+      data_mode: 'live' | 'demo'
+      period: components['schemas']['AnalyticsPeriod']
+      /**
+       * Scope
+       * @enum {string}
+       */
+      scope: 'manual' | 'model' | 'all'
+      /** Confirmed Orders */
+      confirmed_orders: number
+      /** Confirmed Positions */
+      confirmed_positions: number
+      /** Manual Comparable Positions */
+      manual_comparable_positions: number
+      /** Changed Orders */
+      changed_orders: number
+      /** Changed Positions */
+      changed_positions: number
+      /** Model Comparable Positions */
+      model_comparable_positions: number
+      /** Model Changed Orders */
+      model_changed_orders: number
+      /** Model Changed Positions */
+      model_changed_positions: number
+      /** Items */
+      items: components['schemas']['RecommendationRow'][]
+      /** Next Cursor */
+      next_cursor: string | null
     }
   }
   responses: never
@@ -2338,6 +2825,454 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['AnalyticsOverview']
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Нарушение правила заказа или ошибка схемы */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json':
+            | components['schemas']['RejectionResponse']
+            | components['schemas']['ValidationError']
+        }
+      }
+    }
+  }
+  getAnalyticsProducts: {
+    parameters: {
+      query?: {
+        from?: string | null
+        to?: string | null
+      }
+      header?: never
+      path: {
+        branch_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Товары филиала */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AnalyticsProducts']
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Нарушение правила заказа или ошибка схемы */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json':
+            | components['schemas']['RejectionResponse']
+            | components['schemas']['ValidationError']
+        }
+      }
+    }
+  }
+  getAnalyticsProduct: {
+    parameters: {
+      query?: {
+        from?: string | null
+        to?: string | null
+      }
+      header?: never
+      path: {
+        branch_id: string
+        sku: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Карточка товара */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AnalyticsProductDetail']
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Нарушение правила заказа или ошибка схемы */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json':
+            | components['schemas']['RejectionResponse']
+            | components['schemas']['ValidationError']
+        }
+      }
+    }
+  }
+  getAnalyticsDeliveries: {
+    parameters: {
+      query?: {
+        from?: string | null
+        to?: string | null
+        cursor?: string | null
+      }
+      header?: never
+      path: {
+        branch_id: string
+        sku: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description История поставок товара */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AnalyticsProductDeliveries']
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Нарушение правила заказа или ошибка схемы */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json':
+            | components['schemas']['RejectionResponse']
+            | components['schemas']['ValidationError']
+        }
+      }
+    }
+  }
+  getAnalyticsRecommendations: {
+    parameters: {
+      query?: {
+        from?: string | null
+        to?: string | null
+        cursor?: string | null
+        scope?: 'manual' | 'model' | 'all'
+      }
+      header?: never
+      path: {
+        branch_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Отчёт по рекомендациям */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AnalyticsRecommendations']
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Нарушение правила заказа или ошибка схемы */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json':
+            | components['schemas']['RejectionResponse']
+            | components['schemas']['ValidationError']
+        }
+      }
+    }
+  }
+  getOrderDates: {
+    parameters: {
+      query?: {
+        from?: string | null
+        to?: string | null
+        cursor?: string | null
+      }
+      header?: never
+      path: {
+        branch_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Заявки по датам поставки */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OrderDateList']
+        }
+      }
+      /** @description Нет активной сессии */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HttpError']
+        }
+      }
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RejectionResponse']
+        }
+      }
+      /** @description Нарушение правила заказа или ошибка схемы */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json':
+            | components['schemas']['RejectionResponse']
+            | components['schemas']['ValidationError']
+        }
+      }
+    }
+  }
+  addDemandFactor: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        order_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DemandFactorRequest']
+      }
+    }
+    responses: {
+      /** @description Сохранить фактор спроса */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DemandFactorResponse']
+        }
+      }
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DemandFactorResponse']
         }
       }
       /** @description Нет активной сессии */

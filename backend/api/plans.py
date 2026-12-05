@@ -2,9 +2,10 @@
 
 from datetime import date
 from typing import Annotated, Literal
+from uuid import UUID
 
 from ninja import Schema
-from pydantic import AwareDatetime, ConfigDict, Field
+from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints
 
 from backend.api.items import Portions, PreviousItem, Rubles, ShortageCount
 from backend.api.orders import OrderResponse
@@ -18,6 +19,7 @@ class PatchRequest(Schema):
     version: Annotated[int, Field(ge=1, strict=True)]
     option_id: OptionId
     quantities: dict[str, Portions]
+    stock_overrides: dict[str, Portions | None] = Field(default_factory=dict)
 
 
 class DishInfo(Schema):
@@ -112,6 +114,8 @@ class ScreenDish(DishInfo):
     category: str | None
     demand_units_per_day: Nonnegative | None
     available_stock_units: Portions | None
+    can_edit_stock: bool = False
+    stock_override_units: Portions | None = None
     shelf_life_hours: Annotated[float, Field(gt=0)] | None
 
 
@@ -145,16 +149,32 @@ class ComparisonPeriod(Schema):
     ordered_units_per_day: dict[str, Nonnegative | None]
 
 
+FactorKind = Literal[
+    "calendar", "weather", "payday", "event", "campaign", "offer", "social"
+]
+
+
 class DemandFactor(Schema):
     factor_id: str
-    kind: Literal[
-        "calendar", "weather", "payday", "event", "campaign", "offer", "social"
-    ]
+    kind: FactorKind
     name: str
     sku: str | None
     start_date: date
     end_date: date
     impact_units: float | None
+
+
+class DemandFactorRequest(Schema):
+    model_config = ConfigDict(extra="forbid")
+    version: Annotated[int, Field(ge=1, strict=True)]
+    request_id: UUID
+    kind: FactorKind
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    ]
+    sku: str | None
+    start_date: date
+    end_date: date
 
 
 class LastEdit(Schema):
@@ -164,6 +184,7 @@ class LastEdit(Schema):
 
 
 class OrderScreenResponse(PlanResponse):
+    can_edit: bool = False
     data_mode: Literal["demo", "live"]
     delivery_time: LocalTime | None
     delivery_times_by_workshop: dict[str, LocalTime | None]
@@ -173,6 +194,11 @@ class OrderScreenResponse(PlanResponse):
     comparison_periods: list[ComparisonPeriod]
     demand_factors: list[DemandFactor] | None
     last_edit: LastEdit | None
+
+
+class DemandFactorResponse(Schema):
+    factor_id: str
+    plan: OrderScreenResponse
 
 
 class OrderScreenPatchResponse(OrderScreenResponse):

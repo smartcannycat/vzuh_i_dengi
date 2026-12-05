@@ -9,10 +9,13 @@ from ninja.security import django_auth
 
 from backend.access import can_manage_branch
 from backend.api.items import ItemAssessment, PreviousItem
+from backend.api.order_dates import OrderDateList, get_order_dates
 from backend.api.orders import ERRORS, RejectionResponse, order_response, rejection
 from backend.api.orders import router as orders
 from backend.api.plan_estimates import PlanEstimates
 from backend.api.plans import (
+    DemandFactorRequest,
+    DemandFactorResponse,
     OrderScreenPatchResponse,
     OrderScreenResponse,
     PatchRequest,
@@ -24,10 +27,21 @@ from backend.api.reconciliation import (
 )
 from backend.reporting.reconciliation import branch_report, order_report
 from backend.service.confirmation import OrderRejection, read_order
-from backend.service.drafts import PlanView, edit_plan, read_plan, read_plan_by_order
+from backend.service.demand_factors import add_demand_factor
+from backend.service.drafts import (
+    PlanView,
+    edit_plan,
+    read_plan,
+    read_plan_by_order,
+    request_with_stock,
+    stock_context,
+)
 from backend.service.screen_snapshot import screen_snapshot, screen_warnings
 
 branches = Router(auth=django_auth)
+branches.get(
+    "/{branch_id}/orders", response={200: OrderDateList, **ERRORS}, by_alias=True
+)(get_order_dates)
 REASONS = {
     "highest_margin": "Лучший результат после затрат при допустимом риске.",
     "lower_waste_cost": "При равном результате выбран вариант с меньшими списаниями.",
@@ -46,11 +60,31 @@ def present(view: PlanView) -> dict:
         view.order.daily_plan, view.order, calc.inputs
     )
     estimates = PlanEstimates(calc.inputs, context)
-    current = estimates.assessment(calc.current)
+    stock = stock_context(context, calc.stock_overrides)
+    revised = (
+        PlanEstimates(request_with_stock(calc.inputs, calc.stock_overrides), stock)
+        if calc.stock_overrides
+        else estimates
+    )
+    current = revised.assessment(calc.current)
+    can_edit = view.order.confirmed_at is None
+    manual_factors = [
+        {"factor_id": f"manager:{factor.pk}", **factor.payload, "impact_units": None}
+        for factor in view.order.manager_factors.all()
+    ]
     explanation = REASONS[original["reason_code"]]
     last_edit = None
     if calc.last_edit is not None:
-        old = estimates.assessment(calc.last_edit["before_result"])
+        previous_stock = calc.last_edit.get("stock_overrides", {})
+        before = (
+            PlanEstimates(
+                request_with_stock(calc.inputs, previous_stock),
+                stock_context(context, previous_stock),
+            )
+            if previous_stock
+            else estimates
+        )
+        old = before.assessment(calc.last_edit["before_result"])
         last_edit = {
             "before_version": calc.last_edit["before_version"],
             "before_assessment": old,
@@ -76,13 +110,21 @@ def present(view: PlanView) -> dict:
         explanation = " ".join(parts) or "Оценка заказа не изменилась."
     return {
         "order": order_response(view.order, calc),
+        "can_edit": can_edit,
+        "demand_factors": (
+            [*(context["demand_factors"] or []), *manual_factors]
+            if manual_factors
+            else context["demand_factors"]
+        ),
         "as_of": view.order.daily_plan.as_of,
         "branch_name": context["branch_name"],
         "dishes": [
             ScreenDish(
                 **{**dish, "category": dish.get("category")},
                 demand_units_per_day=estimates.demand.get(dish["sku"]),
-                available_stock_units=context["opening_stock"].get(dish["sku"]),
+                available_stock_units=stock["opening_stock"].get(dish["sku"]),
+                can_edit_stock=can_edit,
+                stock_override_units=calc.stock_overrides.get(dish["sku"]),
                 shelf_life_hours=estimates.shelf_life(estimates.dishes[dish["sku"]]),
             )
             for dish in calc.catalog["dishes"]
@@ -119,7 +161,6 @@ def present(view: PlanView) -> dict:
                 "data_mode",
                 "delivery_times_by_workshop",
                 "comparison_periods",
-                "demand_factors",
             )
         },
         "delivery_time": _common_delivery_time(
@@ -172,6 +213,7 @@ def patch_order(
     except OrderRejection as exc:
         return rejection(exc)
     plan = present(view)
+    previous_stock = view.calculation.last_edit.get("stock_overrides", {})
     return 200, OrderScreenPatchResponse(
         **plan,
         before=plan["last_edit"]["before_assessment"],
@@ -181,9 +223,30 @@ def patch_order(
                 assessment=ItemAssessment.from_result(dish),
             )
             for sku, dish in view.before["dishes"].items()
-            if dish["metrics"]["quantity"] != view.order.quantities[sku]
+            if (
+                dish["metrics"]["quantity"] != view.order.quantities[sku]
+                or previous_stock.get(sku) != view.calculation.stock_overrides.get(sku)
+            )
         },
     )
+
+
+@orders.post(
+    "/{order_id}/demand-factors",
+    response={200: DemandFactorResponse, 201: DemandFactorResponse, **ERRORS},
+)
+def save_demand_factor(request: HttpRequest, order_id: str, body: DemandFactorRequest):
+    try:
+        created, factor_id, view = add_demand_factor(
+            order_id,
+            request.auth,
+            body.version,
+            body.request_id,
+            body.model_dump(mode="json", exclude={"request_id", "version"}),
+        )
+    except OrderRejection as exc:
+        return rejection(exc)
+    return 201 if created else 200, {"factor_id": factor_id, "plan": present(view)}
 
 
 @orders.get(

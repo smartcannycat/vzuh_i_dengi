@@ -10,7 +10,14 @@ from django.db.models import Max
 from django.utils import timezone
 
 from backend.catalog.models import Branch
-from backend.reporting.facts import Measure, Trading, combine, delivery_lines, measured
+from backend.reporting.facts import (
+    DeliveryLine,
+    Measure,
+    Trading,
+    combine,
+    delivery_lines,
+    measured,
+)
 from backend.reporting.imports import SALE_KINDS
 from backend.reporting.reconciliation import (
     confirmed_orders_with_movements,
@@ -39,11 +46,11 @@ WRITE_OFF_CATEGORIES = (
 )
 
 
-def _rubles(kopecks: int | None) -> str | None:
+def rubles(kopecks: int | None) -> str | None:
     return f"{Decimal(kopecks).scaleb(-2):.4f}" if kopecks is not None else None
 
 
-def _coverage(values: Iterable[Measure]) -> dict[str, int]:
+def day_coverage(values: Iterable[Measure]) -> dict[str, int]:
     values = tuple(values)
     return {
         "covered_days": sum(m.value is not None for m in values),
@@ -68,7 +75,7 @@ def _span(start: date, end: date) -> Iterable[date]:
     return (start + timedelta(days=n) for n in range((end - start).days + 1))
 
 
-def _default_period(branch: Branch) -> tuple[date, date]:
+def default_period(branch: Branch) -> tuple[date, date]:
     zone = ZoneInfo(branch.timezone)
     from_time = datetime.combine(MIN_DATE, time.min, zone)
     to_time = datetime.combine(MAX_DATE + ONE_DAY, time.min, zone)
@@ -104,7 +111,7 @@ def _default_period(branch: Branch) -> tuple[date, date]:
     return max(MIN_DATE, last - timedelta(days=6)), last
 
 
-def _series(
+def sales_series(
     first: date, last: date, data: dict[date, int | Decimal], complete: set[date]
 ) -> dict:
     days = (last - first).days + 1
@@ -163,7 +170,7 @@ def _leaders(trading_days: list[Trading]) -> tuple[dict, int]:
                 {
                     "sku": sku,
                     "name": products[sku],
-                    response_key: _rubles(value)
+                    response_key: rubles(value)
                     if metric == "revenue_kopecks"
                     else value,
                 }
@@ -188,8 +195,8 @@ def _writeoffs(
         ]
         return {
             "units": combine(units).value,
-            "cost_rub": _rubles(combine(costs).value),
-            "coverage": {"units": _coverage(units), "cost_rub": _coverage(costs)},
+            "cost_rub": rubles(combine(costs).value),
+            "coverage": {"units": day_coverage(units), "cost_rub": day_coverage(costs)},
         }
 
     units = [m["writeoff_units"] for m in commerce.values()]
@@ -215,10 +222,10 @@ def _writeoffs(
     )
     return {
         "written_units": combine(units).value,
-        "writeoff_cost_rub": _rubles(combine(costs).value),
+        "writeoff_cost_rub": rubles(combine(costs).value),
         "coverage": {
-            "written_units": _coverage(units),
-            "writeoff_cost_rub": _coverage(costs),
+            "written_units": day_coverage(units),
+            "writeoff_cost_rub": day_coverage(costs),
         },
         "causes": causes,
         "spoilage_signal": None,
@@ -263,27 +270,30 @@ def _sales_mix(trading_days: list[Trading], net: list[Measure]) -> dict:
     }
     return {
         **{key: combine(values).value for key, values in metrics.items()},
-        "coverage": {key: _coverage(values) for key, values in metrics.items()},
+        "coverage": {key: day_coverage(values) for key, values in metrics.items()},
     }
 
 
-def _fulfillment(orders: dict, *, period_known: bool) -> dict:
-    lines = [line for order in orders.values() for line in delivery_lines(order)]
+def fulfillment_summary(lines: list[DeliveryLine], *, empty_known: bool) -> dict:
     measures = {
         key: combine(
-            (line.measures[f"{key}_units"] for line in lines), empty_known=period_known
+            (line.measures[f"{key}_units"] for line in lines), empty_known=empty_known
         )
         for key in ("ordered", "shipped", "received", "shortfall")
     }
-    if not orders:
-        status = "not_applicable"
+    if not lines:
+        status = "not_applicable" if empty_known else "unknown"
     elif measures["shortfall"].complete:
         status = "closed"
-    elif measures["received"].value is not None or any(
-        getattr(getattr(job, "movement_close", None), "receipt_closed_at", None)
+    elif any(
+        line.measures["received_units"].value is not None
+        or line.measures["shipped_units"].value is not None
+        or getattr(
+            getattr(line.submission, "movement_close", None), "receipt_closed_at", None
+        )
         is not None
-        for order in orders.values()
-        for job in order.submissions.all()
+        for line in lines
+        if not line.measures["shortfall_units"].complete
     ):
         status = "open"
     else:
@@ -327,9 +337,12 @@ def _financials(
     if net_revenue.value is None:
         return None
     metric_coverage = dict.fromkeys(
-        ("discount_rub", "receipts", "profit_rub", "sold_above_99_units"), _coverage(())
+        ("discount_rub", "receipts", "profit_rub", "sold_above_99_units"),
+        day_coverage(()),
     )
-    metric_coverage.update(revenue_rub=_coverage(revenue), sold_units=_coverage(sold))
+    metric_coverage.update(
+        revenue_rub=day_coverage(revenue), sold_units=day_coverage(sold)
+    )
     return {
         **{key: value for key, value in writeoffs.items() if key != "coverage"},
         "covered_days": sum(
@@ -337,7 +350,7 @@ def _financials(
             for net, units in zip(revenue, sold, strict=True)
         ),
         "coverage": metric_coverage,
-        "revenue_rub": _rubles(net_revenue.value),
+        "revenue_rub": rubles(net_revenue.value),
         "discount_rub": None,
         "discount_percent": None,
         "receipts": None,
@@ -358,7 +371,7 @@ def branch_overview(branch_id: str, bounds: tuple[date, date] | None) -> dict | 
         )
         if branch is None:
             return None
-        first, last = bounds or _default_period(branch)
+        first, last = bounds or default_period(branch)
         days = list(
             trading_days_with_facts()
             .filter(branch=branch, date__range=(first, last))
@@ -408,9 +421,12 @@ def branch_overview(branch_id: str, bounds: tuple[date, date] | None) -> dict | 
         "writeoffs": writeoffs,
         "sales_mix": _sales_mix(list(trading.values()), net),
         "popular_availability": _availability(trading, orders),
-        "fulfillment": _fulfillment(orders, period_known=period_known),
-        "actual": _series(first, last, data, complete),
-        "forecast": _series(first, last, forecast, set(forecast)),
+        "fulfillment": fulfillment_summary(
+            [line for order in orders.values() for line in delivery_lines(order)],
+            empty_known=period_known,
+        ),
+        "actual": sales_series(first, last, data, complete),
+        "forecast": sales_series(first, last, forecast, set(forecast)),
         "daily_actual": [
             {
                 "date": day,

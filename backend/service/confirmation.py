@@ -54,8 +54,8 @@ def _manager_order(
     return order
 
 
-def read_order(order_id: str, actor: AbstractBaseUser) -> Order:
-    return _manager_order(order_id, actor)
+def read_order(order_id: str, actor: AbstractBaseUser, *, lock: bool = False) -> Order:
+    return _manager_order(order_id, actor, lock=lock)
 
 
 def _require_version(order: Order, version: int) -> None:

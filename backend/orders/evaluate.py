@@ -108,15 +108,19 @@ def _evaluate_dish(
     available_from = dish.get("available_from", times[0])
     for scenario in scenarios:
         remaining = quantity
+        opening_stock = dish.get("opening_stock_units", 0)
         unmet = 0
         first = None
         for t, demand in zip(times, scenario["demand"][dish["sku"]], strict=True):
-            sold = (
-                min(demand, remaining)
+            sold_stock = min(demand, opening_stock) if t < dish["expires_at"] else 0
+            opening_stock -= sold_stock
+            sold_new = (
+                min(demand - sold_stock, remaining)
                 if available_from <= t < dish["expires_at"]
                 else 0
             )
-            remaining -= sold
+            remaining -= sold_new
+            sold = sold_stock + sold_new
             if t < MARKDOWN_AT and demand > sold:
                 if first is None:
                     first = t
@@ -127,7 +131,7 @@ def _evaluate_dish(
                 totals.full += sold
         # Unsellable units stay in remaining, so expiry and closing
         # cannot double count them.
-        totals.waste += remaining
+        totals.waste += remaining + opening_stock
         if first is not None:
             shortages.append(
                 {

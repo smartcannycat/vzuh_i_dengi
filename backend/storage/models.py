@@ -130,10 +130,30 @@ class DraftCalculation(models.Model):
     original = models.JSONField()
     current = models.JSONField()
     screen_context = models.JSONField(default=dict)
+    stock_overrides = models.JSONField(default=dict)
     last_edit = models.JSONField(null=True)
     edited_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True
     )
+
+
+class ManagerDemandFactor(models.Model):
+    order = models.ForeignKey(
+        Order, on_delete=models.PROTECT, related_name="manager_factors"
+    )
+    request_id = models.UUIDField()
+    request_version = models.PositiveIntegerField()
+    payload = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("pk",)
+        constraints = (
+            models.UniqueConstraint(
+                fields=("order", "request_id"), name="unique_manager_factor_request"
+            ),
+        )
 
 
 class ForecastPublication(models.Model):

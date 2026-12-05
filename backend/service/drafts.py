@@ -155,6 +155,22 @@ def publish_daily_calculation(calculation: PlanCalculation) -> Order:
     return order
 
 
+def stock_context(context: dict, overrides: dict) -> dict:
+    return {**context, "opening_stock": {**context["opening_stock"], **overrides}}
+
+
+def request_with_stock(request: dict, overrides: dict) -> dict:
+    return {
+        **request,
+        "dishes": [
+            {**dish, "opening_stock_units": overrides[dish["sku"]]}
+            if dish["sku"] in overrides
+            else dish
+            for dish in request["dishes"]
+        ],
+    }
+
+
 @transaction.atomic
 def edit_plan(
     order_id: str,
@@ -163,8 +179,9 @@ def edit_plan(
     version: int,
     option_id: str,
     quantities: dict[str, int],
+    stock_overrides: dict[str, int | None] | None = None,
 ) -> PlanView:
-    order = read_order(order_id, actor)
+    order = read_order(order_id, actor, lock=True)
     if order.confirmed_at is not None:
         raise OrderRejection("conflict", "order_confirmed")
     if order.version != version:
@@ -175,16 +192,24 @@ def edit_plan(
         raise OrderRejection("conflict", "stale_assessment")
     options = calc.inputs["options"]
     selected = next(o for o in options if o["id"] == option_id)
-    unknown = sorted(quantities.keys() - selected["quantities"].keys())
+    stock_overrides = stock_overrides or {}
+    unknown = sorted(
+        (quantities.keys() | stock_overrides.keys()) - selected["quantities"].keys()
+    )
     if unknown:
         raise OrderRejection("invalid", "unknown_sku", skus=tuple(unknown))
     base = order.quantities if option_id == calc.option_id else selected["quantities"]
     revised = {**base, **quantities}
     # Totals must round-trip losslessly through JavaScript number.
-    if sum(revised.values()) > 2**53 - 1:
+    adjusted = {
+        sku: units
+        for sku, units in (calc.stock_overrides | stock_overrides).items()
+        if units is not None
+    }
+    if sum(revised.values()) + sum(adjusted.values()) > 2**53 - 1:
         raise OrderRejection("invalid", "invalid_quantity")
     candidate = {
-        **calc.inputs,
+        **request_with_stock(calc.inputs, adjusted),
         "options": [
             {**o, "quantities": revised} if o["id"] == option_id else o for o in options
         ],
@@ -207,13 +232,22 @@ def edit_plan(
     calc.last_edit = {
         "before_version": version,
         "before_result": calc.current,
+        "stock_overrides": calc.stock_overrides,
         "before_warnings": screen_warnings(calc.original, calc.current),
     }
     calc.option_id = option_id
     calc.current = result
+    calc.stock_overrides = adjusted
     calc.version = view.order.version
     calc.edited_by = actor
     calc.save(
-        update_fields=["option_id", "current", "version", "edited_by", "last_edit"]
+        update_fields=[
+            "option_id",
+            "current",
+            "version",
+            "edited_by",
+            "last_edit",
+            "stock_overrides",
+        ]
     )
     return view

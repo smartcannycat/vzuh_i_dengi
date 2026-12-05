@@ -1564,6 +1564,853 @@
           }
         }
       }
+    },
+    "/api/v1/branches/{branch_id}/analytics/products": {
+      "get": {
+        "operationId": "getAnalyticsProducts",
+        "summary": "Товары филиала",
+        "description": "Список SKU с наблюдаемыми показателями за период.",
+        "x-status": "implemented",
+        "tags": [
+          "Реализовано"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "branch_id",
+            "schema": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Товары филиала",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsProducts"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branches/{branch_id}/analytics/products/{sku}": {
+      "get": {
+        "operationId": "getAnalyticsProduct",
+        "summary": "Карточка товара",
+        "description": "Дневные продажи до возвратов, выручка, списания и исполнение поставок.",
+        "x-status": "implemented",
+        "tags": [
+          "Реализовано"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "branch_id",
+            "schema": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "sku",
+            "schema": {
+              "title": "Sku",
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Карточка товара",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsProductDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branches/{branch_id}/analytics/products/{sku}/deliveries": {
+      "get": {
+        "operationId": "getAnalyticsDeliveries",
+        "summary": "История поставок товара",
+        "description": "Подтверждённые поставки и связанные записи приёмки.",
+        "x-status": "implemented",
+        "tags": [
+          "Реализовано"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "branch_id",
+            "schema": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "sku",
+            "schema": {
+              "title": "Sku",
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "История поставок товара",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsProductDeliveries"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branches/{branch_id}/analytics/recommendations": {
+      "get": {
+        "operationId": "getAnalyticsRecommendations",
+        "summary": "Отчёт по рекомендациям",
+        "description": "Подтверждённые позиции и сравнение с выбранным вариантом и рекомендацией.",
+        "x-status": "implemented",
+        "tags": [
+          "Реализовано"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "branch_id",
+            "schema": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "default": "manual",
+              "enum": [
+                "manual",
+                "model",
+                "all"
+              ],
+              "title": "Scope",
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Отчёт по рекомендациям",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsRecommendations"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branches/{branch_id}/orders": {
+      "get": {
+        "operationId": "getOrderDates",
+        "summary": "Заявки по датам поставки",
+        "description": "По умолчанию возвращается 30 дней до последней плановой даты либо текущей местной даты.",
+        "x-status": "implemented",
+        "tags": [
+          "Реализовано"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "branch_id",
+            "schema": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Заявки по датам поставки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderDateList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/orders/{order_id}/demand-factors": {
+      "post": {
+        "operationId": "addDemandFactor",
+        "summary": "Сохранить фактор спроса",
+        "description": "Новый фактор создаёт следующую версию черновика. Повтор с тем же ключом и полями возвращает сохранённый фактор.",
+        "x-status": "implemented",
+        "tags": [
+          "Реализовано"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemandFactorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Сохранить фактор спроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandFactorResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandFactorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет активной сессии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушение правила заказа или ошибка схемы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RejectionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2294,6 +3141,21 @@
               "type": "integer"
             },
             "title": "Quantities",
+            "type": "object"
+          },
+          "stock_overrides": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Stock Overrides",
             "type": "object"
           }
         },
@@ -3118,6 +3980,11 @@
             "title": "Explanation",
             "type": "string"
           },
+          "can_edit": {
+            "default": false,
+            "title": "Can Edit",
+            "type": "boolean"
+          },
           "data_mode": {
             "enum": [
               "demo",
@@ -3384,6 +4251,24 @@
             ],
             "title": "Available Stock Units"
           },
+          "can_edit_stock": {
+            "default": false,
+            "title": "Can Edit Stock",
+            "type": "boolean"
+          },
+          "stock_override_units": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Stock Override Units"
+          },
           "shelf_life_hours": {
             "anyOf": [
               {
@@ -3580,6 +4465,11 @@
           "explanation": {
             "title": "Explanation",
             "type": "string"
+          },
+          "can_edit": {
+            "default": false,
+            "title": "Can Edit",
+            "type": "boolean"
           },
           "data_mode": {
             "enum": [
@@ -5247,6 +6137,1133 @@
           "profit_estimated"
         ],
         "title": "ProfitLeader",
+        "type": "object"
+      },
+      "DemandFactorRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "calendar",
+              "weather",
+              "payday",
+              "event",
+              "campaign",
+              "offer",
+              "social"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "sku": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sku"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "end_date": {
+            "format": "date",
+            "title": "End Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "request_id",
+          "kind",
+          "name",
+          "sku",
+          "start_date",
+          "end_date"
+        ],
+        "title": "DemandFactorRequest",
+        "type": "object"
+      },
+      "DemandFactorResponse": {
+        "properties": {
+          "factor_id": {
+            "title": "Factor Id",
+            "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/OrderScreenResponse"
+          }
+        },
+        "required": [
+          "factor_id",
+          "plan"
+        ],
+        "title": "DemandFactorResponse",
+        "type": "object"
+      },
+      "OrderDateItem": {
+        "properties": {
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "order_date": {
+            "format": "date",
+            "title": "Order Date",
+            "type": "string"
+          },
+          "delivery_date": {
+            "format": "date",
+            "title": "Delivery Date",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "version",
+          "order_date",
+          "delivery_date",
+          "status"
+        ],
+        "title": "OrderDateItem",
+        "type": "object"
+      },
+      "OrderDateList": {
+        "properties": {
+          "branch_id": {
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/AnalyticsPeriod"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderDateItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "branch_id",
+          "timezone",
+          "period",
+          "items",
+          "next_cursor"
+        ],
+        "title": "OrderDateList",
+        "type": "object"
+      },
+      "AnalyticsProduct": {
+        "properties": {
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sold_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sold Units"
+          },
+          "revenue_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Rub"
+          },
+          "change_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Percent"
+          },
+          "profit_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Rub"
+          },
+          "profit_estimated": {
+            "title": "Profit Estimated",
+            "type": "boolean"
+          },
+          "written_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written Units"
+          },
+          "spoiled_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoiled Units"
+          },
+          "coverage": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DayCoverage"
+            },
+            "title": "Coverage",
+            "type": "object"
+          },
+          "fulfillment": {
+            "$ref": "#/components/schemas/Fulfillment"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/Availability"
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "sold_units",
+          "revenue_rub",
+          "change_percent",
+          "profit_rub",
+          "profit_estimated",
+          "written_units",
+          "spoiled_units",
+          "coverage",
+          "fulfillment",
+          "availability"
+        ],
+        "title": "AnalyticsProduct",
+        "type": "object"
+      },
+      "AnalyticsProducts": {
+        "properties": {
+          "branch_id": {
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "data_mode": {
+            "enum": [
+              "live",
+              "demo"
+            ],
+            "title": "Data Mode",
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/AnalyticsPeriod"
+          },
+          "mode": {
+            "enum": [
+              "financial",
+              "history"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsProduct"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "branch_id",
+          "branch_name",
+          "timezone",
+          "data_mode",
+          "period",
+          "mode",
+          "items"
+        ],
+        "title": "AnalyticsProducts",
+        "type": "object"
+      },
+      "LatestDelivery": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "ordered_units": {
+            "title": "Ordered Units",
+            "type": "integer"
+          },
+          "written_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written Units"
+          },
+          "sold_out": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sold Out"
+          }
+        },
+        "required": [
+          "date",
+          "ordered_units",
+          "written_units",
+          "sold_out"
+        ],
+        "title": "LatestDelivery",
+        "type": "object"
+      },
+      "ProductFinancials": {
+        "properties": {
+          "covered_days": {
+            "title": "Covered Days",
+            "type": "integer"
+          },
+          "coverage": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DayCoverage"
+            },
+            "title": "Coverage",
+            "type": "object"
+          },
+          "revenue_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Rub"
+          },
+          "discount_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discount Rub"
+          },
+          "profit_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Rub"
+          },
+          "profit_estimated": {
+            "title": "Profit Estimated",
+            "type": "boolean"
+          },
+          "written_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written Units"
+          },
+          "spoiled_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoiled Units"
+          }
+        },
+        "required": [
+          "covered_days",
+          "coverage",
+          "revenue_rub",
+          "discount_rub",
+          "profit_rub",
+          "profit_estimated",
+          "written_units",
+          "spoiled_units"
+        ],
+        "title": "ProductFinancials",
+        "type": "object"
+      },
+      "AnalyticsProductDetail": {
+        "properties": {
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "branch_id": {
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "data_mode": {
+            "enum": [
+              "live",
+              "demo"
+            ],
+            "title": "Data Mode",
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/AnalyticsPeriod"
+          },
+          "financials": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductFinancials"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "$ref": "#/components/schemas/SalesSeries"
+          },
+          "daily_sales": {
+            "items": {
+              "$ref": "#/components/schemas/DailySale"
+            },
+            "title": "Daily Sales",
+            "type": "array"
+          },
+          "sales_mix": {
+            "$ref": "#/components/schemas/SalesMix"
+          },
+          "written_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written Units"
+          },
+          "spoiled_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoiled Units"
+          },
+          "writeoff_cost_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Writeoff Cost Rub"
+          },
+          "writeoff_coverage": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DayCoverage"
+            },
+            "title": "Writeoff Coverage",
+            "type": "object"
+          },
+          "fulfillment": {
+            "$ref": "#/components/schemas/Fulfillment"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/Availability"
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatestDelivery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "branch_id",
+          "branch_name",
+          "timezone",
+          "data_mode",
+          "period",
+          "financials",
+          "history",
+          "daily_sales",
+          "sales_mix",
+          "written_units",
+          "spoiled_units",
+          "writeoff_cost_rub",
+          "writeoff_coverage",
+          "fulfillment",
+          "availability",
+          "delivery"
+        ],
+        "title": "AnalyticsProductDetail",
+        "type": "object"
+      },
+      "BatchResult": {
+        "properties": {
+          "window_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window From"
+          },
+          "window_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window To"
+          },
+          "expected_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Days"
+          },
+          "covered_days": {
+            "title": "Covered Days",
+            "type": "integer"
+          },
+          "sold": {
+            "$ref": "#/components/schemas/ObservedUnits"
+          },
+          "written": {
+            "$ref": "#/components/schemas/ObservedUnits"
+          },
+          "sold_out": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sold Out"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/Availability"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sold_through",
+                  "stockout_or_writeoff"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          }
+        },
+        "required": [
+          "window_from",
+          "window_to",
+          "expected_days",
+          "covered_days",
+          "sold",
+          "written",
+          "sold_out",
+          "availability",
+          "outcome"
+        ],
+        "title": "BatchResult",
+        "type": "object"
+      },
+      "OrderSkuDelivery": {
+        "properties": {
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "order_version": {
+            "title": "Order Version",
+            "type": "integer"
+          },
+          "delivery_date": {
+            "format": "date",
+            "title": "Delivery Date",
+            "type": "string"
+          },
+          "workshop_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workshop Id"
+          },
+          "fulfillment": {
+            "$ref": "#/components/schemas/Fulfillment"
+          },
+          "receipts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Receipt"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipts"
+          },
+          "delivery_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "order_id",
+          "order_version",
+          "delivery_date",
+          "workshop_id",
+          "fulfillment",
+          "receipts",
+          "delivery_result"
+        ],
+        "title": "OrderSkuDelivery",
+        "type": "object"
+      },
+      "Receipt": {
+        "properties": {
+          "receipt_id": {
+            "title": "Receipt Id",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          }
+        },
+        "required": [
+          "receipt_id",
+          "received_at",
+          "units"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "AnalyticsProductDeliveries": {
+        "properties": {
+          "branch_id": {
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "data_mode": {
+            "enum": [
+              "live",
+              "demo"
+            ],
+            "title": "Data Mode",
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/AnalyticsPeriod"
+          },
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderSkuDelivery"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "branch_id",
+          "branch_name",
+          "timezone",
+          "data_mode",
+          "period",
+          "sku",
+          "items",
+          "next_cursor"
+        ],
+        "title": "AnalyticsProductDeliveries",
+        "type": "object"
+      },
+      "RecommendationResult": {
+        "properties": {
+          "sold_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sold Units"
+          },
+          "written_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written Units"
+          },
+          "sold_out": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sold Out"
+          },
+          "stockout_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stockout Days"
+          },
+          "covered_days": {
+            "title": "Covered Days",
+            "type": "integer"
+          },
+          "expected_days": {
+            "title": "Expected Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sold_units",
+          "written_units",
+          "sold_out",
+          "stockout_days",
+          "covered_days",
+          "expected_days"
+        ],
+        "title": "RecommendationResult",
+        "type": "object"
+      },
+      "RecommendationRow": {
+        "properties": {
+          "sku": {
+            "title": "Sku",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "order_version": {
+            "title": "Order Version",
+            "type": "integer"
+          },
+          "calculation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calculation Id"
+          },
+          "delivery_date": {
+            "format": "date",
+            "title": "Delivery Date",
+            "type": "string"
+          },
+          "selected_option_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Option Units"
+          },
+          "model_recommended_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Recommended Units"
+          },
+          "recommended_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Units"
+          },
+          "ordered_units": {
+            "title": "Ordered Units",
+            "type": "integer"
+          },
+          "fulfillment": {
+            "$ref": "#/components/schemas/Fulfillment"
+          },
+          "delivery_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecommendationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "order_id",
+          "order_version",
+          "calculation_id",
+          "delivery_date",
+          "selected_option_units",
+          "model_recommended_units",
+          "recommended_units",
+          "ordered_units",
+          "fulfillment",
+          "delivery_result",
+          "result"
+        ],
+        "title": "RecommendationRow",
+        "type": "object"
+      },
+      "AnalyticsRecommendations": {
+        "properties": {
+          "branch_id": {
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "data_mode": {
+            "enum": [
+              "live",
+              "demo"
+            ],
+            "title": "Data Mode",
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/AnalyticsPeriod"
+          },
+          "scope": {
+            "enum": [
+              "manual",
+              "model",
+              "all"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "confirmed_orders": {
+            "title": "Confirmed Orders",
+            "type": "integer"
+          },
+          "confirmed_positions": {
+            "title": "Confirmed Positions",
+            "type": "integer"
+          },
+          "manual_comparable_positions": {
+            "title": "Manual Comparable Positions",
+            "type": "integer"
+          },
+          "changed_orders": {
+            "title": "Changed Orders",
+            "type": "integer"
+          },
+          "changed_positions": {
+            "title": "Changed Positions",
+            "type": "integer"
+          },
+          "model_comparable_positions": {
+            "title": "Model Comparable Positions",
+            "type": "integer"
+          },
+          "model_changed_orders": {
+            "title": "Model Changed Orders",
+            "type": "integer"
+          },
+          "model_changed_positions": {
+            "title": "Model Changed Positions",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecommendationRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "branch_id",
+          "branch_name",
+          "timezone",
+          "data_mode",
+          "period",
+          "scope",
+          "confirmed_orders",
+          "confirmed_positions",
+          "manual_comparable_positions",
+          "changed_orders",
+          "changed_positions",
+          "model_comparable_positions",
+          "model_changed_orders",
+          "model_changed_positions",
+          "items",
+          "next_cursor"
+        ],
+        "title": "AnalyticsRecommendations",
         "type": "object"
       }
     },

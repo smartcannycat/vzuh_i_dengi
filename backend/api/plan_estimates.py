@@ -58,7 +58,7 @@ class PlanEstimates:
         dish = self.dishes[sku]
         arrival = self.context["delivery_times_by_workshop"].get(dish["workshop"])
         return (
-            self.context["opening_stock"].get(sku) == 0
+            self.context["opening_stock"].get(sku) == dish.get("opening_stock_units", 0)
             and arrival is not None
             and (
                 arrival <= self.request["opens_at"]
