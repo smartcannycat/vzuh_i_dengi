@@ -1,0 +1,37 @@
+# Pilot branch profile: Tukhachevskogo, 31 (Vladivostok)
+branch_id: tukhachevskogo-31
+city_id: vladivostok
+timezone: Asia/Vladivostok
+store_format: market_hub
+opens_at: "10:00"
+markdown_at: "21:00"
+closes_at: "22:00"
+shelf_capacity_vol: null
+markdown_policy_mode: EFFECTIVE_MARKDOWN_PENALTY
+alpha_md: 0.35
+
+workshops:
+  TO_GO:
+    lead_time_days: 1
+    cut_off_time: "14:00"
+    pack_size: 1
+    min_order_value_mov_kopecks: 0
+    delivery_days_mask: 127
+  FACTORY:
+    lead_time_days: 1
+    cut_off_time: "14:00"
+    pack_size: 1
+    min_order_value_mov_kopecks: 0
+    delivery_days_mask: 127
+
+popular_sku_names:
+  - "Филадельфия Классик"
+  - "Калифорния Классик"
+  - "Набор Лайк"
+  - "Набор Дай Пять"
+  - "Набор Рэд Хот"
+  - "Сет Жара"
+  - "Сэндвич с курицей"
+  - "Сэндвич с креветками"
+  - "Салат Цезарь с курицей"
+  - "Суп Том Ям"

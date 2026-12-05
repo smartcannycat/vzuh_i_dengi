@@ -14,6 +14,13 @@
 - [Контракт с ML](architecture/CONTRACTS.md#прогноз-спроса) — что передаём, что получаем и как работаем без прогноза.
 - [Исходные данные одной точки](product/PILOT_DATA.md) — возможности и ограничения имеющихся выгрузок.
 
+### ML-микросервис автозаказа (`fresh-autoorder-service`)
+
+- [ТЗ микросервиса автозаказа](ml/FRESH_AUTOORDER_TZ.md) — требования, режимы уценки и 3 вариантов (`lean`/`balance`/`stock`), Фазы MVP/Scale и критерии приёмки.
+- [Описание реализации микросервиса](ml/FRESH_AUTOORDER_IMPLEMENTATION.md) — модули (DDD/DI), алгоритмы $W(h)$, `HiGHS MILP`, 20 сценариев, `Fallback` и план разработки.
+- [Датаконтракты и REST API](ml/FRESH_AUTOORDER_DATA_CONTRACTS.md) — схемы `vzuh-synth`, 6 DQ Gates, таблицы PostgreSQL и эндпоинты `/api/v1/*`.
+- [Подход к обучению модели](ml/MODEL_TRAINING_APPROACH.md) — практический гайд по `Quantile Grid GBDT + CQR`, FVA на `weak`/`base`/`strong` и анти-утечкам.
+
 ## Статус
 
 **Реализован** ежедневный подбор и сравнение трёх вариантов для филиала на одну дату поставки. [Модуль Python и тестовый пример](../backend/README.md) работают без внешних сервисов.

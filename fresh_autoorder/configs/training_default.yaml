@@ -1,0 +1,59 @@
+# Default ML training, CQR calibration, and MILP optimizer configuration
+quantiles_milp: [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95]
+quantiles_scenarios_20:
+  - 0.025
+  - 0.075
+  - 0.125
+  - 0.175
+  - 0.225
+  - 0.275
+  - 0.325
+  - 0.375
+  - 0.425
+  - 0.475
+  - 0.525
+  - 0.575
+  - 0.625
+  - 0.675
+  - 0.725
+  - 0.775
+  - 0.825
+  - 0.875
+  - 0.925
+  - 0.975
+
+uncensoring:
+  m_cap: 2.0
+  clean_weight: 1.0
+  late_stockout_weight: 0.8
+  early_stockout_weight: 0.45
+  late_stockout_wh_threshold: 0.70
+  max_delivery_delay_min: 120
+
+cqr:
+  window_days: 30
+  min_stratum_samples: 200
+  default_stratification: workshop_id
+
+milp:
+  timeout_sec: 3.0
+  guardrail_alert_pct: 0.40
+  guardrail_max_mult: 2.5
+
+lgbm_presets:
+  body:
+    num_leaves: 31
+    max_depth: 6
+    min_child_samples: 40
+    colsample_bytree: 0.80
+    subsample: 0.80
+    reg_lambda: 2.0
+    learning_rate: 0.03
+  tail:
+    num_leaves: 15
+    max_depth: 5
+    min_child_samples: 80
+    colsample_bytree: 0.75
+    subsample: 0.80
+    reg_lambda: 5.0
+    learning_rate: 0.03

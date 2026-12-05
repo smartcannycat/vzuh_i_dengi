@@ -1,0 +1,58 @@
+services:
+  ml-autoorder:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      ML_POSTGRES_HOST: ml-db
+      ML_POSTGRES_PORT: 5432
+      ML_POSTGRES_DB: ${ML_POSTGRES_DB:?Copy .env.example to .env}
+      ML_POSTGRES_USER: ${ML_POSTGRES_USER:?Copy .env.example to .env}
+      ML_POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:?Copy .env.example to .env}
+      ML_USE_POSTGRES: "true"
+      ML_BACKEND_CONTRACT: "v1_legacy"
+      ML_CONFIG_DIR: /app/configs
+      ML_DATA_DIR: /app/data
+      ML_ARTIFACTS_DIR: /app/artifacts/models
+      ML_FVA_DIR: /app/artifacts
+    depends_on:
+      ml-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/ready', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 8s
+    ports:
+      - "127.0.0.1:${ML_API_PORT:-8001}:8001"
+    volumes:
+      - ./alembic.ini:/app/alembic.ini:ro
+      - ./app:/app/app
+      - ./configs:/app/configs:ro
+      - ./tests:/app/tests:ro
+      - ./artifacts:/app/artifacts
+      - ../data:/app/data:ro
+
+  ml-db:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_DB: ${ML_POSTGRES_DB:?Copy .env.example to .env}
+      POSTGRES_USER: ${ML_POSTGRES_USER:?Copy .env.example to .env}
+      POSTGRES_PASSWORD: ${ML_POSTGRES_PASSWORD:?Copy .env.example to .env}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - ml_pgdata:/var/lib/postgresql/data
+
+volumes:
+  ml_pgdata:
