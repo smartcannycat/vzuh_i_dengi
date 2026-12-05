@@ -26,10 +26,21 @@ jobs:
         run: ./scripts/check-code all
       - name: Exercise Git hooks in a clean clone
         run: ./scripts/test-hooks
-      - name: Start stack on a fresh database
+      - name: Start stack and check the API image excludes env files
         run: |
           docker compose config --quiet
+          probe=$(mktemp -d backend/ci-image-check.XXXXXXXX)
+          trap 'rm -rf "$probe"' EXIT
+          mkdir "$probe/nested"
+          touch "$probe/control.txt" "$probe/.env.local" "$probe/nested/.env"
           docker compose up --build -d
+          image=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q api)")
+          # Inspect the built image without Compose's source bind mount.
+          docker run --rm --network none --entrypoint sh "$image" -ec '
+            test -f "$1/control.txt"
+            test ! -e "$1/.env.local"
+            test ! -e "$1/nested/.env"
+          ' sh "/app/$probe"
       - name: Type-check and build Vue
         run: |
           docker compose exec -T web bun --bun run typecheck
