@@ -1,14 +1,16 @@
+import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier
 from unittest import TestCase
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from backend.adapters.onec import OneCSimulator
+from backend.adapters.onec import KeyConflict, OneCSimulator
 from backend.jobs.onec import reconcile, send_once
 from backend.service.submissions import prepare_submissions
 from backend.tests.onec_example import LostReplySimulator, example_order
@@ -125,3 +127,59 @@ class OneCTests(TestCase):
             (result.status, result.error_code), ("unknown", "incomplete_reply")
         )
         self.assertIsNone(result.document_ref)
+
+    def test_locked_database_returns_unknown_until_lookup_recovers(self):
+        first = send_once(self.factory, self.adapter)
+        other = self.submissions["TO_GO"]
+        # Use an actual exclusive lock, but skip SQLite's five-second wait.
+        connect = partial(sqlite3.connect, timeout=0)
+        with (
+            closing(connect(self.path)) as blocker,
+            patch("backend.adapters.onec.sqlite3.connect", connect),
+        ):
+            blocker.execute("BEGIN EXCLUSIVE")
+            for result in (
+                send_once(other, self.adapter),
+                reconcile(self.factory, self.adapter),
+            ):
+                self.assertEqual(result.status, "unknown")
+                self.assertEqual(result.error_code, "lookup_unavailable")
+                self.assertIsNone(result.document_ref)
+        self.assertEqual(reconcile(self.factory, self.adapter), first)
+        self.assertEqual(reconcile(other, self.adapter).status, "unknown")
+        self.assertEqual(self.document_count(), 1)
+        self.assertEqual(
+            send_once(self.submissions["DEMO-THIRD"], self.adapter).status, "registered"
+        )
+
+    def test_version_and_every_quantity_must_be_integers_in_replies(self):
+        sub = self.submissions["TO_GO"]
+        sub = replace(sub, lines=(sub.lines[0], replace(sub.lines[1], quantity=1)))
+        document = self.adapter.create(sub)
+        for field in ("version", "quantity"):
+            for value in (True, 1.0):
+                with self.subTest(field=field, value=value):
+                    payload = sub.payload()
+                    target = payload if field == "version" else payload["lines"][1]
+                    target[field] = value
+                    adapter = Mock()
+                    adapter.create.return_value = adapter.find.return_value = replace(
+                        document, payload=payload
+                    )
+                    for operation in (send_once, reconcile):
+                        result = operation(sub, adapter)
+                        self.assertEqual(result.status, "failed")
+                        self.assertEqual(result.error_code, "key_conflict")
+                        self.assertIsNone(result.document_ref)
+
+    def test_replay_rejects_a_stored_document_with_an_invalid_version(self):
+        doc = self.adapter.create(self.factory)
+        payload = dict(doc.payload, version=True)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                "UPDATE demo_transfers SET payload = ? WHERE external_key = ?",
+                (json.dumps(payload), self.factory.external_key),
+            )
+        with self.assertRaises(KeyConflict):
+            self.adapter.create(self.factory)
+        self.assertEqual(self.document_count(), 1)

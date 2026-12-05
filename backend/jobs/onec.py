@@ -24,7 +24,7 @@ def _result(submission: Submission, doc: Document | None) -> DeliveryResult:
     workshop = submission.workshop_id
     if doc is None:
         return DeliveryResult(key, workshop, "unknown", error_code="unconfirmed")
-    if doc.payload != submission.payload():
+    if not doc.matches(submission.payload()):
         return DeliveryResult(key, workshop, "failed", error_code="key_conflict")
     if not all(
         isinstance(ref, str) and ref.strip()
