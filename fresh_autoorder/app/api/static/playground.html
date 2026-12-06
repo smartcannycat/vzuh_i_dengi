@@ -157,6 +157,7 @@
       background: #0b1120;
       margin-bottom: 14px;
     }
+    .controls + .notice { margin: 12px 0 0; }
     .hidden { display: none; }
   </style>
 </head>
@@ -186,7 +187,7 @@
             <input id="delivery-date" type="date" value="2026-03-08" min="2024-02-01" max="2026-12-31" required onchange="orderInputsChanged()" />
           </label>
           <label>Сценарий данных
-            <select id="scenario-select" onchange="orderInputsChanged()">
+            <select id="scenario-select" aria-describedby="scenario-status" onchange="orderInputsChanged(); renderScenarioAvailability()">
               <option value="base">base</option>
               <option value="weak">weak</option>
               <option value="strong">strong</option>
@@ -207,6 +208,7 @@
           </label>
           <button class="primary" onclick="calculateDay()">Рассчитать заказ</button>
         </div>
+        <div id="scenario-status" role="status"></div>
         <div class="presets">
           <button class="preset" onclick="setPreset('2026-02-20')">Масленица (20.02)</button>
           <button class="preset" onclick="setPreset('2026-03-08')">8 Марта (08.03)</button>
@@ -333,8 +335,20 @@
         document.getElementById('model-badge').textContent = summary
           ? `Модель: ${summary.champion_version || 'не найдена'}`
           : 'Не удалось загрузить сведения о модели';
+        renderScenarioAvailability();
         renderMetricsTab();
       });
+    }
+
+    function renderScenarioAvailability() {
+      const scenario = document.getElementById('scenario-select').value;
+      const available = summaryData?.available_scenarios;
+      const missing = Array.isArray(available) && !available.includes(scenario);
+      const status = document.getElementById('scenario-status');
+      status.classList.toggle('notice', missing);
+      status.textContent = missing
+        ? `Данные сценария «${scenario}» не найдены. Загрузите данные и обновите страницу.`
+        : '';
     }
 
     function esc(value) {
@@ -535,7 +549,6 @@
     }
 
     init();
-    calculateDay();
   </script>
 </body>
 </html>
