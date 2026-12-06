@@ -18,6 +18,7 @@ const props = defineProps<{
   api: AnalyticsApi
   branchId: string
   branchLabel?: string
+  branchTimezone?: string
   section: AnalyticsSection
   revision?: number
 }>()
@@ -125,6 +126,7 @@ onDeactivated(closeDialog)
       :key="`${branchId}/${revision ?? 0}`"
       :branch-id="branchId"
       :period="period"
+      :timezone="branchTimezone"
       class="panel chart-panel"
     />
     <AnalyticsFeedback

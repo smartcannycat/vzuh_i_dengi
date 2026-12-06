@@ -308,6 +308,64 @@ test('нули, отсутствующие суммы и отрицательн�
   expect(rows.items[0].profit_rub).toBeNull()
 })
 
+test('обзор скрывает неизвестные показатели и переключается с пустого рейтинга прибыли', async () => {
+  const vite = await createServer({
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    logLevel: 'error',
+  })
+  try {
+    const { default: PointOverview } = await vite.ssrLoadModule(
+      '/src/analytics/components/PointOverview.vue',
+    )
+    const leaders = {
+      ...overview.leaders,
+      revenue: [{ sku: 'a', name: 'Лидер по выручке', revenue_rub: '99.0000' }],
+    }
+    const report: AnalyticsOverview = {
+      ...overview,
+      financials: {
+        ...overview.financials!,
+        receipts: null,
+        average_check_rub: null,
+        profit_rub: null,
+        profit_estimated: false,
+        profit_covered_products: 0,
+        discount_rub: null,
+        discount_percent: null,
+        sold_above_99_units: null,
+      },
+      leaders: { ...leaders, profit: [] },
+    }
+    const html = await renderToString(h(PointOverview, { report, modelValue: 'profit' }))
+    for (const label of ['Чеки', 'Валовая прибыль', 'Скидки', 'Продано дороже 99 ₽']) {
+      expect(html).not.toContain(`<small>${label}</small>`)
+    }
+    expect(html).not.toContain('data-metric="profit"')
+    expect(html).toContain('data-metric="revenue" aria-pressed="true"')
+    expect(html).toContain('Лидер по выручке')
+    expect(html).toContain('Стоимость списаний')
+
+    const known = await renderToString(
+      h(PointOverview, {
+        report: {
+          ...overview,
+          financials: { ...overview.financials!, receipts: 0, average_check_rub: null },
+          leaders,
+        } satisfies AnalyticsOverview,
+        modelValue: 'profit',
+      }),
+    )
+    expect(known).toContain('<small>Чеки</small><strong>0</strong>')
+    expect(known).toMatch(/<small>Скидки<\/small><strong>0[^<]*₽/)
+    expect(known).toContain('<small>Продано дороже 99 ₽</small><strong>0 шт.</strong>')
+    expect(known).toContain('<small>Валовая прибыль</small>')
+    expect(known).toContain('data-metric="profit" aria-pressed="true"')
+  } finally {
+    await vite.close()
+  }
+})
+
 test('обзор и каталог подписывают нулевую выручку с частичным покрытием', async () => {
   const vite = await createServer({
     server: { middlewareMode: true, hmr: false, watch: null },
@@ -493,4 +551,75 @@ test('дробный прогноз допустим, дробный факт в
     code: 'invalid_response',
   })
   expect((await api.getProducts(context.branch_id)).items[0].sold_units).toBe(1.25)
+})
+
+test('таблица и карточка товара показывают выручку без порчи и раскрытий за период', async () => {
+  const vite = await createServer({
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    logLevel: 'error',
+  })
+  try {
+    const [{ default: ProductTable }, { default: ProductDetail }] = await Promise.all([
+      vite.ssrLoadModule('/src/analytics/components/ProductTable.vue'),
+      vite.ssrLoadModule('/src/analytics/components/ProductDetail.vue'),
+    ])
+    const table = await renderToString(
+      h(ProductTable, {
+        query: '',
+        sort: { column: 'revenue_rub', rankBy: 'revenue_rub', ascending: false },
+        report: {
+          ...products,
+          mode: 'financial',
+          items: [{ ...product, revenue_rub: '0.0000' }],
+        } satisfies AnalyticsProducts,
+      }),
+    )
+    expect(table).toContain('Выручка, ₽')
+    expect(table).toMatch(/<td>0\s*(?:<!---->)?<\/td>/)
+    expect(table).not.toContain('Порча, шт.')
+    expect(table).not.toContain('Прибыль, ₽')
+
+    const card = await renderToString(
+      h(ProductDetail, {
+        origin: 'products',
+        detail: {
+          ...detail,
+          daily_sales: [{ date: context.period.to, sold_units: 0 }],
+          financials: {
+            covered_days: 1,
+            revenue_rub: '0.0000',
+            discount_rub: null,
+            profit_rub: null,
+            profit_estimated: false,
+            written_units: 0,
+            spoiled_units: null,
+          },
+          writeoff_cost_rub: '0.0000',
+          delivery: {
+            date: context.period.to,
+            ordered_units: 0,
+            written_units: null,
+            sold_out: null,
+          },
+        } satisfies AnalyticsProductDetail,
+      }),
+    )
+    expect(card).toMatch(/Выручка<\/dt><dd[^>]*>0\s*₽/)
+    expect(card).toMatch(/Списано<\/dt><dd[^>]*>0 шт\./)
+    expect(card).toContain('Стоимость списаний')
+    expect(card).toContain('class="week-chart period-chart"')
+    expect(card).toContain('Заказано')
+    for (const label of [
+      'Скидки',
+      'Из них порча',
+      'Продажи по дням',
+      'Сверка за период',
+      '<details',
+    ]) {
+      expect(card).not.toContain(label)
+    }
+  } finally {
+    await vite.close()
+  }
 })

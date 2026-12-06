@@ -49,6 +49,9 @@ const availableBranches = computed(() => workspaceBranches(session.value, sectio
 const context = computed(() =>
   workspaceContext(session.value, branchId.value, orderId.value, section.value),
 )
+const selectedBranch = computed(() =>
+  availableBranches.value.find((branch) => branch.branch_id === context.value.branchId),
+)
 const needsBranch = computed(
   () => !context.value.branchId && (inAnalytics.value || !context.value.orderId),
 )
@@ -257,9 +260,8 @@ onBeforeUnmount(() => {
           :api="analyticsApi"
           :section="section"
           :branch-id="context.branchId"
-          :branch-label="
-            availableBranches.find((branch) => branch.branch_id === context.branchId)?.name
-          "
+          :branch-label="selectedBranch?.name"
+          :branch-timezone="selectedBranch?.timezone"
           :revision="revision"
           @context="analyticsDemoData = $event.demo"
           @navigate="navigateSection"

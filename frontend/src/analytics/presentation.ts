@@ -11,7 +11,6 @@ import type {
   ObservedUnits,
   SalesMix,
   SalesMixMetric,
-  WriteoffCategory,
 } from './types'
 
 export type ProductMetric =
@@ -158,60 +157,60 @@ export function recommendationOutcome(row: RecommendationRow) {
   }
 }
 
-export const writeoffLabels: Record<WriteoffCategory, string> = {
-  surplus: 'Излишки',
-  damage: 'Брак',
-  marketing: 'Маркетинг',
-  staff_meals: 'Питание сотрудников',
-  other: 'Прочие',
-  unclassified: 'Без категории',
-}
-
 export function observedUnits(value: ObservedUnits) {
   return units(value.units) + (value.coverage === 'partial' ? ' · частично' : '')
 }
 
 export function fulfillmentFacts(value: Fulfillment) {
   const statuses = {
-    unknown: 'Нет данных',
     open: 'Продолжается',
     closed: 'Закрыта',
     not_applicable: 'Не требуется',
   }
+  const {
+    ordered,
+    shipped,
+    received,
+    shortfall_units: shortfall,
+    reconciliation_status: status,
+  } = value
+  const amounts = [
+    { label: 'Заказано', amount: ordered },
+    { label: 'Отгружено', amount: shipped },
+    { label: 'Принято', amount: received },
+  ]
   return [
-    { label: 'Заказано', value: observedUnits(value.ordered) },
-    { label: 'Отгружено', value: observedUnits(value.shipped) },
-    { label: 'Принято', value: observedUnits(value.received) },
-    { label: 'Недопоставка', value: units(value.shortfall_units) },
-    ...(value.reconciliation_status
-      ? [{ label: 'Сверка приёмки', value: statuses[value.reconciliation_status] }]
+    ...amounts
+      .filter(({ amount }) => amount.units !== null)
+      .map(({ label, amount }) => ({ label, value: observedUnits(amount) })),
+    ...(shortfall === null ? [] : [{ label: 'Недопоставка', value: units(shortfall) }]),
+    ...(status && status !== 'unknown'
+      ? [{ label: 'Сверка приёмки', value: statuses[status] }]
       : []),
   ]
 }
 
 export function availabilityFacts(value: Availability) {
-  return [
-    { label: 'Дни с дефицитом', value: number(value.stockout_days) },
-    {
+  const {
+    stockout_days: days,
+    unavailable_minutes: unavailable,
+    observed_minutes: observed,
+    expected_minutes: expected,
+  } = value
+  const rows: { label: string; value: string }[] = []
+  if (days !== null) rows.push({ label: 'Дни с дефицитом', value: number(days) })
+  if (unavailable !== null)
+    rows.push({
       label: 'Часы отсутствия',
       value:
-        value.unavailable_minutes === null
-          ? 'Нет данных'
-          : number(value.unavailable_minutes / 60, 2) +
-            ' ч' +
-            (value.coverage === 'partial' ? ' · частично' : ''),
-    },
-    {
+        number(unavailable / 60, 2) + ' ч' + (value.coverage === 'partial' ? ' · частично' : ''),
+    })
+  if (observed !== null && expected !== null)
+    rows.push({
       label: 'Наблюдение наличия',
-      value:
-        value.observed_minutes === null || value.expected_minutes === null
-          ? 'Нет данных'
-          : number(value.observed_minutes / 60, 2) +
-            ' из ' +
-            number(value.expected_minutes / 60, 2) +
-            ' ч',
-    },
-  ]
+      value: number(observed / 60, 2) + ' из ' + number(expected / 60, 2) + ' ч',
+    })
+  return rows
 }
 
 const salesMixLabels: Record<SalesMixMetric, string> = {
@@ -223,11 +222,13 @@ const salesMixLabels: Record<SalesMixMetric, string> = {
 }
 
 export function salesMixFacts(value: SalesMix, period: AnalyticsPeriod) {
-  return (Object.keys(salesMixLabels) as SalesMixMetric[]).map((metric) => ({
-    label: salesMixLabels[metric],
-    value: units(value[metric]),
-    note: coverageNote(value.coverage?.[metric], period),
-  }))
+  return (Object.keys(salesMixLabels) as SalesMixMetric[])
+    .filter((metric) => value[metric] !== null)
+    .map((metric) => ({
+      label: salesMixLabels[metric],
+      value: units(value[metric]),
+      note: coverageNote(value.coverage?.[metric], period),
+    }))
 }
 
 export function deliveryOutcome(result: DeliveryResult | null) {

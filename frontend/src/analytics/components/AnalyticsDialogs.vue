@@ -8,16 +8,14 @@ import {
   reportNote,
   searchText,
   units,
-  writeoffLabels,
   type CatalogMetric,
   type DialogView,
 } from '../presentation'
-import {
-  writeoffCategories,
-  type AnalyticsApi,
-  type AnalyticsOverview,
-  type AnalyticsProductDetail,
-  type AnalyticsProducts,
+import type {
+  AnalyticsApi,
+  AnalyticsOverview,
+  AnalyticsProductDetail,
+  AnalyticsProducts,
 } from '../types'
 import AnalyticsFacts from './AnalyticsFacts.vue'
 import AnalyticsFeedback from './AnalyticsFeedback.vue'
@@ -65,6 +63,7 @@ const note = computed(() => {
 })
 const causes = computed(() =>
   [...(writeoffReport.value?.causes ?? [])]
+    .filter((cause) => (cause.units ?? 0) > 0 || Number(cause.cost_rub) > 0)
     .sort((a, b) => (b.units ?? -Infinity) - (a.units ?? -Infinity))
     .map((cause) => ({
       label: cause.name,
@@ -78,17 +77,6 @@ const total = computed(() => {
   return [written === null ? '' : units(written), cost === null ? '' : money(cost, 2)]
     .filter(Boolean)
     .join(' на ')
-})
-const categories = computed(() => {
-  const totals = writeoffReport.value?.writeoffs_by_category
-  return totals
-    ? writeoffCategories
-        .filter((category) => totals[category].units !== null || totals[category].cost_rub !== null)
-        .map((category) => ({
-          label: writeoffLabels[category],
-          value: units(totals[category].units) + ' · ' + money(totals[category].cost_rub, 2),
-        }))
-    : []
 })
 const metric = ref<CatalogMetric>('revenue_rub')
 const query = ref('')
@@ -152,10 +140,6 @@ function backToCatalog() {
         }}
       </p>
       <AnalyticsNotice v-if="total">Итого за период: {{ total }}.</AnalyticsNotice>
-      <details v-if="categories.length">
-        <summary>Списания по категориям</summary>
-        <AnalyticsFacts :rows="categories" />
-      </details>
     </template>
     <template v-else-if="view.kind === 'spoilage' && signal">
       <AnalyticsFacts

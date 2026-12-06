@@ -60,21 +60,21 @@
 
 .recommendation-review > header, .product-sales > header { padding: 16px 20px; }
 .recommendation-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-.recommendation-table { overflow: auto; }
+.recommendation-table, .product-sales-table { overflow: auto; }
 .recommendation-table table { width: 100%; min-width: 660px; border-collapse: collapse; font-size: 14px; }
-.recommendation-table :is(th,td) { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.recommendation-table :is(th,td) { text-align: left; padding: 5px 12px; border-bottom: 1px solid var(--line); }
 .recommendation-table thead th { background: var(--canvas); border-top: 1px solid var(--line); color: var(--muted); font-weight: 500; }
 .recommendation-table :is(th,td):first-child { padding-left: 20px; white-space: nowrap; }
 .recommendation-table tr > :nth-child(n+3):nth-child(-n+5) { text-align: right; }
 .recommendation-table tbody th { font-weight: 500; overflow-wrap: anywhere; }
-.recommendation-table tbody small { display: block; margin-top: 4px; }
+.recommendation-table tbody small { display: block; margin-top: 2px; }
 .recommendation-table small.recommendation-outcome, .recommendation-legend small { display: flex; align-items: center; gap: 6px; }
 
 .kpi-grid, .signal-grid, .analysis-grid {
   display: grid;
   gap: 16px;
 }
-.kpi-grid { grid-template-columns: repeat(6,minmax(144px,1fr)); gap: 12px; overflow-x: auto; }
+.kpi-grid { grid-auto-flow: column; grid-auto-columns: minmax(144px,1fr); gap: 12px; overflow-x: auto; }
 .analysis-grid { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); align-items: start; }
 .analysis-grid, .point-days { margin-top: 16px; }
 .kpi { display: grid; align-content: start; gap: 4px; padding: 12px; }
@@ -99,14 +99,13 @@
 .sales-forecast { --sales-color: var(--chart-forecast); }
 .sales-leaders .segment { gap: 12px; }
 .product-sales-search { display: grid; gap: 4px; }
-.product-sales-table { max-height: 55vh; overflow: auto; }
 .product-sales-table table { width: 100%; min-width: 760px; border-collapse: separate; border-spacing: 0; font-size: 14px; }
 .product-period-table table { min-width: 0; }
-.product-sales-table :is(th,td) { text-align: right; padding: 10px 12px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.product-sales-table :is(th,td) { text-align: right; padding: 5px 12px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .product-sales-table :is(th,td):nth-child(2) { text-align: left; }
-.product-sales-table thead th { position: sticky; top: 0; background: var(--canvas); border-top: 1px solid var(--line); color: var(--muted); font-weight: 500; white-space: nowrap; }
+.product-sales-table thead th { background: var(--canvas); border-top: 1px solid var(--line); color: var(--muted); font-weight: 500; white-space: nowrap; }
 .product-sales-table th:has(> [data-product-sort]) { padding: 0; }
-.product-sales-table [data-product-sort] { display: flex; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; padding: 10px 12px; }
+.product-sales-table [data-product-sort] { display: flex; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; padding: 5px 12px; }
 .analytics-page .product-sales-table [data-product-sort]:focus-visible { outline-offset: -2px; }
 .product-sales-table th[aria-sort] { color: var(--ink); }
 .product-sales-table .sort-arrow { width: 1em; text-align: center; }
@@ -119,7 +118,7 @@
 .product-sales-table button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .rank-chart { margin: 12px 0; }
 .rank-chart > div { padding: 8px 0; }
-.rank-label, .facts > div {
+.rank-label {
   display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
 }
 .rank-label button { text-align: left; }
@@ -145,11 +144,6 @@
 .empty { padding: 24px; text-align: center; }
 .empty p { margin: 8px 0; }
 .notice { display: flex; align-items: start; gap: 8px; padding: 12px; background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 14px; }
-
-.facts { margin-block: 8px; }
-.facts > div { border-bottom: 1px solid var(--line); padding: 8px 0; font-size: 14px; }
-.facts dt { color: var(--muted); }
-.facts dd { text-align: right; font-weight: 550; }
 
 .analytics-modal .dialog-head { align-items: start; }
 .analytics-modal .icon-button { width: 36px; }

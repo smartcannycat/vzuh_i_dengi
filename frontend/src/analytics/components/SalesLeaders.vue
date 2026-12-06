@@ -12,9 +12,17 @@ const props = defineProps<{
 }>()
 const metric = defineModel<LeaderMetric>({ required: true })
 defineEmits<{ product: [sku: string, name: string] }>()
-const metrics = { sold: 'Шт.', revenue: '₽ Выручка', profit: '₽ Прибыль' }
+const metrics = computed(() => ({
+  sold: 'Шт.',
+  revenue: '₽ Выручка',
+  ...(props.leaders.profit.length > 0 ? { profit: '₽ Прибыль' } : {}),
+}))
+const activeMetric = computed<LeaderMetric>(() => {
+  if (props.soldOnly) return 'sold'
+  return metric.value in metrics.value ? metric.value : 'revenue'
+})
 const entries = computed(() => {
-  switch (metric.value) {
+  switch (activeMetric.value) {
     case 'sold':
       return props.leaders.sold.map((row) => ({
         ...row,
@@ -54,14 +62,14 @@ function bar(value: number) {
           :key="key"
           type="button"
           :data-metric="key"
-          :aria-pressed="metric === key"
+          :aria-pressed="activeMetric === key"
           @click="metric = key"
         >
           {{ label }}
         </button>
       </div>
     </div>
-    <p v-if="metric === 'profit' && scope" class="panel-desc">{{ scope }}</p>
+    <p v-if="activeMetric === 'profit' && scope" class="panel-desc">{{ scope }}</p>
     <div v-if="entries.length" class="rank-chart">
       <div v-for="entry in entries" :key="entry.sku">
         <div class="rank-label">

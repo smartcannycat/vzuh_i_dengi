@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test'
+import { createServer } from 'vite'
+import { h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { money } from '../src/orders/format'
 import {
   recommendationOutcome,
@@ -6,7 +9,73 @@ import {
   sortedProducts,
   type ProductSort,
 } from '../src/analytics/presentation'
-import type { AnalyticsProduct, RecommendationRow } from '../src/analytics/types'
+import type {
+  AnalyticsOverview,
+  AnalyticsProduct,
+  AnalyticsRecommendations,
+  RecommendationRow,
+} from '../src/analytics/types'
+
+test('рекомендации показывают результат поставки только при наличии факта', async () => {
+  const vite = await createServer({
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    logLevel: 'error',
+  })
+  try {
+    const { default: Report } = await vite.ssrLoadModule(
+      '/src/analytics/components/RecommendationReport.vue',
+    )
+    const day = '2026-03-01'
+    const report: AnalyticsRecommendations = {
+      branch_id: 'demo',
+      branch_name: 'Точка',
+      data_mode: 'demo',
+      timezone: 'Asia/Vladivostok',
+      period: { from: day, to: day },
+      confirmed_orders: 1,
+      changed_orders: 1,
+      changed_positions: 1,
+      next_cursor: null,
+      items: [],
+    }
+    const row: RecommendationRow = {
+      sku: 'roll',
+      name: 'Ролл',
+      order_id: 'order-1',
+      delivery_date: day,
+      ordered_units: 5,
+      recommended_units: 0,
+      result: null,
+    }
+    const render = (items: RecommendationRow[]) =>
+      renderToString(
+        h(Report, { report: { ...report, items }, moreLoading: false, moreError: null }),
+      )
+
+    const missing = await render([row])
+    expect(missing).toContain('Рекомендация, шт.')
+    expect(missing).toMatch(/<td>0\s/)
+    expect(missing).not.toContain('Результат поставки')
+    const known = await render([
+      {
+        ...row,
+        result: {
+          covered_days: 1,
+          expected_days: 1,
+          sold_units: 0,
+          written_units: 5,
+          sold_out: false,
+          stockout_days: 0,
+        },
+      },
+    ])
+    expect(known).toContain('Результат поставки')
+    expect(known).toContain('Продано 0 шт.')
+  } finally {
+    await vite.close()
+  }
+})
 
 function product(sku: string, profit: string | null): AnalyticsProduct {
   return {
@@ -106,4 +175,69 @@ test('результат поставки отличает подтверждё�
       },
     }),
   ).toEqual({ tone: 'red', text: 'Дефицит · 1 дн. · Списано 2 шт.' })
+})
+
+test('диалог списаний показывает только причины с ненулевым количеством или стоимостью', async () => {
+  const vite = await createServer({
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    logLevel: 'error',
+  })
+  try {
+    const { default: Dialogs } = await vite.ssrLoadModule(
+      '/src/analytics/components/AnalyticsDialogs.vue',
+    )
+    const empty = { units: 0, cost_rub: '0.0000' }
+    const coverage = { covered_days: 1, complete_days: 1 }
+    const series = { total_units: null, covered_days: 0, buckets: [] }
+    const overview: AnalyticsOverview = {
+      branch_id: 'demo',
+      branch_name: 'Точка',
+      data_mode: 'demo',
+      timezone: 'Asia/Vladivostok',
+      period: { from: '2026-06-07', to: '2026-06-07' },
+      financials: null,
+      actual: series,
+      forecast: series,
+      leaders: { sold: [], revenue: [], profit: [] },
+      writeoffs: {
+        written_units: 2,
+        writeoff_cost_rub: '15.0000',
+        causes: [
+          { name: 'Брак', ...empty },
+          { name: 'Питание сотрудников', units: null, cost_rub: null },
+          { name: 'Излишки', units: 2, cost_rub: '0.0000' },
+          { name: 'Недостача', units: null, cost_rub: '15.0000' },
+        ],
+        writeoffs_by_category: {
+          surplus: { units: 2, cost_rub: '0.0000' },
+          damage: empty,
+          marketing: empty,
+          staff_meals: empty,
+          other: { units: null, cost_rub: '15.0000' },
+          unclassified: empty,
+        },
+        coverage: { written_units: coverage, writeoff_cost_rub: coverage },
+        spoilage_signal: null,
+      },
+    }
+    const html = await renderToString(
+      h(Dialogs, {
+        view: { kind: 'causes' },
+        overview,
+        products: null,
+        productsError: '',
+        detail: null,
+        detailError: '',
+      }),
+    )
+    expect(html).toContain('Излишки')
+    expect(html).toContain('Недостача')
+    expect(html).toContain('Итого за период')
+    expect(html).not.toContain('Брак')
+    expect(html).not.toContain('Питание сотрудников')
+    expect(html).not.toContain('Списания по категориям')
+  } finally {
+    await vite.close()
+  }
 })

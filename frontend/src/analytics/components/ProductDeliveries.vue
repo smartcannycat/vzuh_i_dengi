@@ -58,8 +58,10 @@ async function load() {
     <p v-if="data && !data.items.length" class="muted">За период поставок нет.</p>
     <details v-for="row in data?.items" :key="row.order_id">
       <summary>
-        {{ formattedDate(row.delivery_date, 'numeric') }} · принято
-        {{ observedUnits(row.fulfillment.received) }}
+        {{ formattedDate(row.delivery_date, 'numeric') }}
+        <template v-if="row.fulfillment.received.units !== null">
+          · принято {{ observedUnits(row.fulfillment.received) }}
+        </template>
       </summary>
       <AnalyticsFacts :rows="fulfillmentFacts(row.fulfillment)" />
       <template v-if="row.delivery_result">
@@ -68,19 +70,22 @@ async function load() {
         </p>
         <AnalyticsFacts
           :rows="[
-            { label: 'Продано', value: observedUnits(row.delivery_result.sold) },
-            { label: 'Списано', value: observedUnits(row.delivery_result.written) },
+            ...[
+              { label: 'Продано', amount: row.delivery_result.sold },
+              { label: 'Списано', amount: row.delivery_result.written },
+            ].flatMap(({ label, amount }) =>
+              amount.units === null ? [] : [{ label, value: observedUnits(amount) }],
+            ),
             ...availabilityFacts(row.delivery_result.availability),
           ]"
         />
       </template>
-      <p v-else class="muted">Нет данных о реализации.</p>
       <ul v-if="row.receipts?.length" aria-label="Приёмки">
         <li v-for="receipt in row.receipts" :key="receipt.receipt_id">
           <time :datetime="receipt.received_at">{{
             new Date(receipt.received_at).toLocaleString('ru-RU', { timeZone: detail.timezone })
           }}</time>
-          · {{ units(receipt.units) }}
+          <template v-if="receipt.units !== null"> · {{ units(receipt.units) }}</template>
         </li>
       </ul>
     </details>

@@ -15,8 +15,6 @@ const columns: { key: SortColumn | 'name'; label: string }[] = [
   { key: 'name', label: 'Товар' },
   { key: 'revenue_rub', label: 'Выручка, ₽' },
   { key: 'change_percent', label: 'К предыдущему периоду' },
-  { key: 'spoiled_units', label: 'Порча, шт.' },
-  { key: 'profit_rub', label: 'Прибыль, ₽' },
 ]
 const financial = computed(() => props.report.mode === 'financial')
 const ranked = computed(() =>
@@ -120,26 +118,6 @@ function sortBy(key: SortColumn) {
                     : signed(Math.round(item.change_percent), 0) + '%'
                 }}
               </td>
-              <td>
-                {{ item.spoiled_units === null ? 'Нет данных' : number(item.spoiled_units) }}
-                <AnalyticsCoverage
-                  v-if="item.spoiled_units !== null"
-                  :coverage="item.coverage?.spoiled_units"
-                  :period="report.period"
-                />
-              </td>
-              <td>
-                {{
-                  item.profit_rub === null
-                    ? 'Нет данных'
-                    : (item.profit_estimated ? '≈ ' : '') + number(roundedRubles(item.profit_rub))
-                }}
-                <AnalyticsCoverage
-                  v-if="item.profit_rub !== null"
-                  :coverage="item.coverage?.profit_rub"
-                  :period="report.period"
-                />
-              </td>
             </template>
             <td v-else>
               {{ number(item.sold_units) }}
@@ -151,7 +129,7 @@ function sortBy(key: SortColumn) {
             </td>
           </tr>
           <tr v-if="!matches.length">
-            <td :colspan="financial ? 6 : 3" class="empty">
+            <td :colspan="financial ? columns.length : 3" class="empty">
               {{
                 financial || props.report.items.length
                   ? 'Товаров по запросу нет'

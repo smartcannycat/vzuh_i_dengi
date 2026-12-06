@@ -30,13 +30,13 @@ const rows = computed(() =>
     return {
       item,
       base,
-      difference: base == null ? 'Нет данных' : signed(item.ordered_units - base),
+      difference: base == null ? '' : signed(item.ordered_units - base),
       sold: item.delivery_result
         ? item.delivery_result.sold.units === null
-          ? 'Нет данных'
+          ? ''
           : 'Продано ' + observedUnits(item.delivery_result.sold)
         : item.result?.sold_units == null
-          ? 'Нет данных'
+          ? ''
           : 'Продано ' + units(item.result.sold_units),
       outcome: recommendationOutcome({ ...item, recommended_units: base ?? null }),
       coverage:
@@ -45,6 +45,14 @@ const rows = computed(() =>
           : '',
     }
   }),
+)
+const hasBaseline = computed(() =>
+  rows.value.some(
+    ({ base, item }) => base != null || (all.value && item.model_recommended_units != null),
+  ),
+)
+const hasResult = computed(() =>
+  rows.value.some(({ sold, outcome, coverage }) => sold || outcome || coverage),
 )
 </script>
 
@@ -70,7 +78,12 @@ const rows = computed(() =>
           Позиций в подтверждённых заявках · {{ number(report.confirmed_positions) }}
         </p>
       </div>
-      <div class="recommendation-legend" role="group" aria-label="Легенда светофора">
+      <div
+        v-if="rows.some(({ outcome }) => outcome)"
+        class="recommendation-legend"
+        role="group"
+        aria-label="Легенда светофора"
+      >
         <small v-for="entry in legend" :key="entry.tone" class="recommendation-outcome"
           ><span
             class="traffic-light"
@@ -92,10 +105,10 @@ const rows = computed(() =>
           <tr>
             <th scope="col">Дата поставки</th>
             <th scope="col">Товар</th>
-            <th scope="col">Рекомендация, шт.</th>
+            <th v-if="hasBaseline" scope="col">Рекомендация, шт.</th>
             <th scope="col">Заказано, шт.</th>
-            <th scope="col">Разница, шт.</th>
-            <th scope="col">Результат поставки</th>
+            <th v-if="hasBaseline" scope="col">Разница, шт.</th>
+            <th v-if="hasResult" scope="col">Результат поставки</th>
           </tr>
         </thead>
         <tbody>
@@ -109,20 +122,20 @@ const rows = computed(() =>
               }}</time>
             </td>
             <th scope="row">{{ item.name }}</th>
-            <td>
-              {{ number(base) }}
+            <td v-if="hasBaseline">
+              {{ base == null ? '' : number(base) }}
               <small v-if="all && item.model_recommended_units != null">
                 Модель · {{ number(item.model_recommended_units) }}
               </small>
             </td>
             <td>{{ number(item.ordered_units) }}</td>
-            <td>
+            <td v-if="hasBaseline">
               {{ difference }}
               <small v-if="all && item.model_recommended_units != null">
                 К модели · {{ signed(item.ordered_units - item.model_recommended_units) }}
               </small>
             </td>
-            <td>
+            <td v-if="hasResult">
               {{ sold }}
               <small v-if="outcome" class="recommendation-outcome"
                 ><span

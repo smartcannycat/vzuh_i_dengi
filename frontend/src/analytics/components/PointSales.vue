@@ -1,13 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { AnalyticsOverview } from '../types'
-import {
-  availabilityFacts,
-  formattedDate,
-  fulfillmentFacts,
-  salesMixFacts,
-  units,
-} from '../presentation'
+import { availabilityFacts, fulfillmentFacts, salesMixFacts, units } from '../presentation'
 import { salesScale } from '../salesScale'
 import { number } from '../../orders/format'
 import AnalyticsFacts from './AnalyticsFacts.vue'
@@ -21,22 +15,15 @@ const scale = computed(() =>
     ),
   ),
 )
-const showMix = computed(() => {
-  const { sales_mix: mix } = props.report
-  return !!mix && Object.values(mix).some((value) => typeof value === 'number')
-})
-const showFulfillment = computed(() => {
-  const { fulfillment } = props.report
-  return (
-    !!fulfillment &&
-    [fulfillment.ordered, fulfillment.shipped, fulfillment.received].some(
-      ({ units }) => units !== null,
-    )
-  )
-})
+const mix = computed(() =>
+  props.report.sales_mix ? salesMixFacts(props.report.sales_mix, props.report.period) : [],
+)
+const fulfillment = computed(() =>
+  props.report.fulfillment ? fulfillmentFacts(props.report.fulfillment) : [],
+)
 const availability = computed(() => {
   const value = props.report.popular_availability
-  return value?.coverage !== 'none' ? value : undefined
+  return value && value.coverage !== 'none' ? availabilityFacts(value) : []
 })
 </script>
 
@@ -64,15 +51,6 @@ const availability = computed(() => {
           :detailed="detailed"
         />
       </div>
-      <details v-if="detailed && report.daily_actual?.length">
-        <summary>Фактические продажи по дням</summary>
-        <ul>
-          <li v-for="day in report.daily_actual" :key="day.date">
-            {{ formattedDate(day.date, 'numeric') }} · {{ units(day.sold_units, 1)
-            }}{{ day.coverage === 'partial' ? ' · частично' : '' }}
-          </li>
-        </ul>
-      </details>
     </template>
     <p v-else class="panel-desc">Нет дневных данных о продажах за выбранный период.</p>
     <p v-if="detailed && report.forecast_comparison?.comparable_days" class="panel-desc">
@@ -93,36 +71,18 @@ const availability = computed(() => {
           :detailed="detailed"
         />
       </div>
-      <details v-if="detailed && report.forecast_sources?.length">
-        <summary>Сохранённые прогнозы</summary>
-        <ul>
-          <li v-for="entry in report.forecast_sources" :key="entry.date">
-            {{ formattedDate(entry.date, 'numeric') }} · {{ units(entry.sold_units, 1) }} ·
-            опубликован
-            <time :datetime="entry.issued_at">{{
-              new Date(entry.issued_at).toLocaleString('ru-RU', { timeZone: report.timezone })
-            }}</time>
-          </li>
-        </ul>
-      </details>
     </template>
   </section>
   <section
-    v-if="detailed && (showMix || showFulfillment || availability)"
+    v-if="detailed && (mix.length || fulfillment.length || availability.length)"
     class="panel chart-panel point-days"
   >
     <h2>Продажи, поставки и наличие</h2>
-    <AnalyticsFacts
-      v-if="showMix && report.sales_mix"
-      :rows="salesMixFacts(report.sales_mix, report.period)"
-    />
-    <AnalyticsFacts
-      v-if="showFulfillment && report.fulfillment"
-      :rows="fulfillmentFacts(report.fulfillment)"
-    />
-    <div v-if="availability">
+    <AnalyticsFacts v-if="mix.length" :rows="mix" />
+    <AnalyticsFacts v-if="fulfillment.length" :rows="fulfillment" />
+    <div v-if="availability.length">
       <h3>Наличие ходовых товаров</h3>
-      <AnalyticsFacts :rows="availabilityFacts(availability)" />
+      <AnalyticsFacts :rows="availability" />
     </div>
   </section>
 </template>
