@@ -8,7 +8,6 @@ import { useOrderStatusPolling } from './useOrderStatusPolling'
 import type { ComparisonPeriod } from './types'
 import ForecastOptions from './components/ForecastOptions.vue'
 import OrderItems from './components/OrderItems.vue'
-import DemandFactors from './components/DemandFactors.vue'
 import OrderDates from './components/OrderDates.vue'
 import OrderReview from './components/OrderReview.vue'
 import AppDialog from '../ui/AppDialog.vue'
@@ -57,7 +56,6 @@ const {
   setQuantity,
   setStock,
   recalculateStock,
-  addDemandFactor,
   saveBeforeNavigation,
   discardConflict,
   keepChanges,
@@ -371,36 +369,23 @@ function resolveChange(resolve: () => void) {
         @select="changeOption"
         @workshop="items?.filterWorkshop($event)"
       />
-      <div
+      <OrderItems
         v-if="plan.snapshotAvailable || order.lines.length"
-        :class="{ workspace: plan.snapshotAvailable }"
-      >
-        <OrderItems
-          ref="items"
-          :key="plan.deliveryDate"
-          v-model:period-days="periodDays"
-          :plan="plan"
-          :pending="plan.snapshotAvailable ? pending : {}"
-          :pending-stock="pendingStock"
-          :invalid-skus="invalidSkus"
-          :invalid-stock-skus="invalidStockSkus"
-          :recommendations="recommended?.quantities"
-          :option-quantities="selected?.quantities"
-          :locked="locked || !canEdit || !selected"
-          @quantity="setQuantity"
-          @stock="setStock"
-          @recalculate="recalculateStock"
-        />
-        <DemandFactors
-          v-if="plan.snapshotAvailable"
-          :key="order.id"
-          :conflict="!!conflict"
-          :plan="plan"
-          :disabled="locked || !canEdit || order.status === 'confirmed'"
-          :error="error"
-          :add-factor="!readOnly && plan.canEdit === true ? addDemandFactor : undefined"
-        />
-      </div>
+        ref="items"
+        :key="plan.deliveryDate"
+        v-model:period-days="periodDays"
+        :plan="plan"
+        :pending="plan.snapshotAvailable ? pending : {}"
+        :pending-stock="pendingStock"
+        :invalid-skus="invalidSkus"
+        :invalid-stock-skus="invalidStockSkus"
+        :recommendations="recommended?.quantities"
+        :option-quantities="selected?.quantities"
+        :locked="locked || !canEdit || !selected"
+        @quantity="setQuantity"
+        @stock="setStock"
+        @recalculate="recalculateStock"
+      />
       <OrderReview
         v-if="review"
         v-model:reasons="reasons"
