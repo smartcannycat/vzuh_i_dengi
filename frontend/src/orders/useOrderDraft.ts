@@ -51,18 +51,24 @@ export function useOrderDraft(order: Readonly<Ref<OrderSnapshot | undefined>>) {
       parsed !== null &&
       Object.hasOwn(snapshot.quantities, sku) &&
       parsed === snapshot.quantities[sku]
-    )
-      delete pending.value[sku]
-    else pending.value = { ...pending.value, [sku]: value }
+    ) {
+      const { [sku]: _, ...rest } = pending.value
+      pending.value = rest
+    } else {
+      pending.value = { ...pending.value, [sku]: value }
+    }
   }
 
   function setStock(sku: string, value: string | null) {
     const line = order.value?.lines.find((line) => line.sku === sku)
     if (!line?.canEditStock) return
     const parsed = value === null ? null : quantityInput(value)
-    if ((value === null || parsed !== null) && parsed === line.stockOverride)
-      delete pendingStock.value[sku]
-    else pendingStock.value = { ...pendingStock.value, [sku]: value }
+    if ((value === null || parsed !== null) && parsed === line.stockOverride) {
+      const { [sku]: _, ...rest } = pendingStock.value
+      pendingStock.value = rest
+    } else {
+      pendingStock.value = { ...pendingStock.value, [sku]: value }
+    }
   }
 
   function inputs() {

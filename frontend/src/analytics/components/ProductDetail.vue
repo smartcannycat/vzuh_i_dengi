@@ -99,7 +99,7 @@ const availability = computed(() => {
 <template>
   <template v-if="financials">
     <AnalyticsNotice v-if="origin !== 'products'">{{
-      reportNote(financials.covered_days, detail.period, detail.data_mode === 'demo')
+      reportNote(financials.covered_days, detail.period, false)
     }}</AnalyticsNotice>
     <h3>Продажи</h3>
     <AnalyticsFacts :rows="sales" />
@@ -113,7 +113,6 @@ const availability = computed(() => {
       {{ financials ? 'Продажи по дням, шт.' : `Продажи за ${periodLabel(detail.period)}, шт.` }}
     </h3>
     <SalesChart :period="detail.period" :series="detail.history" caption="" />
-    <p v-if="!financials && detail.data_mode === 'demo'" class="panel-desc">Демо-история</p>
   </section>
   <p v-else-if="!financials" class="panel-desc">Нет данных о продажах за выбранный период.</p>
   <details v-if="detail.daily_sales?.length">

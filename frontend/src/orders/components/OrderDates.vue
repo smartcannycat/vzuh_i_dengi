@@ -3,7 +3,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { ApiError } from '../../api/http'
 import { date } from '../format'
 import type { OrderDateList, ReadOrderDates } from '../types'
-import AppDialog from '../../ui/AppDialog.vue'
+import AppDrawer from '../../ui/AppDrawer.vue'
 import AppIcon from '../../ui/AppIcon.vue'
 
 const props = defineProps<{
@@ -73,18 +73,25 @@ function select(id: string) {
 <template>
   <button
     type="button"
-    class="text-button date-control"
+    class="context-chip date-control"
     :disabled="disabled"
     :aria-label="deliveryLabel ? 'Выбрать дату поставки, ' + deliveryLabel : undefined"
     aria-haspopup="dialog"
     @click="show"
   >
-    <AppIcon name="calendar" />
+    <AppIcon name="calendar" :size="14" />
     <time v-if="deliveryDate" :datetime="deliveryDate">{{ deliveryLabel }}</time>
     <span v-else>Выбрать дату</span>
-    <AppIcon name="chevron-down" />
+    <AppIcon name="chevron-down" :size="14" />
   </button>
-  <AppDialog v-if="open" id="order-dates" title="Заявки по датам поставки" @close="open = false">
+  <AppDrawer
+    v-if="open"
+    id="order-dates"
+    title="Заявки по датам поставки"
+    subtitle="Переключитесь на черновик или подтверждённый заказ другой даты."
+    close-on-backdrop
+    @close="open = false"
+  >
     <form class="factor-form" @submit.prevent="load()">
       <label>
         С
@@ -94,35 +101,40 @@ function select(id: string) {
         По
         <input v-model="to" type="date" :min="from || undefined" :disabled="loading" required />
       </label>
-      <button type="submit" class="button" :disabled="loading">Показать заявки</button>
+      <button type="submit" class="button factor-wide" :disabled="loading">Показать заявки</button>
     </form>
-    <p v-if="loading" role="status">Загружаем заявки…</p>
-    <p v-if="error" class="critical" role="alert">
+    <p v-if="loading" class="muted drawer-state" role="status">Загружаем заявки…</p>
+    <p v-if="error" class="critical drawer-state" role="alert">
       {{ error }} <button type="button" class="text-button" @click="load()">Повторить</button>
     </p>
-    <p v-if="results && !results.items.length" class="muted">За период заявок нет.</p>
-    <ul v-if="results?.items.length">
+    <p v-if="results && !results.items.length" class="muted drawer-state">За период заявок нет.</p>
+    <ul v-if="results?.items.length" class="date-list">
       <li v-for="entry in results.items" :key="entry.order_id">
         <button
           type="button"
-          class="text-button"
+          class="date-row"
           :disabled="loading || entry.order_id === orderId"
           :aria-current="entry.order_id === orderId ? 'date' : undefined"
           @click="select(entry.order_id)"
         >
-          <time :datetime="entry.delivery_date">{{ date(entry.delivery_date) }}</time> ·
-          {{ entry.status === 'confirmed' ? 'Подтверждена' : 'Черновик' }}
+          <time :datetime="entry.delivery_date">{{ date(entry.delivery_date) }}</time>
+          <span
+            class="badge-pill"
+            :class="entry.status === 'confirmed' ? 'badge-pill--resolved' : 'badge-pill--neutral'"
+          >
+            {{ entry.status === 'confirmed' ? 'Подтверждена' : 'Черновик' }}
+          </span>
         </button>
       </li>
     </ul>
     <button
       v-if="results?.next_cursor"
       type="button"
-      class="button"
+      class="button secondary drawer-more"
       :disabled="loading"
       @click="load(true)"
     >
-      Показать ещё
+      {{ loading ? 'Загружаем…' : 'Показать ещё' }}
     </button>
-  </AppDialog>
+  </AppDrawer>
 </template>

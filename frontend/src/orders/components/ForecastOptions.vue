@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { onClickOutside } from '@vueuse/core'
+import { computed, useId, useTemplateRef } from 'vue'
 import { dateRange, itemCount, money, number, roundedRubles, signed } from '../format'
 import { submissionWindowState, useSubmissionClock } from '../submissionWindows'
 import type { ComparisonPeriod, OrderPlan, Quantities } from '../types'
 import { workshopName, workshopTotals } from '../workshops'
+import AppIcon from '../../ui/AppIcon.vue'
 
 const props = defineProps<{
   plan: OrderPlan
@@ -13,11 +15,16 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ select: [id: string]; workshop: [id: string | null] }>()
 const windowLabelId = useId()
+const potentialDetails = useTemplateRef<HTMLDetailsElement>('potentialDetails')
+onClickOutside(potentialDetails, () => {
+  if (potentialDetails.value) potentialDetails.value.open = false
+})
 const now = useSubmissionClock(() => props.plan.submissionWindows)
 
 const totals = computed(() =>
   workshopTotals(props.plan.order.lines, props.quantities, props.period),
 )
+const hasBaseline = computed(() => totals.value.some(([, value]) => value.base !== null))
 const sum = computed(() => totals.value.reduce((total, [, value]) => total + value.quantity, 0))
 const positions = computed(
   () => Object.values(props.quantities).filter((value) => value > 0).length,
@@ -90,11 +97,12 @@ function changeLabel(value: { quantity: number; base: number | null }) {
 
 <template>
   <div class="sheet overview-panel forecast-overview">
-    <section aria-labelledby="forecast-title">
+    <section class="forecast-options-col" aria-labelledby="forecast-title">
       <div class="block-heading">
         <h2 id="forecast-title">Варианты прогноза</h2>
-        <details class="potential-revenue">
+        <details ref="potentialDetails" class="potential-revenue">
           <summary aria-labelledby="potential">
+            <AppIcon name="info" :size="14" />
             <span id="potential" role="status">
               Потенциальная выручка · {{ money(plan.order.metrics?.potentialRevenue) }}
             </span>
@@ -122,19 +130,13 @@ function changeLabel(value: { quantity: number; base: number | null }) {
                 <span class="radio-dot" aria-hidden="true"></span>{{ option.label }}
               </button>
             </h3>
-            <small v-if="option.id === plan.recommendedId" class="scenario-note"
-              >Рекомендуется</small
+            <span
+              v-if="option.id === plan.recommendedId"
+              class="scenario-note badge-pill badge-pill--accent"
+              >Рекомендуется</span
             >
           </header>
           <dl class="scenario-metrics">
-            <div v-if="option.metrics.grossProfit !== undefined">
-              <dt>Валовая прибыль</dt>
-              <dd>
-                {{
-                  option.metrics.profitEstimated && option.metrics.grossProfit !== null ? '≈ ' : ''
-                }}{{ money(option.metrics.grossProfit) }}
-              </dd>
-            </div>
             <div class="scenario-profit">
               <dt>Финансовый результат</dt>
               <dd>
@@ -169,6 +171,7 @@ function changeLabel(value: { quantity: number; base: number | null }) {
         }}
       </p>
     </section>
+
     <section class="forecast-order" aria-labelledby="workshop-title">
       <h2 id="workshop-title">К заказу по цехам</h2>
       <div class="workshop-total">
@@ -197,7 +200,7 @@ function changeLabel(value: { quantity: number; base: number | null }) {
               </small>
             </span>
             <strong>{{ number(value.quantity) }} шт.</strong>
-            <small>{{ changeLabel(value) }}</small>
+            <small v-if="hasBaseline">{{ changeLabel(value) }}</small>
           </button>
           <small
             v-if="id && submissionLabels.has(id)"
@@ -208,24 +211,61 @@ function changeLabel(value: { quantity: number; base: number | null }) {
           >
         </li>
       </ul>
-      <p v-if="period" id="workshop-basis" class="report-note">
+      <p v-if="period && hasBaseline" id="workshop-basis" class="report-note">
         К базовому заказу · {{ dateRange(period.start, period.end) }}
       </p>
+      <div v-if="$slots.action" class="forecast-action">
+        <slot name="action" />
+      </div>
     </section>
   </div>
 </template>
 
 <style scoped>
 .potential-revenue {
+  position: relative;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
 }
 .potential-revenue summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-stage);
+  box-shadow: var(--shadow-stage);
   cursor: pointer;
+  font-weight: 500;
+  color: var(--muted);
+  transition:
+    background-color var(--duration-quick) var(--ease-smooth-out),
+    color var(--duration-quick) var(--ease-smooth-out);
+}
+.potential-revenue summary::-webkit-details-marker {
+  display: none;
+}
+.potential-revenue summary:hover,
+.potential-revenue[open] summary {
+  background: var(--surface-well);
+  color: var(--ink);
 }
 .potential-revenue p {
-  max-width: 36ch;
-  margin-top: 4px;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: var(--z-popover);
+  width: max-content;
+  max-width: 260px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-material);
+  font-size: 12px;
+  line-height: 1.45;
 }
 .workshop-time {
   display: block;
@@ -235,6 +275,7 @@ function changeLabel(value: { quantity: number; base: number | null }) {
   display: block;
   color: var(--muted);
   font-size: 12px;
+  margin-top: 2px;
 }
 .submission-label.critical {
   color: var(--critical);

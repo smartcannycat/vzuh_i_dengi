@@ -16,6 +16,9 @@ const legend = [
 ]
 const model = computed(() => props.report.scope === 'model')
 const all = computed(() => props.report.scope === 'all')
+const hasDeliveryResult = computed(() =>
+  props.report.items.some((item) => Boolean(item.delivery_result ?? item.result)),
+)
 const changedPositions = computed(() =>
   model.value ? props.report.model_changed_positions : props.report.changed_positions,
 )
@@ -70,7 +73,12 @@ const rows = computed(() =>
           Позиций в подтверждённых заявках · {{ number(report.confirmed_positions) }}
         </p>
       </div>
-      <div class="recommendation-legend" role="group" aria-label="Легенда светофора">
+      <div
+        v-if="hasDeliveryResult"
+        class="recommendation-legend"
+        role="group"
+        aria-label="Легенда светофора"
+      >
         <small v-for="entry in legend" :key="entry.tone" class="recommendation-outcome"
           ><span
             class="traffic-light"
@@ -95,7 +103,7 @@ const rows = computed(() =>
             <th scope="col">Рекомендация, шт.</th>
             <th scope="col">Заказано, шт.</th>
             <th scope="col">Разница, шт.</th>
-            <th scope="col">Результат поставки</th>
+            <th v-if="hasDeliveryResult" scope="col">Результат поставки</th>
           </tr>
         </thead>
         <tbody>
@@ -122,7 +130,7 @@ const rows = computed(() =>
                 К модели · {{ signed(item.ordered_units - item.model_recommended_units) }}
               </small>
             </td>
-            <td>
+            <td v-if="hasDeliveryResult">
               {{ sold }}
               <small v-if="outcome" class="recommendation-outcome"
                 ><span

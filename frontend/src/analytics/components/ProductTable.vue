@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { number, roundedRubles, signed } from '../../orders/format'
+import AppIcon from '../../ui/AppIcon.vue'
 import { searchText, sortedProducts, type ProductSort, type SortColumn } from '../presentation'
 import type { AnalyticsProducts } from '../types'
 import AnalyticsCoverage from './AnalyticsCoverage.vue'
@@ -10,14 +11,21 @@ const query = defineModel<string>('query', { required: true })
 const sort = defineModel<ProductSort>('sort', { required: true })
 defineEmits<{ product: [sku: string, name: string] }>()
 
-const columns: { key: SortColumn | 'name'; label: string }[] = [
-  { key: 'place', label: 'Место' },
-  { key: 'name', label: 'Товар' },
-  { key: 'revenue_rub', label: 'Выручка, ₽' },
-  { key: 'change_percent', label: 'К предыдущему периоду' },
-  { key: 'spoiled_units', label: 'Порча, шт.' },
-  { key: 'profit_rub', label: 'Прибыль, ₽' },
-]
+const hasSpoilage = computed(() => props.report.items.some((item) => item.spoiled_units !== null))
+const hasProfit = computed(() => props.report.items.some((item) => item.profit_rub !== null))
+
+const columns = computed<{ key: SortColumn | 'name'; label: string }[]>(() => {
+  const list: { key: SortColumn | 'name'; label: string }[] = [
+    { key: 'place', label: 'Место' },
+    { key: 'name', label: 'Товар' },
+    { key: 'revenue_rub', label: 'Выручка, ₽' },
+    { key: 'change_percent', label: 'К предыдущему периоду' },
+  ]
+  if (hasSpoilage.value) list.push({ key: 'spoiled_units', label: 'Порча, шт.' })
+  if (hasProfit.value) list.push({ key: 'profit_rub', label: 'Прибыль, ₽' })
+  return list
+})
+
 const financial = computed(() => props.report.mode === 'financial')
 const ranked = computed(() =>
   sortedProducts(
@@ -45,9 +53,17 @@ function sortBy(key: SortColumn) {
       <h2 id="product-sales-title">
         {{ financial ? 'Товары точки' : 'Продажи по товарам за период' }}
       </h2>
-      <label class="product-sales-search"
-        >Найти товар<input id="product-sales-query" v-model="query" type="search"
-      /></label>
+      <label class="search-field product-sales-search">
+        <span data-icon="search"><AppIcon name="search" :size="15" /></span>
+        <input
+          id="product-sales-query"
+          v-model="query"
+          type="search"
+          placeholder="Найти товар"
+          aria-label="Найти товар"
+          autocomplete="off"
+        />
+      </label>
     </header>
     <div
       class="product-sales-table"
@@ -120,7 +136,7 @@ function sortBy(key: SortColumn) {
                     : signed(Math.round(item.change_percent), 0) + '%'
                 }}
               </td>
-              <td>
+              <td v-if="hasSpoilage">
                 {{ item.spoiled_units === null ? 'Нет данных' : number(item.spoiled_units) }}
                 <AnalyticsCoverage
                   v-if="item.spoiled_units !== null"
@@ -128,7 +144,7 @@ function sortBy(key: SortColumn) {
                   :period="report.period"
                 />
               </td>
-              <td>
+              <td v-if="hasProfit">
                 {{
                   item.profit_rub === null
                     ? 'Нет данных'
@@ -151,7 +167,7 @@ function sortBy(key: SortColumn) {
             </td>
           </tr>
           <tr v-if="!matches.length">
-            <td :colspan="financial ? 6 : 3" class="empty">
+            <td :colspan="financial ? columns.length : 3" class="empty">
               {{
                 financial || props.report.items.length
                   ? 'Товаров по запросу нет'

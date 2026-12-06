@@ -15,7 +15,7 @@ docker compose up -d --build api onec-worker
 (umask 077; test -f .env.manager || echo "DEMO_PASSWORD=$(openssl rand -hex 16)" > .env.manager)
 . ./.env.manager
 export DEMO_PASSWORD
-docker compose exec -T -e DEMO_PASSWORD api python -m django seed_manager_demo
+docker compose exec -T -e DEMO_PASSWORD api python -m django seed_manager_demo --with-analytics
 docker compose exec -T -e DEMO_PASSWORD api python -m django seed_manager_demo --branch demo-unknown --unknown-risk
 ```
 

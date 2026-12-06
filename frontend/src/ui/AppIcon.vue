@@ -1,42 +1,89 @@
 <script setup lang="ts">
-const paths = {
-  store:
-    'M3 9.5 5 4h14l2 5.5M4.5 12v8h15v-8M3 9.5c0 3.5 4.5 3.5 4.5 0 0 3.5 4.5 3.5 4.5 0 0 3.5 4.5 3.5 4.5 0 0 3.5 4.5 3.5 4.5 0M9 20v-5h6v5',
-  'chevron-down': 'm6.5 9.5 5.5 5 5.5-5',
-  'chevron-right': 'm9 6 6 6-6 6',
-  plus: 'M12 5v14m-7-7h14',
-  minus: 'M5 12h14',
-  'arrow-right': 'M4 12h15m-6-6 6 6-6 6',
-  close: 'm6 6 12 12M18 6 6 18',
-  download: 'M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4',
-}
-defineProps<{ name: keyof typeof paths | 'user' | 'search' | 'calendar'; size?: number }>()
+import { computed } from 'vue'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  BarChart3,
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Coffee,
+  Database,
+  Download,
+  ExternalLink,
+  Filter,
+  Fish,
+  Flame,
+  Info,
+  LogOut,
+  Minus,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Salad,
+  Sandwich,
+  Search,
+  SlidersHorizontal,
+  Soup,
+  Sparkles,
+  Store,
+  User,
+  Utensils,
+  X,
+} from '@lucide/vue'
+
+const icons = {
+  alert: AlertTriangle,
+  store: Store,
+  'chevron-down': ChevronDown,
+  'chevron-right': ChevronRight,
+  plus: Plus,
+  minus: Minus,
+  'arrow-right': ArrowRight,
+  'arrow-left': ArrowLeft,
+  'arrow-up': ArrowUp,
+  'bar-chart': BarChart3,
+  close: X,
+  coffee: Coffee,
+  database: Database,
+  download: Download,
+  'external-link': ExternalLink,
+  filter: Filter,
+  fish: Fish,
+  flame: Flame,
+  'log-out': LogOut,
+  refresh: RefreshCw,
+  'rotate-ccw': RotateCcw,
+  salad: Salad,
+  sandwich: Sandwich,
+  sliders: SlidersHorizontal,
+  soup: Soup,
+  user: User,
+  utensils: Utensils,
+  search: Search,
+  calendar: Calendar,
+  info: Info,
+  sparkles: Sparkles,
+  check: Check,
+} as const
+
+export type AppIconName = keyof typeof icons
+
+const props = withDefaults(
+  defineProps<{
+    name: AppIconName
+    size?: number
+    strokeWidth?: number | string
+  }>(),
+  { size: 16, strokeWidth: 1.75 },
+)
+
+const icon = computed(() => icons[props.name])
 </script>
 
 <template>
-  <svg
-    :width="size ?? 16"
-    :height="size ?? 16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.65"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <template v-if="name === 'user'">
-      <circle cx="12" cy="8" r="3.1" />
-      <path d="M5.5 19c.6-3.4 3-5.3 6.5-5.3s5.9 1.9 6.5 5.3" />
-    </template>
-    <template v-else-if="name === 'search'">
-      <circle cx="10.5" cy="10.5" r="6" />
-      <path d="m15 15 5 5" />
-    </template>
-    <template v-else-if="name === 'calendar'">
-      <rect x="3.5" y="5" width="17" height="16" rx="2.5" />
-      <path d="M7.5 3v4m9-4v4m-13 3.5h17" />
-    </template>
-    <path v-else :d="paths[name]" />
-  </svg>
+  <component :is="icon" :size="size" :stroke-width="strokeWidth" aria-hidden="true" />
 </template>

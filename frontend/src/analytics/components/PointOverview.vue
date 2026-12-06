@@ -32,59 +32,72 @@ const stats = computed<
   }[]
 >(() => {
   const info = props.report.financials
-  const metrics = info
-    ? [
-        {
-          label: 'Выручка',
-          value: money(info.revenue_rub),
-          note: 'После скидок',
-          coverage: info.coverage?.revenue_rub,
-        },
-        {
-          label: 'Продано дороже 99 ₽',
-          value: units(info.sold_above_99_units),
-          note:
-            info.sold_units === null
-              ? ''
-              : [
-                  'Всего ' + units(info.sold_units),
-                  coverageNote(info.coverage?.sold_units, props.report.period),
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
-          coverage: info.coverage?.sold_above_99_units,
-        },
-        {
-          label: 'Чеки',
-          value: number(info.receipts),
-          note:
-            info.average_check_rub === null
-              ? ''
-              : 'Средний чек ' + money(info.average_check_rub, 2),
-          coverage: info.coverage?.receipts,
-        },
-        {
-          label: 'Валовая прибыль',
-          value: profit(info.profit_rub, info.profit_estimated),
-          note: info.profit_rub === null ? '' : scope.value,
-          coverage: info.coverage?.profit_rub,
-        },
-        {
-          label: 'Скидки',
-          value: money(info.discount_rub),
-          note:
-            info.discount_percent === null
-              ? ''
-              : number(info.discount_percent, 1) + '% от суммы до скидок',
-          coverage: info.coverage?.discount_rub,
-        },
-      ]
-    : []
+  const metrics: {
+    label: string
+    value: string
+    note: string
+    coverage?: DayCoverage
+    causes?: boolean
+  }[] = []
+  if (info) {
+    if (info.revenue_rub !== null || info.coverage?.revenue_rub?.covered_days) {
+      metrics.push({
+        label: 'Выручка',
+        value: money(info.revenue_rub),
+        note: 'После скидок',
+        coverage: info.coverage?.revenue_rub,
+      })
+    }
+    if (info.sold_above_99_units !== null) {
+      metrics.push({
+        label: 'Продано дороже 99 ₽',
+        value: units(info.sold_above_99_units),
+        note:
+          info.sold_units === null
+            ? ''
+            : [
+                'Всего ' + units(info.sold_units),
+                coverageNote(info.coverage?.sold_units, props.report.period),
+              ]
+                .filter(Boolean)
+                .join(' · '),
+        coverage: info.coverage?.sold_above_99_units,
+      })
+    }
+    if (info.receipts !== null) {
+      metrics.push({
+        label: 'Чеки',
+        value: number(info.receipts),
+        note:
+          info.average_check_rub === null ? '' : 'Средний чек ' + money(info.average_check_rub, 2),
+        coverage: info.coverage?.receipts,
+      })
+    }
+    if (info.profit_rub !== null) {
+      metrics.push({
+        label: 'Валовая прибыль',
+        value: profit(info.profit_rub, info.profit_estimated),
+        note: scope.value,
+        coverage: info.coverage?.profit_rub,
+      })
+    }
+    if (info.discount_rub !== null) {
+      metrics.push({
+        label: 'Скидки',
+        value: money(info.discount_rub),
+        note:
+          info.discount_percent === null
+            ? ''
+            : number(info.discount_percent, 1) + '% от суммы до скидок',
+        coverage: info.coverage?.discount_rub,
+      })
+    }
+  }
   const waste = writeoffs.value
   const hasWriteoffs =
     !!waste &&
     (waste.written_units !== null || waste.writeoff_cost_rub !== null || waste.causes.length > 0)
-  if (!info && !hasWriteoffs) return metrics
+  if (!hasWriteoffs) return metrics
   return [
     ...metrics,
     {

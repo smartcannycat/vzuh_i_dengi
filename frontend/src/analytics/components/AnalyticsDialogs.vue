@@ -21,7 +21,7 @@ import {
 } from '../types'
 import AnalyticsFacts from './AnalyticsFacts.vue'
 import AnalyticsFeedback from './AnalyticsFeedback.vue'
-import AppDialog from '../../ui/AppDialog.vue'
+import AppDrawer from '../../ui/AppDrawer.vue'
 import AnalyticsNotice from './AnalyticsNotice.vue'
 import ProductDetail from './ProductDetail.vue'
 
@@ -45,22 +45,18 @@ const writeoffReport = computed(() => props.overview?.writeoffs ?? props.overvie
 const signal = computed(() => writeoffReport.value?.spoilage_signal)
 const note = computed(() => {
   if (!props.overview) return ''
-  const { writeoffs, financials, period, data_mode: mode } = props.overview
-  if (!writeoffs)
-    return financials ? reportNote(financials.covered_days, period, mode === 'demo') : ''
-  return [
-    mode === 'demo' ? 'Демоданные.' : '',
-    ...(
-      [
-        ['Порции', writeoffs.coverage.written_units],
-        ['Стоимость', writeoffs.coverage.writeoff_cost_rub],
-      ] as const
-    ).flatMap(([label, coverage]) => {
+  const { writeoffs, financials, period } = props.overview
+  if (!writeoffs) return financials ? reportNote(financials.covered_days, period, false) : ''
+  return (
+    [
+      ['Порции', writeoffs.coverage.written_units],
+      ['Стоимость', writeoffs.coverage.writeoff_cost_rub],
+    ] as const
+  )
+    .flatMap(([label, coverage]) => {
       const note = coverageNote(coverage, period)
       return note ? [label + ' · ' + note] : []
-    }),
-  ]
-    .filter(Boolean)
+    })
     .join(' ')
 })
 const causes = computed(() =>
@@ -132,12 +128,11 @@ function backToCatalog() {
 </script>
 
 <template>
-  <AppDialog
+  <AppDrawer
     id="dialog"
     class="analytics-modal"
     :title="title"
     :view-key="view.kind"
-    :focus="view.kind === 'catalog' ? 'search' : 'close'"
     close-on-backdrop
     @close="emit('close')"
   >
@@ -224,5 +219,5 @@ function backToCatalog() {
         </div>
       </template>
     </template>
-  </AppDialog>
+  </AppDrawer>
 </template>

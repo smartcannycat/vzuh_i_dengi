@@ -348,11 +348,12 @@ onBeforeUnmount(() => {
 .branch-picker select {
   appearance: auto;
   min-height: 34px;
-  border: 1px solid var(--control-edge);
-  border-radius: 6px;
-  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  padding: 6px 12px;
   color: var(--ink);
   background: var(--surface);
+  box-shadow: var(--shadow-bevel);
 }
 .branch-list {
   display: grid;

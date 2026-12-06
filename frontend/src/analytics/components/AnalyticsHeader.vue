@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import PillTabs, { type PillTabItem } from '../../ui/PillTabs.vue'
 import { periodLabel } from '../presentation'
 import type { AnalyticsSection } from '../useAnalytics'
 import type { AnalyticsPeriod } from '../types'
@@ -21,6 +22,15 @@ const sections = {
   recommendations: { tab: 'Рекомендации модели', title: 'Работа с рекомендациями' },
   reconciliation: { tab: 'Сверка по дням', title: 'Сверка филиала по торговым дням' },
 }
+const navItems: PillTabItem[] = (Object.keys(sections) as AnalyticsSection[]).map((key) => ({
+  id: key,
+  label: sections[key].tab,
+}))
+const activeSection = computed({
+  get: () => props.section,
+  set: (value: string) => emit('navigate', value as AnalyticsSection),
+})
+
 const from = ref('')
 const to = ref('')
 const error = ref('')
@@ -53,56 +63,45 @@ function changePeriod(event: Event) {
   <header class="title-row">
     <div>
       <h1>{{ sections[section].title }}</h1>
-      <p v-if="branchName || period || demo" class="subtitle">
+      <p v-if="branchName || period" class="subtitle">
         {{ [branchName, period && periodLabel(period)].filter(Boolean).join(' · ') }}
-        <span v-if="demo" class="analytics-demo"> · Демоданные</span>
       </p>
     </div>
-    <div class="actions" aria-hidden="true"></div>
-  </header>
-  <div
-    v-if="section !== 'reconciliation'"
-    id="analytics-period-controls"
-    class="analytics-period"
-    role="group"
-    aria-label="Период аналитики"
-  >
-    <label
-      >Дата с<input
-        type="date"
-        name="start"
-        :value="from"
-        min="2020-01-01"
-        max="2099-12-31"
-        required
-        :aria-invalid="!!error"
-        aria-describedby="analytics-period-error"
-        @change="changePeriod"
-    /></label>
-    <label
-      >Дата по<input
-        type="date"
-        name="end"
-        :value="to"
-        min="2020-01-01"
-        max="2099-12-31"
-        required
-        :aria-invalid="!!error"
-        aria-describedby="analytics-period-error"
-        @change="changePeriod"
-    /></label>
-    <small id="analytics-period-error" role="status">{{ error }}</small>
-  </div>
-  <nav class="analytics-tabs" aria-label="Разделы аналитики">
-    <button
-      v-for="(entry, key) in sections"
-      :key="key"
-      type="button"
-      :data-nav="key"
-      :aria-current="key === section ? 'page' : 'false'"
-      @click="emit('navigate', key)"
+    <div
+      v-if="section !== 'reconciliation'"
+      id="analytics-period-controls"
+      class="analytics-period"
+      role="group"
+      aria-label="Период аналитики"
     >
-      {{ entry.tab }}
-    </button>
-  </nav>
+      <label
+        >Дата с<input
+          type="date"
+          name="start"
+          :value="from"
+          min="2020-01-01"
+          max="2099-12-31"
+          required
+          :aria-invalid="!!error"
+          aria-describedby="analytics-period-error"
+          @change="changePeriod"
+      /></label>
+      <label
+        >Дата по<input
+          type="date"
+          name="end"
+          :value="to"
+          min="2020-01-01"
+          max="2099-12-31"
+          required
+          :aria-invalid="!!error"
+          aria-describedby="analytics-period-error"
+          @change="changePeriod"
+      /></label>
+      <small id="analytics-period-error" role="status">{{ error }}</small>
+    </div>
+  </header>
+  <div class="analytics-nav-wrap">
+    <PillTabs v-model="activeSection" :items="navItems" label="Разделы аналитики" mode="nav" />
+  </div>
 </template>

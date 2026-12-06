@@ -137,6 +137,7 @@ const context = computed(
     <template #actions>
       <template v-if="confirmed">
         <button type="button" class="button" :disabled="busy" @click="emit('refresh')">
+          <AppIcon name="refresh" :size="14" />
           Обновить статусы
         </button>
         <button
@@ -145,7 +146,7 @@ const context = computed(
           :disabled="busy || !plan.snapshotAvailable"
           @click="emit('download')"
         >
-          <AppIcon name="download" /> Скачать CSV
+          <AppIcon name="download" :size="14" /> Скачать CSV
         </button>
       </template>
       <button
@@ -155,6 +156,7 @@ const context = computed(
         :disabled="busy"
         @click="emit('refresh')"
       >
+        <AppIcon name="refresh" :size="14" />
         Проверить статус
       </button>
       <template v-else>
@@ -168,6 +170,7 @@ const context = computed(
           :disabled="busy || total === 0 || incompleteReason"
           @click="emit('confirm')"
         >
+          <AppIcon name="check" :size="15" />
           {{ busy ? 'Подтверждаем…' : 'Подтвердить заявку' }}
         </button>
       </template>

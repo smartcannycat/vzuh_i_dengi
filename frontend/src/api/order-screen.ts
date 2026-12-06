@@ -4,14 +4,9 @@ type Schemas = components['schemas']
 export type ScreenDish = Schemas['ScreenDish']
 export type ScreenComparisonPeriod = Schemas['ComparisonPeriod']
 
-export type ScreenAssessment = Schemas['ScreenAssessment'] & {
-  mean_gross_profit_rub?: string | null
-  profit_estimated?: boolean
-}
+export type ScreenAssessment = Schemas['ScreenAssessment']
 
-export type ScreenDemandFactor = Schemas['DemandFactor'] & {
-  impact_units_by_sku?: Record<string, number | null> | null
-}
+export type ScreenDemandFactor = Schemas['DemandFactor']
 
 type LastEdit = Schemas['LastEdit'] & {
   before_calculation_id?: string

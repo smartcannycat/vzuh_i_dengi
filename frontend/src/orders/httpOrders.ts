@@ -339,12 +339,6 @@ function readMetrics(value: unknown, expanded: boolean): Metrics {
     lostRevenue: expanded ? money(item.mean_lost_revenue_rub) : null,
     wasteCost: money(item.mean_waste_cost_rub),
     potentialRevenue: expanded ? money(item.mean_potential_revenue_rub) : null,
-    ...(Object.hasOwn(item, 'mean_gross_profit_rub')
-      ? { grossProfit: money(item.mean_gross_profit_rub) }
-      : {}),
-    ...(Object.hasOwn(item, 'profit_estimated')
-      ? { profitEstimated: boolean(item.profit_estimated) }
-      : {}),
   }
 }
 
@@ -499,13 +493,6 @@ function readFactor(value: unknown) {
     end: factor.end_date,
     sku: factor.sku,
     impact: factor.impact_units,
-    ...(Object.hasOwn(item, 'impact_units_by_sku')
-      ? {
-          impactBySku: nullable(item.impact_units_by_sku, (value) =>
-            record(value, (units) => nullable(units, decimal)),
-          ),
-        }
-      : {}),
   }
 }
 

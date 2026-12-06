@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { money } from '../../orders/format'
+import PillTabs, { type PillTabItem } from '../../ui/PillTabs.vue'
 import { profit, units } from '../presentation'
 import { salesBar, salesScale } from '../salesScale'
 import type { AnalyticsOverview, LeaderMetric } from '../types'
@@ -12,9 +13,35 @@ const props = defineProps<{
 }>()
 const metric = defineModel<LeaderMetric>({ required: true })
 defineEmits<{ product: [sku: string, name: string] }>()
-const metrics = { sold: 'Шт.', revenue: '₽ Выручка', profit: '₽ Прибыль' }
+
+const metricLabels: Record<LeaderMetric, string> = {
+  sold: 'Шт.',
+  revenue: '₽ Выручка',
+  profit: '₽ Прибыль',
+}
+
+const availableMetrics = computed<LeaderMetric[]>(() => {
+  const list: LeaderMetric[] = []
+  if (props.leaders.sold.length) list.push('sold')
+  if (!props.soldOnly && props.leaders.revenue.length) list.push('revenue')
+  if (!props.soldOnly && props.leaders.profit.length) list.push('profit')
+  return list.length ? list : ['sold']
+})
+
+const metricItems = computed<PillTabItem[]>(() =>
+  availableMetrics.value.map((key) => ({ id: key, label: metricLabels[key] })),
+)
+
+const activeMetric = computed<LeaderMetric>({
+  get: () =>
+    availableMetrics.value.includes(metric.value) ? metric.value : availableMetrics.value[0],
+  set: (value: string) => {
+    metric.value = value as LeaderMetric
+  },
+})
+
 const entries = computed(() => {
-  switch (metric.value) {
+  switch (activeMetric.value) {
     case 'sold':
       return props.leaders.sold.map((row) => ({
         ...row,
@@ -48,20 +75,15 @@ function bar(value: number) {
   <section class="panel chart-panel sales-leaders">
     <div class="panel-heading">
       <h2>Лидеры продаж</h2>
-      <div v-if="!soldOnly" class="segment" role="group" aria-label="Сортировка">
-        <button
-          v-for="(label, key) in metrics"
-          :key="key"
-          type="button"
-          :data-metric="key"
-          :aria-pressed="metric === key"
-          @click="metric = key"
-        >
-          {{ label }}
-        </button>
-      </div>
+      <PillTabs
+        v-if="metricItems.length > 1"
+        v-model="activeMetric"
+        :items="metricItems"
+        label="Сортировка"
+        mode="group"
+      />
     </div>
-    <p v-if="metric === 'profit' && scope" class="panel-desc">{{ scope }}</p>
+    <p v-if="activeMetric === 'profit' && scope" class="panel-desc">{{ scope }}</p>
     <div v-if="entries.length" class="rank-chart">
       <div v-for="entry in entries" :key="entry.sku">
         <div class="rank-label">

@@ -10,8 +10,6 @@ export interface Metrics {
   lostRevenue: string | null
   wasteCost: string | null
   potentialRevenue: string | null
-  grossProfit?: string | null
-  profitEstimated?: boolean
 }
 
 export interface OrderOption {
@@ -84,7 +82,6 @@ export interface DemandFactor {
   end: string | null
   sku: string | null
   impact: number | null
-  impactBySku?: Record<string, number | null> | null
 }
 
 export type NewFactor = Pick<DemandFactor, 'name' | 'start' | 'end' | 'sku'> & {

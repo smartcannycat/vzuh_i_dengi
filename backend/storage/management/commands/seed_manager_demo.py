@@ -20,6 +20,7 @@ from backend.planning.services import ensure_daily_plan
 from backend.service.confirmation import create_plan_draft
 from backend.service.drafts import popular_risks
 from backend.service.screen_snapshot import screen_snapshot
+from backend.storage.demo_analytics import MAX_HISTORY_DAYS, seed_demo_analytics
 from backend.storage.models import (
     BranchManager,
     DeliveryRouting,
@@ -137,6 +138,12 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--branch", default="demo")
         parser.add_argument("--unknown-risk", action="store_true")
+        parser.add_argument(
+            "--with-analytics",
+            action="store_true",
+            help="Seed trailing demo history, deliveries, and reconciliation facts.",
+        )
+        parser.add_argument("--history-days", type=int, default=30)
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -168,38 +175,54 @@ class Command(BaseCommand):
             import_pilot_catalog(branch)
         elif not BranchManager.objects.filter(branch_id=code, user=actor).exists():
             raise CommandError("Branch is not assigned to the demo manager.")
+        history_days = options["history_days"]
+        if options["with_analytics"] and not 1 <= history_days <= MAX_HISTORY_DAYS:
+            raise CommandError(
+                f"--history-days must be between 1 and {MAX_HISTORY_DAYS}."
+            )
         plan = ensure_daily_plan(branch).plan
         if Order.objects.filter(daily_plan=plan).exists():
             self.stdout.write(f"{code}: existing order {plan.pk} unchanged")
-            return
-        request, catalog = demo_input(plan, options["unknown_risk"])
-        demo_routing(plan, catalog["workshops"])
-        original = evaluate_orders(request)
-        selected = original["recommended_id"] or "balance"
-        current = original["options"][selected]
-        quantities = next(
-            o["quantities"] for o in request["options"] if o["id"] == selected
-        )
-        order = create_plan_draft(
-            plan.pk,
-            actor,
-            version=plan.version,
-            calculation_id=str(uuid4()),
-            quantities=quantities,
-            popular_risk_cases=popular_risks(current),
-        )
-        DraftCalculation.objects.create(
-            id=order.calculation_id,
-            order=order,
-            version=order.version,
-            option_id=selected,
-            inputs=request,
-            catalog=catalog,
-            original=original,
-            current=current,
-            screen_context=screen_snapshot(plan, order, request),
-        )
-        record_forecast_publication(order, plan.as_of, original)
-        self.stdout.write(
-            f"{code}: {plan.delivery_date}, {len(quantities)} SKUs, order {order.pk}"
-        )
+        else:
+            request, catalog = demo_input(plan, options["unknown_risk"])
+            demo_routing(plan, catalog["workshops"])
+            original = evaluate_orders(request)
+            selected = original["recommended_id"] or "balance"
+            current = original["options"][selected]
+            quantities = next(
+                o["quantities"] for o in request["options"] if o["id"] == selected
+            )
+            order = create_plan_draft(
+                plan.pk,
+                actor,
+                version=plan.version,
+                calculation_id=str(uuid4()),
+                quantities=quantities,
+                popular_risk_cases=popular_risks(current),
+            )
+            DraftCalculation.objects.create(
+                id=order.calculation_id,
+                order=order,
+                version=order.version,
+                option_id=selected,
+                inputs=request,
+                catalog=catalog,
+                original=original,
+                current=current,
+                screen_context=screen_snapshot(plan, order, request),
+            )
+            record_forecast_publication(order, plan.as_of, original)
+            self.stdout.write(
+                f"{code}: {plan.delivery_date}, "
+                f"{len(quantities)} SKUs, order {order.pk}"
+            )
+        if options["with_analytics"]:
+            seeded_days = seed_demo_analytics(
+                branch,
+                actor,
+                end_date=plan.order_date,
+                days=history_days,
+                build_input=demo_input,
+                build_routing=demo_routing,
+            )
+            self.stdout.write(f"{code}: seeded {seeded_days} analytics days")

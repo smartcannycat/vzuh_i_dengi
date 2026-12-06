@@ -378,7 +378,7 @@ export function useSupplyOrder(
     )
       return
     await run(async () => {
-      if (await save(id, {})) notice.value = 'Выбран другой вариант прогноза.'
+      await save(id, {})
     })
   }
 
