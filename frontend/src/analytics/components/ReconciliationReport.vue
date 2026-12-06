@@ -18,6 +18,7 @@ import {
 } from '../reconciliation'
 import type { AnalyticsPeriod } from '../types'
 import AnalyticsFacts from './AnalyticsFacts.vue'
+import AppDateField from '../../ui/AppDateField.vue'
 
 const props = defineProps<{
   branchId: string
@@ -200,29 +201,23 @@ onMounted(() => {
         <fieldset :aria-describedby="hintId">
           <legend>Период сверки</legend>
           <div class="reconciliation-dates">
-            <label>
-              Начало
-              <input
-                ref="periodStart"
-                v-model="from"
-                type="date"
-                :max="to || undefined"
-                required
-                :aria-invalid="!!periodError"
-                :aria-describedby="periodError ? periodErrorId : undefined"
-              />
-            </label>
-            <label>
-              Конец
-              <input
-                v-model="to"
-                type="date"
-                :min="from || undefined"
-                required
-                :aria-invalid="!!periodError"
-                :aria-describedby="periodError ? periodErrorId : undefined"
-              />
-            </label>
+            <AppDateField
+              ref="periodStart"
+              v-model="from"
+              label="Начало"
+              :max="to || undefined"
+              required
+              :aria-invalid="!!periodError"
+              :aria-describedby="periodError ? periodErrorId : undefined"
+            />
+            <AppDateField
+              v-model="to"
+              label="Конец"
+              :min="from || undefined"
+              required
+              :aria-invalid="!!periodError"
+              :aria-describedby="periodError ? periodErrorId : undefined"
+            />
           </div>
           <p v-if="periodError" :id="periodErrorId" class="critical" role="alert">
             {{ periodError }}
@@ -235,29 +230,23 @@ onMounted(() => {
         <fieldset v-if="compare" :aria-describedby="hintId">
           <legend>Период сравнения</legend>
           <div class="reconciliation-dates">
-            <label>
-              Начало
-              <input
-                ref="comparisonStart"
-                v-model="compareFrom"
-                type="date"
-                :max="compareTo || undefined"
-                required
-                :aria-invalid="!!comparisonError"
-                :aria-describedby="comparisonError ? comparisonErrorId : undefined"
-              />
-            </label>
-            <label>
-              Конец
-              <input
-                v-model="compareTo"
-                type="date"
-                :min="compareFrom || undefined"
-                required
-                :aria-invalid="!!comparisonError"
-                :aria-describedby="comparisonError ? comparisonErrorId : undefined"
-              />
-            </label>
+            <AppDateField
+              ref="comparisonStart"
+              v-model="compareFrom"
+              label="Начало"
+              :max="compareTo || undefined"
+              required
+              :aria-invalid="!!comparisonError"
+              :aria-describedby="comparisonError ? comparisonErrorId : undefined"
+            />
+            <AppDateField
+              v-model="compareTo"
+              label="Конец"
+              :min="compareFrom || undefined"
+              required
+              :aria-invalid="!!comparisonError"
+              :aria-describedby="comparisonError ? comparisonErrorId : undefined"
+            />
           </div>
           <p v-if="comparisonError" :id="comparisonErrorId" class="critical" role="alert">
             {{ comparisonError }}

@@ -5,6 +5,7 @@ import HealthPage from './HealthPage.vue'
 import ManagerRegistration from './ManagerRegistration.vue'
 import SupplyOrderPage from './orders/SupplyOrderPage.vue'
 import ManagerLogin from './orders/components/ManagerLogin.vue'
+import AppIcon from './ui/AppIcon.vue'
 import { ApiError } from './api/http'
 import { getSession, login, logout, type SessionInfo } from './api/session'
 import type { AnalyticsApi } from './analytics/types'
@@ -214,15 +215,18 @@ onBeforeUnmount(() => {
     <template v-else>
       <div v-if="context.branchId && availableBranches.length > 1" class="frame branch-picker">
         <label for="workspace-branch">Филиал</label>
-        <select id="workspace-branch" :value="context.branchId" @change="navigateBranch">
-          <option
-            v-for="branch in availableBranches"
-            :key="branch.branch_id"
-            :value="branch.branch_id"
-          >
-            {{ branch.name }}
-          </option>
-        </select>
+        <div class="branch-control">
+          <select id="workspace-branch" :value="context.branchId" @change="navigateBranch">
+            <option
+              v-for="branch in availableBranches"
+              :key="branch.branch_id"
+              :value="branch.branch_id"
+            >
+              {{ branch.name }}
+            </option>
+          </select>
+          <AppIcon name="chevron-down" />
+        </div>
       </div>
       <KeepAlive :key="`${session?.role}:${session?.username}`">
         <SupplyOrderPage
@@ -344,14 +348,26 @@ onBeforeUnmount(() => {
   color: var(--muted);
   font-size: 13px;
 }
-.branch-picker select {
-  appearance: auto;
+.branch-control {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+.branch-control select {
+  width: 100%;
   min-height: 34px;
   border: 1px solid var(--control-edge);
   border-radius: 6px;
-  padding: 6px 8px;
+  padding: 6px 34px 6px 10px;
   color: var(--ink);
   background: var(--surface);
+}
+.branch-control svg {
+  position: absolute;
+  inset-inline-end: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 .branch-list {
   display: grid;

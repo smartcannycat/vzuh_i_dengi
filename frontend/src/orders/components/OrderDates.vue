@@ -5,6 +5,7 @@ import { date } from '../format'
 import type { OrderDateList, ReadOrderDates } from '../types'
 import AppDialog from '../../ui/AppDialog.vue'
 import AppIcon from '../../ui/AppIcon.vue'
+import AppDateField from '../../ui/AppDateField.vue'
 
 const props = defineProps<{
   branchId: string
@@ -86,14 +87,8 @@ function select(id: string) {
   </button>
   <AppDialog v-if="open" id="order-dates" title="Заявки по датам поставки" @close="open = false">
     <form class="factor-form" @submit.prevent="load()">
-      <label>
-        С
-        <input v-model="from" type="date" :max="to || undefined" :disabled="loading" required />
-      </label>
-      <label>
-        По
-        <input v-model="to" type="date" :min="from || undefined" :disabled="loading" required />
-      </label>
+      <AppDateField v-model="from" label="С" :max="to || undefined" :disabled="loading" required />
+      <AppDateField v-model="to" label="По" :min="from || undefined" :disabled="loading" required />
       <button type="submit" class="button" :disabled="loading">Показать заявки</button>
     </form>
     <p v-if="loading" role="status">Загружаем заявки…</p>

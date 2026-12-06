@@ -45,7 +45,12 @@ def can_manage_branch(user: AbstractBaseUser, branch_id: str) -> bool:
     )
 
 
+def can_view_analytics(user: AbstractBaseUser) -> bool:
+    return user.is_active and account_role(user) == ADMINISTRATOR
+
+
 def can_view_branch_analytics(user: AbstractBaseUser, branch_id: str) -> bool:
-    if user.is_active and account_role(user) == ADMINISTRATOR:
-        return Branch.objects.filter(code=branch_id, is_active=True).exists()
-    return can_manage_branch(user, branch_id)
+    return (
+        can_view_analytics(user)
+        and Branch.objects.filter(code=branch_id, is_active=True).exists()
+    )

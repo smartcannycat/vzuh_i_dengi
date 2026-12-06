@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { periodLabel } from '../presentation'
 import type { AnalyticsSection } from '../useAnalytics'
 import type { AnalyticsPeriod } from '../types'
+import AppDateField from '../../ui/AppDateField.vue'
 
 const props = defineProps<{
   section: AnalyticsSection
@@ -65,30 +66,28 @@ function changePeriod(event: Event) {
     role="group"
     aria-label="Период аналитики"
   >
-    <label
-      >Дата с<input
-        type="date"
-        name="start"
-        :value="from"
-        min="2020-01-01"
-        max="2099-12-31"
-        required
-        :aria-invalid="!!error"
-        aria-describedby="analytics-period-error"
-        @change="changePeriod"
-    /></label>
-    <label
-      >Дата по<input
-        type="date"
-        name="end"
-        :value="to"
-        min="2020-01-01"
-        max="2099-12-31"
-        required
-        :aria-invalid="!!error"
-        aria-describedby="analytics-period-error"
-        @change="changePeriod"
-    /></label>
+    <AppDateField
+      v-model="from"
+      label="Дата с"
+      name="start"
+      min="2020-01-01"
+      max="2099-12-31"
+      required
+      :aria-invalid="!!error"
+      aria-describedby="analytics-period-error"
+      @change="changePeriod"
+    />
+    <AppDateField
+      v-model="to"
+      label="Дата по"
+      name="end"
+      min="2020-01-01"
+      max="2099-12-31"
+      required
+      :aria-invalid="!!error"
+      aria-describedby="analytics-period-error"
+      @change="changePeriod"
+    />
     <small id="analytics-period-error" role="status">{{ error }}</small>
   </div>
   <nav class="analytics-tabs" aria-label="Разделы аналитики">

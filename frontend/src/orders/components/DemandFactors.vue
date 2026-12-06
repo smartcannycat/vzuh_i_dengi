@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppDateField from '../../ui/AppDateField.vue'
 import { ref } from 'vue'
 import { ApiError } from '../../api/http'
 import { dateRange, deviationForDisplay, signed } from '../format'
@@ -171,24 +172,22 @@ function impactTone(value: number) {
             </option>
           </select>
         </label>
-        <label
-          >Начало<input
-            v-model="start"
-            type="date"
-            name="start"
-            min="0001-01-01"
-            max="9999-12-31"
-            required
-        /></label>
-        <label
-          >Окончание<input
-            v-model="end"
-            type="date"
-            name="end"
-            :min="start"
-            max="9999-12-31"
-            required
-        /></label>
+        <AppDateField
+          v-model="start"
+          label="Начало"
+          name="start"
+          min="0001-01-01"
+          max="9999-12-31"
+          required
+        />
+        <AppDateField
+          v-model="end"
+          label="Окончание"
+          name="end"
+          :min="start"
+          max="9999-12-31"
+          required
+        />
         <p v-if="warning" id="factor-error" class="factor-wide critical" role="status">
           {{ warning }}
         </p>

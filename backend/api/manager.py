@@ -7,7 +7,7 @@ from django.middleware.csrf import get_token
 from ninja import Router
 from ninja.security import django_auth
 
-from backend.access import can_view_branch_analytics
+from backend.access import can_view_analytics, can_view_branch_analytics
 from backend.api.items import ItemAssessment, PreviousItem
 from backend.api.order_dates import OrderDateList, get_order_dates
 from backend.api.orders import ERRORS, RejectionResponse, order_response, rejection
@@ -25,8 +25,9 @@ from backend.api.reconciliation import (
     BranchReconciliationResponse,
     OrderReconciliationResponse,
 )
+from backend.catalog.models import Branch
 from backend.reporting.reconciliation import branch_report, order_report
-from backend.service.confirmation import OrderRejection, read_order
+from backend.service.confirmation import OrderRejection
 from backend.service.demand_factors import add_demand_factor
 from backend.service.drafts import (
     PlanView,
@@ -37,6 +38,7 @@ from backend.service.drafts import (
     stock_context,
 )
 from backend.service.screen_snapshot import screen_snapshot, screen_warnings
+from backend.storage.models import Order
 
 branches = Router(auth=django_auth)
 branches.get(
@@ -254,12 +256,14 @@ def save_demand_factor(request: HttpRequest, order_id: str, body: DemandFactorRe
     response={200: OrderReconciliationResponse, **ERRORS},
 )
 def get_order_reconciliation(request: HttpRequest, order_id: str):
-    try:
-        order = read_order(order_id, request.auth)
-        if order.confirmed_at is None:
-            raise OrderRejection("conflict", "order_not_confirmed")
-    except OrderRejection as exc:
-        return rejection(exc)
+    if not can_view_analytics(request.auth):
+        return rejection(OrderRejection("forbidden", "branch_access_denied"))
+    active_branches = Branch.objects.filter(is_active=True).values("code")
+    order = Order.objects.filter(pk=order_id, branch_id__in=active_branches).first()
+    if order is None:
+        return rejection(OrderRejection("not_found", "order_not_found"))
+    if order.confirmed_at is None:
+        return rejection(OrderRejection("conflict", "order_not_confirmed"))
     return 200, order_report(order)
 
 
