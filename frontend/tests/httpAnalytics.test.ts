@@ -341,6 +341,9 @@ test('обзор скрывает неизвестные показатели и
     for (const label of ['Чеки', 'Валовая прибыль', 'Скидки', 'Продано дороже 99 ₽']) {
       expect(html).not.toContain(`<small>${label}</small>`)
     }
+    expect(html).toMatch(
+      /<small>Выручка<\/small>[\s\S]*?<small>Продано всего<\/small><strong>0 шт\.<\/strong>[\s\S]*?<small>Стоимость списаний<\/small>/,
+    )
     expect(html).not.toContain('data-metric="profit"')
     expect(html).toContain('data-metric="revenue" aria-pressed="true"')
     expect(html).toContain('Лидер по выручке')
@@ -361,6 +364,56 @@ test('обзор скрывает неизвестные показатели и
     expect(known).toContain('<small>Продано дороже 99 ₽</small><strong>0 шт.</strong>')
     expect(known).toContain('<small>Валовая прибыль</small>')
     expect(known).toContain('data-metric="profit" aria-pressed="true"')
+  } finally {
+    await vite.close()
+  }
+})
+
+test('обзор показывает продажи с частичным покрытием без финансовых данных', async () => {
+  const vite = await createServer({
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    logLevel: 'error',
+  })
+  try {
+    const { default: PointOverview } = await vite.ssrLoadModule(
+      '/src/analytics/components/PointOverview.vue',
+    )
+    const period = { from: '2026-01-30', to: context.period.to }
+    const report: AnalyticsOverview = {
+      ...overview,
+      period,
+      financials: null,
+      actual: {
+        total_units: -2,
+        covered_days: 1,
+        complete_days: 0,
+        buckets: [
+          { from: period.from, to: period.from, sold_units: null },
+          { ...context.period, sold_units: -2 },
+        ],
+      },
+    }
+    const html = await renderToString(h(PointOverview, { report, modelValue: 'sold' }))
+    expect(html).toMatch(
+      /Продано всего<\/small><strong>-2 шт\.<\/strong><small[^>]*>Данные за 1 из 2 дн\. Полных дней: 0\.<\/small>/,
+    )
+    expect(html).toContain('За вычетом возвратов')
+
+    const missing = await renderToString(
+      h(PointOverview, {
+        report: {
+          ...report,
+          actual: {
+            ...forecast,
+            buckets: report.actual.buckets.map((bucket) => ({ ...bucket, sold_units: null })),
+          },
+        },
+        modelValue: 'sold',
+      }),
+    )
+    expect(missing).not.toContain('Продано всего')
+    expect(missing).toContain('Нет дневных данных о продажах за выбранный период.')
   } finally {
     await vite.close()
   }

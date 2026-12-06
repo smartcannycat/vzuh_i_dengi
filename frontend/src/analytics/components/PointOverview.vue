@@ -25,7 +25,16 @@ const stats = computed<
     causes?: boolean
   }[]
 >(() => {
-  const info = props.report.financials
+  const { actual, financials: info } = props.report
+  const totalSales = {
+    label: 'Продано всего',
+    value: actual.total_units === null ? null : units(actual.total_units, 1),
+    note: 'За вычетом возвратов',
+    coverage: {
+      covered_days: actual.covered_days,
+      complete_days: actual.complete_days ?? actual.covered_days,
+    },
+  }
   const metrics = info
     ? [
         {
@@ -34,18 +43,11 @@ const stats = computed<
           note: 'После скидок',
           coverage: info.coverage?.revenue_rub,
         },
+        totalSales,
         {
           label: 'Продано дороже 99 ₽',
           value: info.sold_above_99_units === null ? null : units(info.sold_above_99_units),
-          note:
-            info.sold_units === null
-              ? ''
-              : [
-                  'Всего ' + units(info.sold_units),
-                  coverageNote(info.coverage?.sold_units, props.report.period),
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
+          note: '',
           coverage: info.coverage?.sold_above_99_units,
         },
         {
@@ -72,15 +74,16 @@ const stats = computed<
               : number(info.discount_percent, 1) + '% от суммы до скидок',
           coverage: info.coverage?.discount_rub,
         },
-      ].filter(({ value }) => value !== null)
-    : []
+      ]
+    : [totalSales]
+  const availableMetrics = metrics.filter(({ value }) => value !== null)
   const waste = writeoffs.value
   const hasWriteoffs =
     !!waste &&
     (waste.written_units !== null || waste.writeoff_cost_rub !== null || waste.causes.length > 0)
-  if (!info && !hasWriteoffs) return metrics
+  if (!info && !hasWriteoffs) return availableMetrics
   return [
-    ...metrics,
+    ...availableMetrics,
     {
       label: 'Стоимость списаний',
       value: money(waste?.writeoff_cost_rub ?? null),
