@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onDeactivated, ref, watch } from 'vue'
 import { useAnalytics, type AnalyticsSection } from './useAnalytics'
-import type { AnalyticsApi, LeaderMetric } from './types'
+import type { AnalyticsApi, LeaderMetric, RecommendationScope } from './types'
 import { recommendationScopes } from './types'
 import type { CatalogMetric, DialogView, ProductOrigin, ProductSort } from './presentation'
+import PillTabs, { type PillTabItem } from '../ui/PillTabs.vue'
 import AnalyticsDialogs from './components/AnalyticsDialogs.vue'
 import AnalyticsFeedback from './components/AnalyticsFeedback.vue'
 import AnalyticsHeader from './components/AnalyticsHeader.vue'
@@ -48,6 +49,14 @@ const {
   setRecommendationScope,
 } = useAnalytics(props)
 const scopes = { manual: 'Ручные правки', model: 'Отклонения от модели', all: 'Все позиции' }
+const scopeItems: PillTabItem[] = recommendationScopes.map((scope) => ({
+  id: scope,
+  label: scopes[scope],
+}))
+const activeScope = computed({
+  get: () => recommendationScope.value,
+  set: (value: string) => setRecommendationScope(value as RecommendationScope),
+})
 const branchName = ref('')
 const context = computed(() => overview.value ?? products.value ?? recommendations.value)
 watch(context, (value) => {
@@ -99,19 +108,9 @@ onDeactivated(closeDialog)
     />
     <div
       v-if="section === 'recommendations' && hasRecommendationScopes"
-      class="segment"
-      role="group"
-      aria-label="Сравнение порций"
+      class="analytics-scope-wrap"
     >
-      <button
-        v-for="scope in recommendationScopes"
-        :key="scope"
-        type="button"
-        :aria-pressed="recommendationScope === scope"
-        @click="setRecommendationScope(scope)"
-      >
-        {{ scopes[scope] }}
-      </button>
+      <PillTabs v-model="activeScope" :items="scopeItems" label="Сравнение порций" mode="group" />
     </div>
     <section v-if="!branchId" class="panel empty">
       <h2>Укажите филиал</h2>

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { onClickOutside } from '@vueuse/core'
+import { ref, useTemplateRef } from 'vue'
 import type { SessionInfo } from './api/session'
-import type { WorkspaceSection } from './workspace'
 import AppIcon from './ui/AppIcon.vue'
+import type { WorkspaceSection } from './workspace'
 
 defineProps<{
   section: WorkspaceSection
@@ -14,8 +16,19 @@ defineProps<{
 }>()
 const emit = defineEmits<{ logout: [] }>()
 
+const menuOpen = ref(false)
+const profileWrap = useTemplateRef('profileWrap')
+onClickOutside(profileWrap, () => {
+  menuOpen.value = false
+})
+
 function skip() {
   document.querySelector<HTMLElement>('main[tabindex="-1"]')?.focus()
+}
+
+function handleLogout() {
+  menuOpen.value = false
+  emit('logout')
 }
 </script>
 
@@ -30,15 +43,8 @@ function skip() {
   <header class="app-header">
     <div class="frame header-inner">
       <div class="identity">
-        <svg class="brand-mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
-          <rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor" />
-          <path
-            d="m6.8 18 5.3-7.1h4.2L11 18zm6.2 0 5.3-7.1h4.2L17.2 18zm6.2 0 4.7-6.3v6.2l-2.7 3.6h-4.1z"
-            fill="#fff"
-          />
-        </svg>
+        <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand">FreshCore</span>
-        <span class="module">Автозаказ</span>
       </div>
       <nav v-if="role" class="app-nav" aria-label="Основная навигация">
         <a
@@ -63,23 +69,174 @@ function skip() {
           Регистрация
         </a>
       </nav>
-      <div v-if="username" class="header-controls">
-        <span class="role">
-          <span class="role-icon" data-icon="user"><AppIcon name="user" /></span>
-          <span>
-            <span class="app-point" :title="username">{{ username }}</span>
-            <span v-if="role">{{ role === 'administrator' ? 'Управляющий' : 'Менеджер' }}</span>
-          </span>
-        </span>
+      <div
+        v-if="username"
+        ref="profileWrap"
+        class="profile-wrap"
+        @keydown.escape="menuOpen = false"
+      >
         <button
           type="button"
-          class="text-button"
-          :disabled="signingIn || signingOut"
-          @click="emit('logout')"
+          class="profile-capsule"
+          aria-haspopup="menu"
+          :aria-expanded="menuOpen"
+          @click="menuOpen = !menuOpen"
         >
-          {{ signingOut ? 'Выходим…' : 'Выйти' }}
+          <span class="profile-avatar" aria-hidden="true">
+            <AppIcon name="user" :size="14" />
+          </span>
+          <span class="profile-name" :title="username">{{ username }}</span>
+          <span v-if="role" class="profile-role">
+            · {{ role === 'administrator' ? 'Управляющий' : 'Менеджер' }}
+          </span>
+          <AppIcon
+            name="chevron-down"
+            :size="13"
+            class="profile-chevron"
+            :class="{ 'is-open': menuOpen }"
+          />
         </button>
+        <div
+          class="t-dropdown profile-menu"
+          data-origin="top-right"
+          :class="{ 'is-open': menuOpen }"
+          role="menu"
+          aria-label="Меню профиля"
+        >
+          <div class="profile-menu-meta">
+            <strong>{{ username }}</strong>
+            <span v-if="role" class="muted">{{
+              role === 'administrator' ? 'Управляющий' : 'Менеджер'
+            }}</span>
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            class="profile-menu-action"
+            :disabled="signingIn || signingOut"
+            @click="handleLogout"
+          >
+            <AppIcon name="log-out" :size="14" />
+            <span>{{ signingOut ? 'Выходим…' : 'Выйти' }}</span>
+          </button>
+        </div>
       </div>
     </div>
   </header>
 </template>
+
+<style scoped>
+.brand-mark {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 2px solid #16a34a;
+  border-radius: 50%;
+  flex: none;
+}
+.brand-mark::after {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #16a34a;
+  content: '';
+}
+.profile-wrap {
+  position: relative;
+}
+.profile-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 3px 12px 3px 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-stage);
+  box-shadow: var(--shadow-stage);
+  font-size: 13px;
+  color: var(--ink);
+  transition: background-color var(--duration-quick) var(--ease-smooth-out);
+}
+.profile-capsule:hover,
+.profile-capsule[aria-expanded='true'] {
+  background: var(--surface-well);
+}
+.profile-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.06),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.05);
+  flex: none;
+}
+.profile-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.profile-role {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.profile-chevron {
+  color: var(--muted);
+  transition: transform var(--duration-quick) var(--ease-smooth-out);
+}
+.profile-chevron.is-open {
+  transform: rotate(180deg);
+}
+.profile-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: var(--z-popover);
+  min-width: 190px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-material);
+  display: grid;
+  gap: 4px;
+}
+.profile-menu-meta {
+  display: grid;
+  gap: 1px;
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.profile-menu-meta strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.profile-menu-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  text-align: left;
+  transition: background-color var(--duration-quick) var(--ease-smooth-out);
+}
+.profile-menu-action:hover:enabled {
+  background: var(--surface-stage);
+}
+@media (max-width: 720px) {
+  .profile-role {
+    display: none;
+  }
+}
+</style>

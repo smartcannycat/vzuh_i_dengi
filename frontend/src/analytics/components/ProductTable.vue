@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { number, roundedRubles, signed } from '../../orders/format'
+import AppIcon from '../../ui/AppIcon.vue'
 import { searchText, sortedProducts, type ProductSort, type SortColumn } from '../presentation'
 import type { AnalyticsProducts } from '../types'
 import AnalyticsCoverage from './AnalyticsCoverage.vue'
@@ -43,9 +44,17 @@ function sortBy(key: SortColumn) {
       <h2 id="product-sales-title">
         {{ financial ? 'Товары точки' : 'Продажи по товарам за период' }}
       </h2>
-      <label class="product-sales-search"
-        >Найти товар<input id="product-sales-query" v-model="query" type="search"
-      /></label>
+      <label class="search-field product-sales-search">
+        <span data-icon="search"><AppIcon name="search" :size="15" /></span>
+        <input
+          id="product-sales-query"
+          v-model="query"
+          type="search"
+          placeholder="Найти товар"
+          aria-label="Найти товар"
+          autocomplete="off"
+        />
+      </label>
     </header>
     <div
       class="product-sales-table"

@@ -21,7 +21,8 @@
 		respond "ok" 200
 	}
 
-	handle /api/* {
+	@backend path /api/* /admin /admin/* /static/*
+	handle @backend {
 		reverse_proxy api:8000
 	}
 

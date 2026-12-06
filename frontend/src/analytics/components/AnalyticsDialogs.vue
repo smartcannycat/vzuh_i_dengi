@@ -19,7 +19,7 @@ import type {
 } from '../types'
 import AnalyticsFacts from './AnalyticsFacts.vue'
 import AnalyticsFeedback from './AnalyticsFeedback.vue'
-import AppDialog from '../../ui/AppDialog.vue'
+import AppDrawer from '../../ui/AppDrawer.vue'
 import AnalyticsNotice from './AnalyticsNotice.vue'
 import ProductDetail from './ProductDetail.vue'
 
@@ -116,12 +116,11 @@ function backToCatalog() {
 </script>
 
 <template>
-  <AppDialog
+  <AppDrawer
     id="dialog"
     class="analytics-modal"
     :title="title"
     :view-key="view.kind"
-    :focus="view.kind === 'catalog' ? 'search' : 'close'"
     close-on-backdrop
     @close="emit('close')"
   >
@@ -204,5 +203,5 @@ function backToCatalog() {
         </div>
       </template>
     </template>
-  </AppDialog>
+  </AppDrawer>
 </template>

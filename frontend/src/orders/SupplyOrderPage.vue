@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia'
 import {
   computed,
   nextTick,
@@ -12,9 +13,9 @@ import {
 import type { login, SessionInfo } from '../api/session'
 import { createHttpOrders } from './httpOrders'
 import { downloadOrder } from './exportOrder'
+import { useSafeOrderStore } from './orderStore'
 import { useSupplyOrder } from './useSupplyOrder'
 import { useOrderStatusPolling } from './useOrderStatusPolling'
-import type { ComparisonPeriod } from './types'
 import ForecastOptions from './components/ForecastOptions.vue'
 import OrderItems from './components/OrderItems.vue'
 import OrderDates from './components/OrderDates.vue'
@@ -75,7 +76,7 @@ const {
 } = useSupplyOrder(api, props.branchId, props.orderId, props.readOnly)
 
 const canEdit = computed(() => !props.readOnly && plan.value?.canEdit !== false)
-const periodDays = ref<ComparisonPeriod['days']>(7)
+const { periodDays } = storeToRefs(useSafeOrderStore())
 const requested = ref<{ kind: 'option' | 'order'; value: string } | null>(null)
 const active = ref(false)
 let deferredDate: string | undefined
@@ -209,16 +210,25 @@ function resolveChange(resolve: () => void) {
       <div>
         <div class="heading-line">
           <h1>Заявка на поставку</h1>
-          <span v-if="order && !accessIssue" id="status" class="status">{{
-            order.status === 'confirmed' ? 'Подтверждена' : 'Черновик'
-          }}</span>
+          <span
+            v-if="order && !accessIssue"
+            id="status"
+            class="status badge-pill"
+            :class="order.status === 'confirmed' ? 'badge-pill--resolved' : 'badge-pill--neutral'"
+            >{{ order.status === 'confirmed' ? 'Подтверждена' : 'Черновик' }}</span
+          >
+          <span
+            v-if="order && !accessIssue && plan?.snapshotAvailable && hasPending && !conflict"
+            class="badge-pill badge-pill--warning"
+          >
+            Есть несохранённые правки
+          </span>
         </div>
         <div v-if="plan && !accessIssue" class="order-context">
-          <span class="point"
-            ><span data-icon="store"><AppIcon name="store" /></span
+          <span class="point context-chip context-chip--static"
+            ><span data-icon="store"><AppIcon name="store" :size="14" /></span
             ><span id="point">{{ plan.branchName }}</span></span
           >
-          <span class="context-divider" aria-hidden="true"></span>
           <OrderDates
             v-if="api.getOrderDates"
             :key="plan.branchId"
@@ -232,7 +242,7 @@ function resolveChange(resolve: () => void) {
           />
         </div>
       </div>
-      <div v-if="order && !accessIssue" class="overview-actions">
+      <div v-if="order && !accessIssue && !plan?.snapshotAvailable" class="overview-actions">
         <button
           v-if="!readOnly || order.status === 'confirmed'"
           id="review"
@@ -242,19 +252,20 @@ function resolveChange(resolve: () => void) {
           :disabled="locked || (order.status === 'draft' && (!plan?.snapshotAvailable || !canEdit))"
           @click="tryOpenReview"
         >
+          <AppIcon name="check" :size="15" />
           {{
-            busy ? 'Подождите…' : order.status === 'confirmed' ? 'Открыть итог' : 'Проверить заявку'
+            busy
+              ? 'Подождите…'
+              : order.status === 'confirmed'
+                ? 'Открыть итог'
+                : 'Подтвердить заявку'
           }}
-          <AppIcon name="arrow-right" />
         </button>
         <p v-if="error && !review" id="feedback" class="feedback critical" role="alert">
           {{ error }}
         </p>
         <p v-else-if="notice" id="feedback" class="feedback resolved" role="status">
           {{ notice }}
-        </p>
-        <p v-else-if="hasPending && !conflict" id="feedback" class="feedback muted">
-          Оценка обновится при проверке заявки.
         </p>
       </div>
     </header>
@@ -285,14 +296,16 @@ function resolveChange(resolve: () => void) {
       </template>
       <template v-else>
         <strong>План поставки пока недоступен</strong>
-        <button type="button" class="text-button" @click="load()">Обновить</button>
-        <OrderDates
-          v-if="branchId && api.getOrderDates"
-          :branch-id="branchId"
-          :read="api.getOrderDates"
-          :disabled="locked"
-          @select="changeOrder"
-        />
+        <div class="empty-actions">
+          <button type="button" class="button secondary" @click="load()">Обновить</button>
+          <OrderDates
+            v-if="branchId && api.getOrderDates"
+            :branch-id="branchId"
+            :read="api.getOrderDates"
+            :disabled="locked"
+            @select="changeOrder"
+          />
+        </div>
       </template>
     </section>
 
@@ -323,11 +336,11 @@ function resolveChange(resolve: () => void) {
             {{ line.name }} · {{ line.value || 'Пустое поле' }}
           </li>
         </ul>
-        <div>
+        <div class="state-actions">
           <button
             v-if="conflict.pendingCheck"
             type="button"
-            class="button"
+            class="button primary"
             :disabled="busy"
             @click="refreshOrder"
           >
@@ -336,7 +349,7 @@ function resolveChange(resolve: () => void) {
           <button
             v-if="conflict.compatible"
             type="button"
-            class="button"
+            class="button primary"
             :disabled="busy"
             @click="resolveChange(keepChanges)"
           >
@@ -345,7 +358,7 @@ function resolveChange(resolve: () => void) {
           <button
             v-if="!conflict.pendingCheck"
             type="button"
-            class="button"
+            class="button secondary"
             :disabled="busy"
             @click="resolveChange(discardConflict)"
           >
@@ -359,7 +372,7 @@ function resolveChange(resolve: () => void) {
         role="status"
       >
         <p>Проверяем результат подтверждения.</p>
-        <button type="button" class="text-button" :disabled="busy" @click="refreshOrder">
+        <button type="button" class="button secondary" :disabled="busy" @click="refreshOrder">
           Проверить статус
         </button>
       </div>
@@ -368,7 +381,7 @@ function resolveChange(resolve: () => void) {
           Полный план заявки недоступен.
           <template v-if="order.lines.length">Доступен сохранённый состав.</template>
         </p>
-        <button type="button" class="text-button" :disabled="busy" @click="refreshOrder">
+        <button type="button" class="button secondary" :disabled="busy" @click="refreshOrder">
           Обновить план
         </button>
       </section>
@@ -380,7 +393,34 @@ function resolveChange(resolve: () => void) {
         :locked="locked || !canEdit || order.status === 'confirmed'"
         @select="changeOption"
         @workshop="items?.filterWorkshop($event)"
-      />
+      >
+        <template #action>
+          <button
+            v-if="!readOnly || order.status === 'confirmed'"
+            id="review"
+            ref="reviewButton"
+            type="button"
+            class="button primary forecast-cta"
+            :disabled="locked || (order.status === 'draft' && !canEdit)"
+            @click="tryOpenReview"
+          >
+            <AppIcon :name="order.status === 'confirmed' ? 'arrow-right' : 'check'" :size="15" />
+            <span>{{
+              busy
+                ? 'Подождите…'
+                : order.status === 'confirmed'
+                  ? 'Открыть итог'
+                  : 'Подтвердить заявку'
+            }}</span>
+          </button>
+          <p v-if="error && !review" id="feedback" class="feedback critical" role="alert">
+            {{ error }}
+          </p>
+          <p v-else-if="notice" id="feedback" class="feedback resolved" role="status">
+            {{ notice }}
+          </p>
+        </template>
+      </ForecastOptions>
       <OrderItems
         v-if="plan.snapshotAvailable || order.lines.length"
         ref="items"
@@ -429,7 +469,9 @@ function resolveChange(resolve: () => void) {
         }}
       </p>
       <template #actions>
-        <button type="button" class="button" :disabled="busy" @click="cancelChange">Отмена</button>
+        <button type="button" class="button secondary" :disabled="busy" @click="cancelChange">
+          Отмена
+        </button>
         <button type="button" class="button" :disabled="locked" @click="applyChange()">
           {{
             requested.kind === 'option'

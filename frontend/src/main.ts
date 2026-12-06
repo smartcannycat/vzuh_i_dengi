@@ -1,5 +1,7 @@
+import { createPinia } from 'pinia'
 import { createApp, defineAsyncComponent } from 'vue'
 import { entryLocation } from './entry'
+import './transitions.css'
 import './base.css'
 
 const entry = entryLocation(location.href)
@@ -10,4 +12,4 @@ const Page =
     ? defineAsyncComponent(() => import('./landing/LandingPage.vue'))
     : defineAsyncComponent(() => import('./App.vue'))
 
-createApp(Page).mount('#app')
+createApp(Page).use(createPinia()).mount('#app')

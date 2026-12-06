@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onDeactivated, onMounted, useTemplateRef, watch } from 'vue'
+import { onBeforeUnmount, onDeactivated, onMounted, ref, useTemplateRef, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{
@@ -17,6 +17,8 @@ const dialog = useTemplateRef('dialog')
 const heading = useTemplateRef('heading')
 const closeButton = useTemplateRef('closeButton')
 const body = useTemplateRef('body')
+const stateClass = ref<'is-open' | 'is-closing' | ''>('is-open')
+let closeTimer: ReturnType<typeof setTimeout> | undefined
 
 function focusContent() {
   if (props.hideClose) return
@@ -28,6 +30,25 @@ function focusContent() {
   target?.focus({ preventScroll: true })
 }
 
+function requestClose() {
+  if (props.busy || stateClass.value === 'is-closing') return
+  const el = dialog.value
+  if (!el) {
+    emit('close')
+    return
+  }
+  stateClass.value = 'is-closing'
+  const ms =
+    parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--modal-close-dur')) ||
+    150
+  clearTimeout(closeTimer)
+  closeTimer = setTimeout(() => {
+    stateClass.value = ''
+    el.close?.()
+    emit('close')
+  }, ms)
+}
+
 function clickBackdrop(event: MouseEvent) {
   const element = dialog.value
   if (!props.closeOnBackdrop || props.busy || !element || event.target !== element) return
@@ -37,12 +58,14 @@ function clickBackdrop(event: MouseEvent) {
     event.clientX > bounds.right ||
     event.clientY < bounds.top ||
     event.clientY > bounds.bottom
-  )
-    emit('close')
+  ) {
+    requestClose()
+  }
 }
 
 onMounted(() => {
-  dialog.value?.showModal()
+  dialog.value?.showModal?.()
+  stateClass.value = 'is-open'
   focusContent()
 })
 watch(
@@ -54,26 +77,32 @@ watch(
   { flush: 'post' },
 )
 onDeactivated(() => {
+  clearTimeout(closeTimer)
   if (dialog.value?.open) {
     dialog.value.close()
     emit('close')
   }
 })
-onBeforeUnmount(() => dialog.value?.close())
+onBeforeUnmount(() => {
+  clearTimeout(closeTimer)
+  dialog.value?.close?.()
+})
 </script>
 
 <template>
   <dialog
     :id="id"
     ref="dialog"
+    class="t-modal"
+    :class="stateClass"
     :aria-labelledby="id + '-title'"
-    @cancel.prevent="!busy && emit('close')"
+    @cancel.prevent="requestClose"
     @click="clickBackdrop"
   >
     <div class="dialog-head">
       <div>
         <h2 :id="id + '-title'" ref="heading" tabindex="-1">{{ title }}</h2>
-        <p v-if="subtitle" class="muted">{{ subtitle }}</p>
+        <p v-if="subtitle" class="muted dialog-subtitle">{{ subtitle }}</p>
       </div>
       <button
         v-if="!hideClose"
@@ -82,7 +111,7 @@ onBeforeUnmount(() => dialog.value?.close())
         type="button"
         aria-label="Закрыть"
         :disabled="busy"
-        @click="emit('close')"
+        @click="requestClose"
       >
         <AppIcon name="close" :size="18" />
       </button>
@@ -91,3 +120,13 @@ onBeforeUnmount(() => dialog.value?.close())
     <div v-if="$slots.actions" class="dialog-footer"><slot name="actions" /></div>
   </dialog>
 </template>
+
+<style scoped>
+.dialog-head h2:focus {
+  outline: none;
+}
+.dialog-subtitle {
+  margin-top: 3px;
+  font-size: 13px;
+}
+</style>

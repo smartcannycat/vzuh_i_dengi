@@ -1,133 +1,225 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
-import orderScreenshot from './supply-order.webp'
+import LandingResearch from './LandingResearch.vue'
+import orderScreenshot from './supply-order.png'
 
 const navigation = [
   { id: 'solution', label: 'Решение' },
+  { id: 'results', label: 'Показатели' },
   { id: 'team', label: 'Команда' },
+]
+
+const workflowSteps = [
+  {
+    num: '01',
+    title: 'Три варианта расчёта',
+    body: '«Меньше списаний», «Баланс» и «Запас ходовых блюд» сразу показывают выручку и размер партии.',
+  },
+  {
+    num: '02',
+    title: 'Два цеха в одном окне',
+    body: '31 блюдо цеха роллов и 46 с фабрики-кухни. Заявки по цехам уходят в один клик.',
+  },
+  {
+    num: '03',
+    title: 'Итоги каждой смены',
+    body: 'Сверка показывает реальные продажи, остатки и то, как отработал выбранный прогноз.',
+  },
 ]
 
 const team = [
   {
-    name: 'klontaler',
+    name: 'Иван Колупаев',
     role: 'Фронтенд',
-    work: 'Кабинет менеджера, заявка и аналитика точки',
+    work: 'Кабинет менеджера и аналитика',
     profile: 'https://github.com/klontaler',
   },
   {
-    name: 'FFkulator',
+    name: 'Дмитрий Воднев',
     role: 'Бэкенд',
-    work: 'API заказов, сверка продаж и имитатор 1С',
+    work: 'Заказы, расчёт и интеграция с 1С',
+    profile: 'https://github.com/FFkuralator',
   },
   {
-    name: 'noobweer',
-    role: 'Данные и инфраструктура',
-    work: 'Аудит данных, генератор истории и подключение модели',
+    name: 'Дмитрий Кантур',
+    role: 'Данные',
+    work: 'Аудит выгрузок и история точки',
     profile: 'https://github.com/noobweer',
   },
   {
-    name: 'Alexhoup27',
-    role: 'Машинное обучение',
-    work: 'Прогноз спроса и подбор объёмов заказа',
+    name: 'Александр Евдокимов',
+    role: 'Прогноз',
+    work: 'Оценка спроса и подбор порций',
     profile: 'https://github.com/Alexhoup27',
   },
 ]
 
 onMounted(() => {
   const id = location.hash.slice(1)
-  document.getElementById(id)?.scrollIntoView()
+  if (id) {
+    document.getElementById(id)?.scrollIntoView()
+  }
 })
 </script>
 
 <template>
   <div id="top" class="landing">
     <a class="skip-link" href="#landing-main">К содержанию</a>
+
     <header class="landing-header">
       <div class="landing-frame header-content">
         <a class="landing-brand" href="#top">
-          <span class="landing-mark" aria-hidden="true"></span>
-          FreshCore
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>FreshCore</span>
         </a>
         <nav class="landing-nav" aria-label="Разделы лендинга">
           <a v-for="item in navigation" :key="item.id" :href="`#${item.id}`">{{ item.label }}</a>
         </nav>
-        <a class="landing-button landing-button--outline" href="/app">
-          Войти <AppIcon name="arrow-right" />
-        </a>
+        <div class="header-actions">
+          <a class="btn-bevel" href="/app">
+            Войти
+            <AppIcon name="arrow-right" :size="15" />
+          </a>
+        </div>
       </div>
     </header>
 
     <main id="landing-main" tabindex="-1">
-      <section id="solution" class="hero" aria-labelledby="solution-title">
-        <div class="landing-frame hero-layout">
-          <div class="hero-copy">
-            <p class="hero-label">Автозаказ готовой еды</p>
-            <h1 id="solution-title">Сколько порций заказать <span>на завтра?</span></h1>
-            <p class="hero-description">
-              FreshCore прогнозирует спрос и сравнивает три варианта поставки по риску дефицита,
-              стоимости списаний и ожидаемой прибыли. Менеджер правит порции и подтверждает заказ
-              для всех цехов.
-            </p>
-            <a class="landing-button" href="/app">
-              Открыть кабинет <AppIcon name="arrow-right" />
-            </a>
+      <section id="solution" class="hero-section" aria-labelledby="solution-title">
+        <div class="landing-frame">
+          <div class="hero-layout">
+            <div class="hero-copy">
+              <p class="hero-kicker">ВЖУХ-МАРКЕТ · ТУХАЧЕВСКОГО, 31</p>
+              <h1 id="solution-title">Сколько порций заказать <span>на завтра?</span></h1>
+              <p class="hero-description">
+                Сервис рассчитывает, сколько порций привезти по каждому из 77 блюд: ходовые позиции
+                остаются на витрине до закрытия, а выручка и распределение по цехам видны заранее.
+              </p>
+              <div class="hero-cta-row">
+                <a class="btn-emerald t-learn" href="/app?branch=demo#order">
+                  <span>Открыть демозаявку</span>
+                  <span class="t-learn-chevron" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                      <path
+                        class="t-learn-arm t-learn-arm-top"
+                        d="M6 4L10 8"
+                        stroke="currentColor"
+                        stroke-width="1.75"
+                        stroke-linecap="round"
+                      />
+                      <path
+                        class="t-learn-arm t-learn-arm-bot"
+                        d="M10 8L6 12"
+                        stroke="currentColor"
+                        stroke-width="1.75"
+                        stroke-linecap="round"
+                      />
+                    </svg>
+                  </span>
+                </a>
+                <a class="text-action" href="#results">
+                  Показатели
+                  <AppIcon name="chevron-down" :size="15" />
+                </a>
+              </div>
+            </div>
+
+            <div class="tablet-mock">
+              <span class="tablet-camera" aria-hidden="true"></span>
+              <div class="tablet-screen">
+                <img
+                  class="hero-image"
+                  :src="orderScreenshot"
+                  alt="Экран заявки на поставку FreshCore с тремя вариантами прогноза, итогом по цехам и фотографиями блюд"
+                  width="1024"
+                  height="640"
+                  fetchpriority="high"
+                />
+              </div>
+            </div>
           </div>
-          <img
-            class="hero-image"
-            :src="orderScreenshot"
-            alt="Заявка на поставку в FreshCore с вариантами прогноза и порциями по блюдам"
-            width="1920"
-            height="988"
-            fetchpriority="high"
-          />
+
+          <ol class="rule-strip">
+            <li v-for="step in workflowSteps" :key="step.num" class="rule-item">
+              <span class="rule-num">{{ step.num }}</span>
+              <h2>{{ step.title }}</h2>
+              <p>{{ step.body }}</p>
+            </li>
+          </ol>
         </div>
       </section>
 
-      <section id="team" class="team" aria-labelledby="team-title">
+      <LandingResearch class="landing-frame" />
+
+      <section id="team" class="team-section" aria-labelledby="team-title">
         <div class="landing-frame">
           <div class="team-heading">
-            <h2 id="team-title">Кто сделал FreshCore</h2>
-            <p>
-              Мы разобрали, как магазин заказывает еду и ведёт учёт в 1С, собрали прогноз спроса и
-              довели его до рабочего кабинета, где менеджер может изменить и подтвердить заказ.
+            <div>
+              <p class="section-kicker">КОМАНДА ПРОЕКТА</p>
+              <h2 id="team-title">Кто сделал FreshCore</h2>
+            </div>
+            <p class="section-note">
+              Объединили расчёт спроса, сценарии поставки и рабочий кабинет для ежедневного заказа.
             </p>
           </div>
-          <ul id="team-members" class="team-grid">
-            <li v-for="member in team" :key="member.name">
+
+          <ul id="team-members" class="team-list">
+            <li v-for="member in team" :key="member.name" class="team-column">
               <p class="member-role">{{ member.role }}</p>
               <h3>
-                <a v-if="member.profile" :href="member.profile">
-                  {{ member.name }} <AppIcon name="arrow-right" />
+                <a :href="member.profile" target="_blank" rel="noopener noreferrer">
+                  <span>{{ member.name }}</span>
+                  <AppIcon name="external-link" :size="14" />
                 </a>
-                <template v-else>{{ member.name }}</template>
               </h3>
               <p class="member-work">{{ member.work }}</p>
             </li>
           </ul>
+
+          <div class="cta-emerald">
+            <div class="cta-copy">
+              <p class="cta-kicker">ДЕМО-СТЕНД</p>
+              <h2>Попробовать на одной точке?</h2>
+              <p>
+                Откройте заявку по Тухачевского, 31 — можно изменить порции, сравнить три сценария и
+                посмотреть аналитику.
+              </p>
+            </div>
+            <div class="cta-actions">
+              <a class="btn-white" href="/app?branch=demo#order">
+                Открыть демозаявку
+                <AppIcon name="arrow-right" :size="16" />
+              </a>
+              <a class="btn-ghost-light" href="/app?branch=demo#overview">Аналитика точки</a>
+            </div>
+          </div>
         </div>
       </section>
     </main>
 
     <footer class="landing-frame landing-footer">
-      <span>FreshCore</span>
-      <a class="landing-link" href="#top">Наверх <AppIcon name="chevron-down" /></a>
+      <div class="footer-brand">
+        <span class="brand-mark brand-mark--sm" aria-hidden="true"></span>
+        <span>FreshCore · Вжух-Маркет</span>
+      </div>
+      <div class="footer-links">
+        <a href="/app">Кабинет</a>
+        <a class="footer-top" href="#top">
+          Наверх
+          <AppIcon name="arrow-up" :size="14" />
+        </a>
+      </div>
     </footer>
   </div>
 </template>
 
 <style scoped>
 .landing {
-  --landing-gutter: clamp(18px, 5vw, 72px);
-  --landing-space: clamp(52px, 7vw, 96px);
-  --landing-paper: #f7f5eb;
-  --landing-green: #14281e;
-  --landing-ink: #1b2b20;
-  --landing-muted: #505d51;
-  --landing-line: #d7d9ca;
-  --landing-accent: #d7ef9a;
-  color: var(--landing-ink);
-  background: var(--landing-paper);
+  --landing-gutter: clamp(18px, 4.5vw, 56px);
+  --landing-space: clamp(40px, 5.5vw, 72px);
+  color: var(--ink);
+  background: var(--canvas);
 }
 .landing-frame {
   width: min(1240px, calc(100% - 2 * var(--landing-gutter)));
@@ -137,250 +229,493 @@ onMounted(() => {
   padding-bottom: 0;
 }
 .landing a {
-  color: inherit;
+  text-decoration: none;
 }
 .landing :focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 4px;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
-.landing section[id],
+.landing :deep(section[id]),
+.landing :deep(#research),
 #team-members {
-  scroll-margin-top: 16px;
+  scroll-margin-top: 80px;
 }
-.landing-header,
-.hero {
-  background: var(--landing-green);
-  color: var(--landing-paper);
-}
+
+/* Header */
 .landing-header {
-  border-bottom: 1px solid #ffffff29;
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky-panel);
+  background: rgba(253, 253, 253, 0.94);
+  border-bottom: 1px solid var(--line);
 }
 .header-content {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 20px;
-  min-height: 72px;
+  gap: 16px;
+  min-height: 62px;
 }
 .landing-brand {
   display: inline-flex;
   align-items: center;
   justify-self: start;
   gap: 10px;
-  font-size: 24px;
-  font-weight: 720;
-  letter-spacing: -0.06em;
-  text-decoration: none;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 600;
 }
-.landing-mark {
+.brand-mark {
   display: grid;
-  width: 25px;
-  height: 25px;
+  width: 24px;
+  height: 24px;
   place-items: center;
-  border: 2px solid currentColor;
+  border: 2px solid #16a34a;
   border-radius: 50%;
-  color: var(--landing-accent);
+  flex: none;
 }
-.landing-mark::after {
-  width: 9px;
-  height: 9px;
+.brand-mark::after {
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: currentColor;
+  background: #16a34a;
   content: '';
+}
+.brand-mark--sm {
+  width: 18px;
+  height: 18px;
+  border-width: 1.75px;
+}
+.brand-mark--sm::after {
+  width: 6px;
+  height: 6px;
 }
 .landing-nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px clamp(15px, 3vw, 40px);
+  gap: 4px clamp(14px, 2.5vw, 32px);
 }
 .landing-nav a {
-  padding-block: 9px;
-  text-decoration: none;
+  padding: 6px 4px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  transition: color var(--duration-quick) var(--ease-smooth-out);
 }
-.landing-button,
-.landing-link {
+.landing-nav a:hover {
+  color: var(--ink);
+}
+.header-actions {
+  justify-self: end;
+}
+
+/* Buttons & Interactive Affordances */
+.btn-bevel,
+.btn-emerald,
+.btn-white,
+.btn-ghost-light {
   display: inline-flex;
-  width: fit-content;
-  min-height: 44px;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  font-weight: 650;
-}
-.landing a.landing-button {
+  gap: 8px;
+  min-height: 40px;
   padding: 8px 18px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--landing-accent);
-  color: var(--landing-green);
-  text-decoration: none;
+  border-radius: var(--radius-pill);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-quick) var(--ease-smooth-out),
+    transform var(--duration-micro) var(--ease-smooth-out);
 }
-.landing a.landing-button:hover {
-  background: #e6f8bd;
+.btn-bevel {
+  min-height: 36px;
+  padding: 7px 15px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13.5px;
+  box-shadow: var(--shadow-bevel);
 }
-.landing a.landing-button--outline {
-  justify-self: end;
-  border-color: #ffffff61;
-  background: transparent;
-  color: inherit;
+.btn-bevel:hover {
+  background: var(--surface-stage);
 }
-.landing a.landing-button--outline:hover {
-  background: #ffffff12;
+.btn-emerald {
+  background: #15803d;
+  color: #ffffff;
 }
-.landing .landing-button:focus-visible {
-  outline-color: var(--landing-accent);
+.btn-emerald:hover {
+  background: #166534;
 }
-.landing-link,
-.landing-nav a:hover,
-.team-grid a:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
+.btn-white {
+  background: #ffffff;
+  color: #14532d;
 }
-.hero {
-  padding-block: clamp(28px, 4vw, 56px) clamp(36px, 5vw, 70px);
+.btn-white:hover {
+  background: #f0fdf4;
+}
+.btn-ghost-light {
+  background: #166534;
+  color: #ffffff;
+}
+.btn-ghost-light:hover {
+  background: #14532d;
+}
+.btn-emerald:active,
+.btn-white:active,
+.btn-ghost-light:active,
+.btn-bevel:active {
+  transform: scale(0.98);
+}
+
+/* 24 Learn-more hover motion on primary chevron */
+.t-learn-chevron {
+  display: inline-flex;
+  transform: translateX(0);
+  transition: transform 350ms var(--ease-smooth-out);
+}
+.t-learn-arm {
+  transform-box: view-box;
+  transform-origin: 10px 8px;
+  transition: transform 350ms var(--ease-smooth-out);
+}
+.t-learn:hover .t-learn-chevron {
+  transform: translateX(2px);
+}
+.t-learn:hover .t-learn-arm-top {
+  transform: rotate(8deg);
+}
+.t-learn:hover .t-learn-arm-bot {
+  transform: rotate(-8deg);
+}
+
+.text-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 6px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+.text-action:hover {
+  color: var(--accent);
+}
+
+/* Hero */
+.hero-section {
+  padding-block: clamp(28px, 4vw, 52px) clamp(32px, 4.5vw, 52px);
 }
 .hero-layout {
   display: grid;
-  width: min(1640px, calc(100% - 2 * var(--landing-gutter)));
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2.25fr);
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
   align-items: center;
-  gap: clamp(24px, 5vw, 70px);
+  gap: clamp(24px, 4vw, 48px);
 }
-.hero-label {
-  margin-bottom: clamp(10px, 2vw, 20px);
-  color: var(--landing-accent);
-  font-weight: 650;
+.hero-kicker,
+.section-kicker {
+  color: var(--accent);
+  font: 500 11px/1.4 var(--font-mono);
+  letter-spacing: 0.06em;
 }
-.hero h1 {
-  max-width: 13ch;
-  font-size: clamp(40px, 5.65vw, 84px);
-  font-weight: 570;
-  line-height: 0.99;
-  letter-spacing: -0.065em;
+.hero-copy h1 {
+  margin-top: 12px;
+  max-width: 12ch;
+  font-size: clamp(38px, 5vw, 62px);
+  font-weight: 500;
+  line-height: 1.02;
+  color: var(--ink);
   text-wrap: balance;
 }
-.hero h1 span {
-  color: var(--landing-accent);
+.hero-copy h1 span {
+  color: var(--accent);
   white-space: nowrap;
 }
 .hero-description {
-  max-width: 48ch;
-  margin-block: clamp(14px, 2vw, 25px) clamp(19px, 2.4vw, 32px);
-  color: #dce5d8;
-  font-size: clamp(15px, 1.4vw, 19px);
-  line-height: 1.55;
+  margin-block: 16px 24px;
+  max-width: 40ch;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.hero-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+/* Tablet Hardware Mockup */
+.tablet-mock {
+  position: relative;
+  padding: 15px;
+  border-radius: 28px;
+  background: #141416;
+  box-shadow:
+    0 24px 48px -12px rgba(0, 0, 0, 0.2),
+    0 8px 18px -6px rgba(0, 0, 0, 0.1),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 0 0 1px rgba(0, 0, 0, 0.18);
+}
+.tablet-camera {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #27272a;
+  box-shadow:
+    inset 0 0 0 1px #09090b,
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+  transform: translateX(-50%);
+}
+.tablet-screen {
+  border-radius: 15px;
+  background: #ffffff;
+  overflow: hidden;
 }
 .hero-image {
   display: block;
-  width: 100%;
+  width: calc(100% + 10px);
+  max-width: none;
   height: auto;
-  border: 1px solid #ffffff40;
-  border-radius: 8px;
 }
-.team {
+
+/* Unified Horizontal Rule Strip */
+.rule-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: clamp(32px, 4.5vw, 52px) 0 0;
+  padding: 0;
+  list-style: none;
+  background: var(--surface);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.rule-item {
+  padding: 22px 24px;
+}
+.rule-item + .rule-item {
+  border-left: 1px solid var(--line);
+}
+.rule-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 24px;
+  padding-inline: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+  font: 500 12px/1 var(--font-mono);
+}
+.rule-item h2 {
+  margin-top: 12px;
+  font-size: 16.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.rule-item p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.48;
+  text-wrap: pretty;
+}
+
+/* Team */
+.team-section {
   padding-block: var(--landing-space);
-  border-top: 1px solid var(--landing-line);
-  background: #eeeee3;
+  border-top: 1px solid var(--line);
+  background: var(--surface-stage);
 }
 .team-heading {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 16px clamp(24px, 5vw, 68px);
+  align-items: end;
+  gap: 12px clamp(20px, 4vw, 48px);
+  margin-bottom: 26px;
 }
-.team h2 {
-  max-width: 15ch;
-  font-size: clamp(35px, 4.3vw, 61px);
-  line-height: 1;
-  letter-spacing: -0.06em;
-  text-wrap: balance;
+.team-heading h2 {
+  margin-top: 6px;
+  font-size: clamp(26px, 3.3vw, 38px);
+  font-weight: 500;
+  line-height: 1.08;
 }
-.team-heading p {
-  max-width: 56ch;
-  color: var(--landing-muted);
-  font-size: clamp(16px, 1.4vw, 19px);
-  line-height: 1.55;
+.section-note {
+  color: var(--muted);
+  font-size: 14.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
 }
-.team-grid {
+.team-list {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 22px clamp(16px, 3vw, 40px);
-  margin: clamp(24px, 4vw, 52px) 0 0;
+  gap: 20px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
-.team-grid > li {
+.team-column {
   padding-top: 16px;
-  border-top: 1px solid #979f8f;
+  border-top: 2px solid var(--line-strong);
+  transition: border-color var(--duration-quick) var(--ease-smooth-out);
 }
-.team-grid h3 {
-  margin-block: 4px 8px;
-  font-size: clamp(20px, 2.1vw, 29px);
-  font-weight: 630;
-  letter-spacing: -0.04em;
-}
-.team-grid a {
-  display: inline-flex;
-  min-height: 34px;
-  align-items: center;
-  gap: 5px;
-  text-decoration: none;
-}
-.member-role,
-.member-work {
-  color: var(--landing-muted);
+.team-column:hover {
+  border-top-color: var(--accent);
 }
 .member-role {
-  font-size: 13px;
-  font-weight: 650;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 500;
 }
-.landing-footer {
+.team-column h3 {
+  margin-block: 6px 6px;
+  font-size: 18px;
+  line-height: 1.25;
+  font-weight: 500;
+}
+.team-column h3 a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+.team-column h3 a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.member-work {
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+/* Solid Emerald CTA Block */
+.cta-emerald {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 20px 32px;
+  margin-top: 36px;
+  padding: clamp(24px, 3.6vw, 36px);
+  border-radius: var(--radius-xl);
+  background: #14532d;
+  color: #ffffff;
+}
+.cta-copy {
+  max-width: 48ch;
+}
+.cta-kicker {
+  color: #86efac;
+  font: 500 11px/1.4 var(--font-mono);
+  letter-spacing: 0.06em;
+}
+.cta-emerald h2 {
+  margin-block: 6px 8px;
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 500;
+}
+.cta-copy p:last-child {
+  color: #dcfce7;
+  font-size: 14.5px;
+  line-height: 1.48;
+  text-wrap: pretty;
+}
+.cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Footer */
+.landing-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
   min-height: 64px;
-  gap: 12px;
 }
-.landing-footer span {
-  font-size: 18px;
-  font-weight: 720;
-  letter-spacing: -0.05em;
+.footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
 }
-.landing-footer svg {
-  transform: rotate(180deg);
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  font-size: 13.5px;
+  color: var(--muted);
 }
-@media (max-width: 920px) {
-  .hero-layout {
+.footer-links a {
+  color: inherit;
+}
+.footer-links a:hover {
+  color: var(--ink);
+}
+.footer-links .footer-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+@media (max-width: 980px) {
+  .hero-layout,
+  .team-heading,
+  .rule-strip {
     grid-template-columns: 1fr;
   }
-  .team-grid {
+  .rule-item + .rule-item {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .team-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 740px) {
+@media (max-width: 720px) {
   .header-content {
     grid-template-columns: 1fr auto;
-    gap: 4px 12px;
-    padding-block: 8px 4px;
+    gap: 6px 12px;
+    padding-block: 8px;
   }
   .landing-nav {
     grid-row: 2;
     grid-column: 1 / -1;
-    font-size: 14px;
   }
-  .team-heading {
+  .team-list {
     grid-template-columns: 1fr;
   }
-  .hero h1 {
-    font-size: clamp(39px, 9.6vw, 64px);
+  .tablet-mock {
+    padding: 10px;
+    border-radius: 20px;
+  }
+  .tablet-camera {
+    top: 3px;
+    width: 5px;
+    height: 5px;
+  }
+  .tablet-screen {
+    border-radius: 11px;
   }
 }
-@media (max-width: 370px) {
-  .hero {
-    padding-block: 20px 24px;
-  }
-  .team-grid {
-    grid-template-columns: 1fr;
+@media (prefers-reduced-motion: reduce) {
+  .t-learn-chevron,
+  .t-learn-arm {
+    transition: none;
   }
 }
 </style>

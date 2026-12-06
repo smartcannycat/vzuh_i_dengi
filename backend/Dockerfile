@@ -12,8 +12,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --home-dir /home/app --create-home app \
-    && mkdir -p /app /simulator \
-    && chown app:app /app /simulator
+    && mkdir -p /app /app/staticfiles /simulator \
+    && chown app:app /app /app/staticfiles /simulator
 
 WORKDIR /app
 
@@ -24,6 +24,12 @@ COPY --chown=app:app backend ./backend
 COPY --chown=app:app data/sku_catalog_v1.csv ./data/sku_catalog_v1.csv
 
 USER app
+
+RUN DJANGO_SECRET_KEY=collectstatic \
+    POSTGRES_DB=collectstatic \
+    POSTGRES_USER=collectstatic \
+    POSTGRES_PASSWORD=collectstatic \
+    python -m django collectstatic --noinput
 
 FROM base AS dev
 CMD ["sh", "-ec", "python -m django migrate --noinput && exec python -m django runserver 0.0.0.0:8000"]

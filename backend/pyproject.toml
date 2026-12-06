@@ -9,6 +9,7 @@ dependencies = [
     "granian>=2,<3",
     "psycopg[binary]>=3.2,<4",
     "celery[redis]>=5.4,<6",
+    "whitenoise>=6.8,<7",
 ]
 
 [dependency-groups]

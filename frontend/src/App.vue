@@ -352,11 +352,12 @@ onBeforeUnmount(() => {
 .branch-control select {
   width: 100%;
   min-height: 34px;
-  border: 1px solid var(--control-edge);
-  border-radius: 6px;
-  padding: 6px 34px 6px 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  padding: 6px 34px 6px 12px;
   color: var(--ink);
   background: var(--surface);
+  box-shadow: var(--shadow-bevel);
 }
 .branch-control svg {
   position: absolute;

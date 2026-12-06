@@ -18,6 +18,7 @@ const now = useSubmissionClock(() => props.plan.submissionWindows)
 const totals = computed(() =>
   workshopTotals(props.plan.order.lines, props.quantities, props.period),
 )
+const hasBaseline = computed(() => totals.value.some(([, value]) => value.base !== null))
 const sum = computed(() => totals.value.reduce((total, [, value]) => total + value.quantity, 0))
 const positions = computed(
   () => Object.values(props.quantities).filter((value) => value > 0).length,
@@ -87,7 +88,7 @@ function changeLabel(value: { quantity: number; base: number | null }) {
 
 <template>
   <div class="sheet overview-panel forecast-overview">
-    <section aria-labelledby="forecast-title">
+    <section class="forecast-options-col" aria-labelledby="forecast-title">
       <div class="block-heading">
         <h2 id="forecast-title">Варианты прогноза</h2>
         <span role="status"> Ожидаемая выручка · {{ money(plan.order.metrics?.revenue) }} </span>
@@ -112,19 +113,13 @@ function changeLabel(value: { quantity: number; base: number | null }) {
                 <span class="radio-dot" aria-hidden="true"></span>{{ option.label }}
               </button>
             </h3>
-            <small v-if="option.id === plan.recommendedId" class="scenario-note"
-              >Рекомендуется</small
+            <span
+              v-if="option.id === plan.recommendedId"
+              class="scenario-note badge-pill badge-pill--accent"
+              >Рекомендуется</span
             >
           </header>
           <dl class="scenario-metrics">
-            <div v-if="option.metrics.grossProfit !== undefined">
-              <dt>Валовая прибыль</dt>
-              <dd>
-                {{
-                  option.metrics.profitEstimated && option.metrics.grossProfit !== null ? '≈ ' : ''
-                }}{{ money(option.metrics.grossProfit) }}
-              </dd>
-            </div>
             <div class="scenario-profit">
               <dt>Финансовый результат</dt>
               <dd>
@@ -159,6 +154,7 @@ function changeLabel(value: { quantity: number; base: number | null }) {
         }}
       </p>
     </section>
+
     <section class="forecast-order" aria-labelledby="workshop-title">
       <h2 id="workshop-title">К заказу по цехам</h2>
       <div class="workshop-total">
@@ -187,7 +183,7 @@ function changeLabel(value: { quantity: number; base: number | null }) {
               </small>
             </span>
             <strong>{{ number(value.quantity) }} шт.</strong>
-            <small>{{ changeLabel(value) }}</small>
+            <small v-if="hasBaseline">{{ changeLabel(value) }}</small>
           </button>
           <small
             v-if="id && submissionLabels.has(id)"
@@ -197,10 +193,13 @@ function changeLabel(value: { quantity: number; base: number | null }) {
           >
         </li>
       </ul>
-      <p v-if="period" id="workshop-basis" class="report-note">
+      <p v-if="period && hasBaseline" id="workshop-basis" class="report-note">
         {{ period.days === 1 ? 'Разница с заказом за день' : 'Разница со средним заказом' }} ·
         {{ dateRange(period.start, period.end) }}
       </p>
+      <div v-if="$slots.action" class="forecast-action">
+        <slot name="action" />
+      </div>
     </section>
   </div>
 </template>
@@ -214,5 +213,6 @@ function changeLabel(value: { quantity: number; base: number | null }) {
   display: block;
   color: var(--critical);
   font-size: 12px;
+  margin-top: 2px;
 }
 </style>

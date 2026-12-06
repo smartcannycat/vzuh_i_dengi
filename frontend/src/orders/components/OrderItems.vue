@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { onClickOutside } from '@vueuse/core'
+import { storeToRefs } from 'pinia'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { dateRange, number, orderLineWarning, quantityInput, signed } from '../format'
 import { orderCategory } from '../categories'
+import { getDishCategoryIcon, getDishPhoto } from '../dishMedia'
+import { isLineEdited, useSafeOrderStore } from '../orderStore'
+import AppDrawer from '../../ui/AppDrawer.vue'
 import AppIcon from '../../ui/AppIcon.vue'
+import PillTabs, { type PillTabItem } from '../../ui/PillTabs.vue'
+import QuantityStepper from '../../ui/QuantityStepper.vue'
 import type { ComparisonPeriod, OrderLine, OrderPlan, Quantities } from '../types'
 import { workshopName } from '../workshops'
 import OrderLineDetails from './OrderLineDetails.vue'
@@ -23,12 +30,14 @@ const emit = defineEmits<{
   recalculate: []
 }>()
 const periodDays = defineModel<ComparisonPeriod['days']>('periodDays', { required: true })
-const query = ref('')
-const category = ref('')
-const workshop = ref<string | null>('')
-const onlyEdited = ref(false)
-const onlyReview = ref(false)
-const expanded = ref<string | null>(null)
+const orderStore = useSafeOrderStore()
+const { query, category, workshop, onlyEdited, onlyReview, activeDetailSku } =
+  storeToRefs(orderStore)
+const categoryMenuOpen = ref(false)
+const categoryMenuWrap = useTemplateRef('categoryMenuWrap')
+onClickOutside(categoryMenuWrap, () => {
+  categoryMenuOpen.value = false
+})
 
 const lines = computed(() => props.plan.order.lines)
 const categories = computed(() =>
@@ -37,20 +46,45 @@ const categories = computed(() =>
 const workshops = computed(() =>
   [...new Set(lines.value.map(({ workshopId }) => workshopId))].sort(),
 )
+const workshopTabItems = computed<PillTabItem[]>(() => [
+  { id: '', label: 'Все позиции', count: number(lines.value.length), countId: 'all-count' },
+  ...workshops.value.map((id) => ({
+    id: id ?? '__null__',
+    label: workshopName(props.plan.workshops, id),
+  })),
+])
+const activeWorkshopTab = computed({
+  get: () => (workshop.value === null ? '__null__' : workshop.value),
+  set: (value: string) => {
+    selectWorkshop(value === '__null__' ? null : value)
+  },
+})
+
 const period = computed(() =>
   props.plan.comparisonPeriods.find(({ days }) => days === periodDays.value),
 )
+const hasBaseline = computed(() =>
+  Boolean(
+    period.value && lines.value.some((line) => line.baselineDemand[period.value!.days] != null),
+  ),
+)
+const showEditedFilter = computed(() => editedSkus.value.size > 0 || onlyEdited.value)
+const showReviewFilter = computed(() => warnings.value.size > 0 || onlyReview.value)
+const showToolsBar = computed(() => props.plan.comparisonPeriods.length > 0 && hasBaseline.value)
 const invalidQuantities = computed(() => new Set(props.invalidSkus))
 const editedSkus = computed(
   () =>
     new Set(
       lines.value
-        .filter(({ sku }) => {
-          if (!Object.hasOwn(props.pending, sku))
-            return Object.hasOwn(props.plan.order.manualQuantities, sku)
-          const quantity = quantityInput(props.pending[sku])
-          return quantity === null || quantity !== portions(props.optionQuantities, sku)
-        })
+        .filter(({ sku }) =>
+          isLineEdited(
+            sku,
+            props.pending,
+            props.plan.order.quantities,
+            props.plan.order.manualQuantities,
+            props.optionQuantities,
+          ),
+        )
         .map(({ sku }) => sku),
     ),
 )
@@ -64,7 +98,7 @@ const warnings = computed(() => {
 })
 const filtered = computed(() => {
   const needle = query.value.trim().toLocaleLowerCase('ru')
-  return lines.value.filter((line) => {
+  const matched = lines.value.filter((line) => {
     const { sku, name, workshopId } = line
     return (
       (workshop.value === '' || workshop.value === workshopId) &&
@@ -76,7 +110,19 @@ const filtered = computed(() => {
         (onlyReview.value && warnings.value.has(sku)))
     )
   })
+  if (workshop.value !== '') return matched
+  const withPhoto: OrderLine[] = []
+  const withoutPhoto: OrderLine[] = []
+  for (const line of matched) {
+    ;(getDishPhoto(line.name) ? withPhoto : withoutPhoto).push(line)
+  }
+  return [...withPhoto, ...withoutPhoto]
 })
+const activeDetailLine = computed(() =>
+  activeDetailSku.value
+    ? (lines.value.find((line) => line.sku === activeDetailSku.value) ?? null)
+    : null,
+)
 
 const periodLabels = { 1: 'Последний день', 7: 'Среднее за неделю', 30: 'Среднее за месяц' }
 
@@ -113,6 +159,12 @@ const emptyMessage = computed(() => {
     return 'Позиций для проверки нет'
   return 'Подходящих товаров нет'
 })
+watch(
+  () => props.plan.order.id,
+  (next, prev) => {
+    if (prev && next !== prev) orderStore.resetAll()
+  },
+)
 watch(category, (value) => {
   if (value) workshop.value = ''
 })
@@ -127,216 +179,277 @@ async function filterWorkshop(id: string | null) {
 }
 async function focusInvalid(sku: string, field: 'quantity' | 'stock' = 'quantity') {
   clearFilters()
-  if (field === 'stock') expanded.value = sku
+  if (field === 'stock') activeDetailSku.value = sku
   await nextTick()
   document.getElementById(field + '-' + encodeURIComponent(sku))?.focus()
 }
 defineExpose({ filterWorkshop, focusInvalid })
 
+function selectCategory(value: string) {
+  category.value = value
+  categoryMenuOpen.value = false
+}
+
 function clearFilters() {
   query.value = ''
   workshop.value = ''
   category.value = ''
+  categoryMenuOpen.value = false
   onlyEdited.value = false
   onlyReview.value = false
 }
 </script>
 
 <template>
-  <section class="sheet" aria-labelledby="items-title">
+  <section class="sheet items-sheet" aria-labelledby="items-title">
     <div class="sheet-heading">
-      <h2 id="items-title" tabindex="-1">Состав заявки</h2>
-      <label class="search-field">
-        <span data-icon="search"><AppIcon name="search" /></span>
-        <input
-          id="search"
-          v-model="query"
-          type="search"
-          placeholder="Найти товар"
-          aria-label="Найти товар"
-          autocomplete="off"
-        />
-      </label>
-    </div>
-    <div class="sheet-toolbar">
-      <div class="views" role="group" aria-label="Цех">
-        <button
-          type="button"
-          class="view-button"
-          :aria-pressed="workshop === '' && !category"
-          @click="selectWorkshop('')"
-        >
-          Все позиции <span id="all-count">{{ number(lines.length) }}</span>
-        </button>
-        <button
-          v-for="id in workshops"
-          :key="id ?? ''"
-          type="button"
-          class="view-button"
-          :aria-pressed="workshop === id"
-          @click="selectWorkshop(id)"
-        >
-          {{ workshopName(plan.workshops, id) }}
-        </button>
+      <div class="sheet-title-group">
+        <h2 id="items-title" tabindex="-1">Состав заявки</h2>
+        <PillTabs v-model="activeWorkshopTab" :items="workshopTabItems" label="Цех" mode="group" />
       </div>
-    </div>
-    <div class="basis-tools">
-      <div id="status-filters" class="status-filters" role="group" aria-label="Фильтр по статусу">
+      <div class="sheet-heading-tools">
         <button
           type="button"
           class="status-filter"
+          :disabled="!showEditedFilter"
           :aria-pressed="onlyEdited"
           @click="onlyEdited = !onlyEdited"
         >
-          Изменённые <span id="edit-count">{{ number(editedSkus.size) }}</span>
+          Изменённые
+          <span id="edit-count" class="filter-count">{{ number(editedSkus.size) }}</span>
         </button>
         <button
+          v-if="showReviewFilter"
           type="button"
           class="status-filter"
           :aria-pressed="onlyReview"
           @click="onlyReview = !onlyReview"
         >
-          На проверку <span id="review-count">{{ number(warnings.size) }}</span>
+          На проверку
+          <span id="review-count" class="filter-count">{{ number(warnings.size) }}</span>
         </button>
+        <div
+          v-if="categories.length > 1"
+          ref="categoryMenuWrap"
+          class="category-dropdown"
+          @keydown.escape="categoryMenuOpen = false"
+        >
+          <button
+            type="button"
+            class="category-trigger select-pill"
+            :class="{ 'is-active': !!category }"
+            aria-haspopup="listbox"
+            :aria-expanded="categoryMenuOpen"
+            aria-label="Категория"
+            @click="categoryMenuOpen = !categoryMenuOpen"
+          >
+            <AppIcon name="filter" :size="13" />
+            <span>{{ category || 'Все категории' }}</span>
+            <AppIcon
+              name="chevron-down"
+              :size="13"
+              class="category-chevron"
+              :class="{ 'is-open': categoryMenuOpen }"
+            />
+          </button>
+          <div
+            class="t-dropdown category-menu"
+            data-origin="top-right"
+            :class="{ 'is-open': categoryMenuOpen }"
+            role="listbox"
+            aria-label="Категории"
+          >
+            <button
+              type="button"
+              role="option"
+              class="category-option"
+              :aria-selected="category === ''"
+              @click="selectCategory('')"
+            >
+              <span>Все категории</span>
+              <AppIcon v-if="category === ''" name="check" :size="14" />
+            </button>
+            <button
+              v-for="name in categories"
+              :key="name"
+              type="button"
+              role="option"
+              class="category-option"
+              :aria-selected="category === name"
+              @click="selectCategory(name)"
+            >
+              <span>{{ name }}</span>
+              <AppIcon v-if="category === name" name="check" :size="14" />
+            </button>
+          </div>
+        </div>
+        <label class="search-field">
+          <span data-icon="search"><AppIcon name="search" :size="15" /></span>
+          <input
+            id="search"
+            v-model="query"
+            type="search"
+            placeholder="Найти товар"
+            aria-label="Найти товар"
+            autocomplete="off"
+          />
+        </label>
       </div>
-      <label v-if="categories.length" class="category-filter">
-        Категория
-        <select v-model="category">
-          <option value="">Все категории</option>
-          <option v-for="name in categories" :key="name" :value="name">{{ name }}</option>
-        </select>
-        <span data-icon="chevron-down"><AppIcon name="chevron-down" /></span>
-      </label>
-      <label v-if="plan.comparisonPeriods.length">
-        Период сравнения
-        <select id="basis-period" v-model="periodDays">
+    </div>
+    <div v-if="showToolsBar" class="basis-tools">
+      <div id="status-filters" class="status-filters"></div>
+      <label v-if="plan.comparisonPeriods.length && hasBaseline" class="basis-select select-pill">
+        <span>Период сравнения:</span>
+        <select id="basis-period" v-model="periodDays" aria-label="Период сравнения">
           <option v-for="item in plan.comparisonPeriods" :key="item.days" :value="item.days">
             {{ periodLabels[item.days] }}
           </option>
         </select>
-        <span data-icon="chevron-down"><AppIcon name="chevron-down" /></span>
-        <span v-if="period" id="basis-range">{{ dateRange(period.start, period.end) }}</span>
+        <span data-icon="chevron-down"><AppIcon name="chevron-down" :size="13" /></span>
+        <span v-if="period" id="basis-range" class="basis-range">{{
+          dateRange(period.start, period.end)
+        }}</span>
       </label>
     </div>
-    <table class="items-table" aria-label="Товары в заявке">
-      <thead>
-        <tr>
-          <th scope="col">Товар</th>
-          <th scope="col" class="demand">Спрос<span class="unit">, шт./день</span></th>
-          <th v-if="period" scope="col" class="to-base">
-            Разница с продажами<span class="unit">, шт./день</span>
-          </th>
-          <th scope="col" class="suggestion">Рекомендация<span class="unit">, шт.</span></th>
-          <th scope="col" class="quantity">К заказу<span class="unit">, шт.</span></th>
-        </tr>
-      </thead>
-      <tbody id="lines">
-        <template v-for="line in filtered" :key="line.sku">
-          <tr :data-row="line.sku">
+
+    <div class="items-table-wrap">
+      <table class="items-table" aria-label="Товары в заявке">
+        <thead>
+          <tr>
+            <th scope="col">Товар</th>
+            <th scope="col" class="demand">Спрос<span class="unit">, шт./день</span></th>
+            <th v-if="period && hasBaseline" scope="col" class="to-base">
+              Разница с продажами<span class="unit">, шт./день</span>
+            </th>
+            <th scope="col" class="suggestion">Рекомендация<span class="unit">, шт.</span></th>
+            <th scope="col" class="quantity">К заказу<span class="unit">, шт.</span></th>
+          </tr>
+        </thead>
+        <tbody id="lines">
+          <tr
+            v-for="line in filtered"
+            :key="line.sku"
+            :data-row="line.sku"
+            :class="{ 'is-selected': activeDetailSku === line.sku }"
+          >
             <th scope="row" class="product-cell">
               <button
                 type="button"
                 class="product-button"
+                aria-haspopup="dialog"
                 :aria-label="'Расчёт позиции: ' + line.name"
-                :aria-expanded="expanded === line.sku"
-                :aria-controls="expanded === line.sku ? 'row-detail' : undefined"
-                @click="expanded = expanded === line.sku ? null : line.sku"
+                :aria-expanded="activeDetailSku === line.sku"
+                @click="activeDetailSku = activeDetailSku === line.sku ? null : line.sku"
               >
-                <AppIcon name="chevron-right" :size="14" />
-                <span class="product-text">
-                  <span class="product-name">{{ line.name }}</span
-                  ><span class="product-category">{{ warnings.get(line.sku) }}</span>
+                <span class="product-thumb" aria-hidden="true">
+                  <img
+                    v-if="getDishPhoto(line.name)"
+                    :src="getDishPhoto(line.name)!"
+                    alt=""
+                    width="36"
+                    height="36"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <AppIcon v-else :name="getDishCategoryIcon(line.category)" :size="15" />
                 </span>
+                <span class="product-text">
+                  <span class="product-name">{{ line.name }}</span>
+                  <span
+                    v-if="warnings.get(line.sku)"
+                    class="badge-pill badge-pill--warning product-warning"
+                  >
+                    {{ warnings.get(line.sku) }}
+                  </span>
+                </span>
+                <AppIcon name="chevron-right" :size="14" class="row-chevron" />
               </button>
             </th>
             <td class="demand">{{ number(line.demand, 1) }}</td>
-            <td v-if="period" class="to-base" :title="basisTitle(line)">{{ compare(line) }}</td>
+            <td v-if="period && hasBaseline" class="to-base" :title="basisTitle(line)">
+              {{ compare(line) }}
+            </td>
             <td class="suggestion">{{ number(portions(recommendations, line.sku)) }}</td>
             <td class="quantity">
               <strong v-if="plan.order.status === 'confirmed'">{{
                 number(quantityInput(rawQuantity(line.sku)))
               }}</strong>
-              <div v-else class="stepper">
-                <button
-                  type="button"
-                  :aria-label="'Уменьшить количество: ' + line.name"
-                  :disabled="locked || !quantityInput(rawQuantity(line.sku))"
-                  @click="nudge(line.sku, -1)"
-                >
-                  <AppIcon name="minus" :size="12" />
-                </button>
-                <input
-                  :id="'quantity-' + encodeURIComponent(line.sku)"
-                  type="text"
-                  inputmode="numeric"
-                  autocomplete="off"
-                  :aria-label="'К заказу, шт.: ' + line.name"
-                  :value="rawQuantity(line.sku)"
-                  :disabled="locked"
-                  :aria-invalid="invalidQuantities.has(line.sku)"
-                  :aria-describedby="
-                    invalidQuantities.has(line.sku)
-                      ? 'quantity-error-' + encodeURIComponent(line.sku)
-                      : undefined
-                  "
-                  @input="emit('quantity', line.sku, ($event.target as HTMLInputElement).value)"
-                />
-                <button
-                  type="button"
-                  :aria-label="'Увеличить количество: ' + line.name"
-                  :disabled="locked"
-                  @click="nudge(line.sku, 1)"
-                >
-                  <AppIcon name="plus" :size="12" />
-                </button>
-              </div>
+              <QuantityStepper
+                v-else
+                :input-id="'quantity-' + encodeURIComponent(line.sku)"
+                :value="rawQuantity(line.sku)"
+                :input-label="'К заказу, шт.: ' + line.name"
+                :decrease-label="'Уменьшить количество: ' + line.name"
+                :increase-label="'Увеличить количество: ' + line.name"
+                :disabled="locked"
+                :can-decrease="!!quantityInput(rawQuantity(line.sku))"
+                :invalid="invalidQuantities.has(line.sku)"
+                :edited="editedSkus.has(line.sku)"
+                :error-id="'quantity-error-' + encodeURIComponent(line.sku)"
+                @change="emit('quantity', line.sku, $event)"
+                @nudge="nudge(line.sku, $event)"
+              />
               <span
                 v-if="invalidQuantities.has(line.sku)"
-                class="qty-error critical"
                 :id="'quantity-error-' + encodeURIComponent(line.sku)"
+                class="qty-error critical"
               >
                 Введите целое число от 0.
               </span>
-              <span v-if="editedSkus.has(line.sku)" class="edited-label">Вручную</span>
             </td>
           </tr>
-          <tr v-if="expanded === line.sku" id="row-detail">
-            <td :colspan="period ? 5 : 4" class="detail-cell">
-              <OrderLineDetails
-                :line="line"
-                :stock="Object.hasOwn(pendingStock, line.sku) ? pendingStock[line.sku] : undefined"
-                :workshop="
-                  line.workshopId ? workshopName(plan.workshops, line.workshopId) : undefined
-                "
-                :option-quantity="
-                  editedSkus.has(line.sku) && plan.order.status === 'draft'
-                    ? portions(optionQuantities, line.sku)
-                    : null
-                "
-                :factors="plan.factors"
-                :editable="plan.order.status === 'draft' && plan.canEdit !== false"
-                :locked="locked"
-                :invalid-stock="invalidStockSkus.includes(line.sku)"
-                @stock="emit('stock', line.sku, $event)"
-                @quantity="emit('quantity', line.sku, $event)"
-                @recalculate="emit('recalculate')"
-              />
-            </td>
-          </tr>
-        </template>
-      </tbody>
-    </table>
+        </tbody>
+      </table>
+    </div>
+
     <div id="empty" class="empty-state" :hidden="filtered.length > 0">
       <strong id="empty-title">{{ emptyMessage }}</strong>
       <button
         v-if="lines.length"
         id="clear-filters"
         type="button"
-        class="text-button"
+        class="button secondary"
         @click="clearFilters"
       >
         Показать все позиции
       </button>
     </div>
+
+    <AppDrawer
+      v-if="activeDetailLine"
+      id="line-drawer"
+      :title="activeDetailLine.name"
+      :subtitle="
+        activeDetailLine.sku + (activeDetailLine.category ? ' · ' + activeDetailLine.category : '')
+      "
+      :view-key="activeDetailLine.sku"
+      close-on-backdrop
+      @close="activeDetailSku = null"
+    >
+      <OrderLineDetails
+        :line="activeDetailLine"
+        :stock="
+          Object.hasOwn(pendingStock, activeDetailLine.sku)
+            ? pendingStock[activeDetailLine.sku]
+            : undefined
+        "
+        :workshop="
+          activeDetailLine.workshopId
+            ? workshopName(plan.workshops, activeDetailLine.workshopId)
+            : undefined
+        "
+        :option-quantity="
+          editedSkus.has(activeDetailLine.sku) && plan.order.status === 'draft'
+            ? portions(optionQuantities, activeDetailLine.sku)
+            : null
+        "
+        :editable="plan.order.status === 'draft' && plan.canEdit !== false"
+        :locked="locked"
+        :invalid-stock="invalidStockSkus.includes(activeDetailLine.sku)"
+        @stock="emit('stock', activeDetailLine.sku, $event)"
+        @quantity="emit('quantity', activeDetailLine.sku, $event)"
+        @recalculate="emit('recalculate')"
+      />
+    </AppDrawer>
   </section>
 </template>
