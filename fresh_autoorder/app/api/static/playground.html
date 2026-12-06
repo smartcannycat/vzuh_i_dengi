@@ -167,7 +167,7 @@
       <div class="sub">Изолированный Docker-сервис · LightGBM Quantile Grid + CQR + HiGHS MILP</div>
     </div>
     <div class="badges">
-      <span id="status-badge" class="badge">Проверка сервиса...</span>
+      <span id="status-badge" class="badge" role="status">Проверяем сервис…</span>
       <span id="model-badge" class="badge">Модель: —</span>
       <a class="btn-link" href="/docs" target="_blank">Swagger API (/docs)</a>
     </div>
@@ -183,10 +183,10 @@
       <div class="panel">
         <div class="controls">
           <label>Дата поставки (2026)
-            <input id="delivery-date" type="date" value="2026-03-08" min="2024-02-01" max="2026-12-31" />
+            <input id="delivery-date" type="date" value="2026-03-08" min="2024-02-01" max="2026-12-31" required onchange="orderInputsChanged()" />
           </label>
           <label>Сценарий данных
-            <select id="scenario-select">
+            <select id="scenario-select" onchange="orderInputsChanged()">
               <option value="base">base</option>
               <option value="weak">weak</option>
               <option value="strong">strong</option>
@@ -219,7 +219,7 @@
       <div id="variants-cards" class="cards"></div>
 
       <div class="panel">
-        <div id="orders-meta" class="sub" style="margin-bottom:10px;">Нажми «Рассчитать заказ» или выбери пресет.</div>
+        <div id="orders-meta" class="sub" role="status" style="margin-bottom:10px;">Нажмите «Рассчитать заказ» или выберите дату из списка.</div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -297,6 +297,7 @@
   <script>
     let summaryData = null;
     let lastOrderResult = null;
+    let orderRequest = null;
 
     function switchTab(name) {
       document.querySelectorAll('.tab-btn').forEach((b, i) => {
@@ -311,17 +312,29 @@
       calculateDay();
     }
 
-    async function init() {
-      const h = await fetch('/health/ready').then(r => r.json());
-      const badge = document.getElementById('status-badge');
-      badge.textContent = h.status === 'ready' ? `Готов (${h.branch_id})` : 'Ошибка';
-      badge.classList.add('ok');
+    async function readDiagnostic(path) {
+      try {
+        const response = await fetch(path, { signal: AbortSignal.timeout(15000) });
+        return response.ok ? await response.json() : null;
+      } catch {
+        return null;
+      }
+    }
 
-      summaryData = await fetch('/api/v1/demo/summary').then(r => r.json());
-      document.getElementById('model-badge').textContent =
-        `Модель: ${summaryData.champion_version || 'не найдена'}`;
-      renderMetricsTab();
-      await calculateDay();
+    function init() {
+      readDiagnostic('/health/ready').then(health => {
+        const available = health?.status === 'ready';
+        const badge = document.getElementById('status-badge');
+        badge.textContent = available ? 'Сервис доступен' : 'Не удалось подтвердить доступность сервиса';
+        badge.classList.toggle('ok', available);
+      });
+      readDiagnostic('/api/v1/demo/summary').then(summary => {
+        summaryData = summary;
+        document.getElementById('model-badge').textContent = summary
+          ? `Модель: ${summary.champion_version || 'не найдена'}`
+          : 'Не удалось загрузить сведения о модели';
+        renderMetricsTab();
+      });
     }
 
     function esc(value) {
@@ -334,34 +347,66 @@
       }[ch]));
     }
 
+    function orderInputsChanged(message = 'Нажмите «Рассчитать заказ».') {
+      orderRequest?.abort();
+      orderRequest = null;
+      lastOrderResult = null;
+      document.getElementById('variants-cards').replaceChildren();
+      document.getElementById('orders-tbody').replaceChildren();
+      document.getElementById('orders-meta').textContent = message;
+    }
+
     async function calculateDay() {
-      const deliveryDate = document.getElementById('delivery-date').value;
-      const d = new Date(deliveryDate + 'T00:00:00');
-      d.setDate(d.getDate() - 1);
-      const orderDate = d.toISOString().slice(0, 10);
+      const delivery = document.getElementById('delivery-date');
+      if (!delivery.validity.valid || !Number.isFinite(delivery.valueAsNumber)) {
+        orderInputsChanged('Укажите дату поставки в доступном диапазоне.');
+        delivery.reportValidity();
+        return;
+      }
+      const deliveryDate = delivery.value;
+      const orderDate = new Date(delivery.valueAsNumber - 86400000).toISOString().slice(0, 10);
       const scenario = document.getElementById('scenario-select').value;
       const token = (document.getElementById('api-token')?.value || '').trim();
-      document.getElementById('orders-meta').textContent = 'Считаю заказ и SHAP...';
+      orderInputsChanged('Рассчитываем заказ…');
+      const request = new AbortController();
+      orderRequest = request;
+      const meta = document.getElementById('orders-meta');
 
       const headers = { 'Content-Type': 'application/json' };
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const resp = await fetch('/api/v1/orders/calculate', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          source_dir: scenario,
-          branch_id: 'tukhachevskogo-31',
-          order_date: orderDate,
-          delivery_date: deliveryDate,
-          mode: 'three_variants',
-          dry_run: true,
-          include_shap: true
-        })
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        document.getElementById('orders-meta').textContent =
-          `Ошибка ${resp.status}: ${data.message || JSON.stringify(data)}`;
+      let response;
+      try {
+        response = await fetch('/api/v1/orders/calculate', {
+          method: 'POST',
+          signal: request.signal,
+          headers,
+          body: JSON.stringify({
+            source_dir: scenario,
+            branch_id: 'tukhachevskogo-31',
+            order_date: orderDate,
+            delivery_date: deliveryDate,
+            mode: 'three_variants',
+            dry_run: true,
+            include_shap: true
+          })
+        });
+      } catch {
+        if (orderRequest === request) {
+          orderRequest = null;
+          meta.textContent = 'Нет связи с сервисом. Повторите расчёт.';
+        }
+        return;
+      }
+      const data = await response.json().catch(() => null);
+      if (orderRequest !== request) return;
+      orderRequest = null;
+      if (!response.ok) {
+        const detail = typeof data?.message === 'string' ? ` · ${data.message}` : '';
+        meta.textContent = `Не удалось рассчитать заказ (${response.status})${detail}.`;
+        return;
+      }
+      if (data?.delivery_date !== deliveryDate || !Array.isArray(data.workshops)) {
+        meta.textContent = 'Сервис вернул некорректный расчёт. Повторите попытку.';
         return;
       }
       lastOrderResult = data;
@@ -441,15 +486,23 @@
           <td class="num"><span class="pill pos">${esc(r.champion_gate_passed ? 'PASS' : r.champion_gate_reason)}</span></td>
         </tr>`;
       }).join('');
-      document.getElementById('gonogo-tbody').innerHTML = gonogo;
+      const empty = summaryData ? 'Нет сохранённых отчётов FVA.' : 'Не удалось загрузить отчёты FVA.';
+      document.getElementById('gonogo-tbody').innerHTML = gonogo || `<tr><td colspan="8">${empty}</td></tr>`;
       renderFvaDetail();
     }
 
     function renderFvaDetail() {
       const sc = document.getElementById('fva-scenario-select').value;
       const r = summaryData && summaryData.fva_reports && summaryData.fva_reports[sc];
-      if (!r) return;
-      document.getElementById('ladder-tbody').innerHTML = r.ladder.map(row => `
+      const ladder = document.getElementById('ladder-tbody');
+      const breakdown = document.getElementById('breakdown-box');
+      if (!r) {
+        const empty = summaryData ? 'Нет отчёта для выбранного сценария.' : 'Данные сценария недоступны.';
+        ladder.innerHTML = `<tr><td colspan="8">${empty}</td></tr>`;
+        breakdown.replaceChildren();
+        return;
+      }
+      ladder.innerHTML = r.ladder.map(row => `
         <tr>
           <td><code>${esc(row.step_id)}</code></td>
           <td>${esc(row.label)}</td>
@@ -464,7 +517,7 @@
 
       const bd = r.holdout_breakdown || {};
       const cv = r.cv_folds || [];
-      document.getElementById('breakdown-box').innerHTML = `
+      breakdown.innerHTML = `
         <table>
           <thead><tr><th>Сегмент 2026</th><th class="num">Строк</th><th class="num">Baseline (₽)</th><th class="num">L8 MILP (₽)</th><th class="num">FVA vs Base</th><th class="num">L8 OSA %</th></tr></thead>
           <tbody>${Object.entries(bd).map(([k, v]) => `
@@ -482,6 +535,7 @@
     }
 
     init();
+    calculateDay();
   </script>
 </body>
 </html>
