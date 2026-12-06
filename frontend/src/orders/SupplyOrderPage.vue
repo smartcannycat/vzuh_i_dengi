@@ -25,7 +25,6 @@ import ManagerLogin from './components/ManagerLogin.vue'
 
 const props = defineProps<{
   branchId: string
-  canViewAnalytics: boolean
   orderId?: string
   readOnly?: boolean
   authenticate: typeof login
@@ -408,7 +407,6 @@ function resolveChange(resolve: () => void) {
         :busy="busy"
         :error="error"
         :checking-confirmation="checkingConfirmation"
-        :can-view-analytics="canViewAnalytics"
         @close="closeReview"
         @confirm="confirm"
         @refresh="refreshOrder"

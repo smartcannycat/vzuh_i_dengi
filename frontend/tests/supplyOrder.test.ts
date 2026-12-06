@@ -578,7 +578,6 @@ test('проверка заявки обходится без полей ком�
           busy: false,
           error: '',
           checkingConfirmation: false,
-          canViewAnalytics: false,
         }),
       )
 

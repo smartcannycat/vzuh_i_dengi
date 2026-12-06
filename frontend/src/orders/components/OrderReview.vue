@@ -16,7 +16,6 @@ const props = defineProps<{
   busy: boolean
   error: string
   checkingConfirmation: boolean
-  canViewAnalytics: boolean
 }>()
 const reasons = defineModel<ConfirmReasons>('reasons', { required: true })
 const emit = defineEmits<{ close: []; confirm: []; refresh: []; download: [] }>()
@@ -124,7 +123,6 @@ const context = computed(
     <template v-if="confirmed">
       <OrderSubmissionStatus :submissions="order.submissions" :workshops="plan.workshops" />
       <ReconciliationReport
-        v-if="canViewAnalytics"
         :key="`${order.id}/${order.version}`"
         :branch-id="plan.branchId"
         :order="order"

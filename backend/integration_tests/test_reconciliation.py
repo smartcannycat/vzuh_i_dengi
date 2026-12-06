@@ -13,7 +13,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client, TestCase
 
-from backend.access import ADMINISTRATOR, grant_role
+from backend.access import ADMINISTRATOR, MANAGER, grant_role
 from backend.adapters.onec import OneCSimulator
 from backend.jobs.queue import process_next
 from backend.reporting.imports import FactBatch, InvalidFacts, import_facts
@@ -152,7 +152,7 @@ class ReconciliationTests(TestCase):
         }
 
     def report(self):
-        response = self.reporting.get(self.base + "/reconciliation")
+        response = self.client.get(self.base + "/reconciliation")
         self.assertEqual(response.status_code, 200, response.content[:800])
         return response.json()
 
@@ -167,7 +167,7 @@ class ReconciliationTests(TestCase):
     def test_partial_delivery_and_versioned_correction_through_http(self):
         self.confirm()
         self.assertEqual(
-            self.client.get(self.base + "/reconciliation").status_code, 403
+            self.reporting.get(self.base + "/reconciliation").status_code, 200
         )
         with TemporaryDirectory() as tmp:
             directory = Path(tmp)
@@ -398,9 +398,10 @@ class ReconciliationTests(TestCase):
         path = self.base + "/reconciliation"
         q = {"date_from": self.day, "date_to": self.day}
         self.assertEqual(self.reporting.get(path).status_code, 409)
-        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self.client.get(path).status_code, 409)
         self.assertEqual(self.client.get(BRANCH_URL, q).status_code, 403)
         self.client.force_login(self.other)
+        grant_role(self.other, MANAGER)
         self.assertEqual(self.client.get(path).status_code, 403)
         self.assertEqual(self.client.get(BRANCH_URL, q).status_code, 403)
         self.assertEqual(Client().get(path).status_code, 401)

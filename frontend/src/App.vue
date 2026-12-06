@@ -233,7 +233,6 @@ onBeforeUnmount(() => {
           v-if="!needsBranch && section === 'order'"
           :key="'order:' + orderBranch"
           :branch-id="context.branchId"
-          :can-view-analytics="analyticsAllowed"
           :order-id="context.orderId"
           :authenticate="authenticate"
           :username="session?.username"
