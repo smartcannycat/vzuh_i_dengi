@@ -7,6 +7,10 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { '/api': { target: 'http://api:8000', changeOrigin: true } },
+    proxy: {
+      '/api': { target: 'http://api:8000', changeOrigin: true },
+      '/admin': { target: 'http://api:8000', changeOrigin: true },
+      '/static': { target: 'http://api:8000', changeOrigin: true },
+    },
   },
 })

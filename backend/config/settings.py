@@ -1,6 +1,7 @@
 """Settings for the backend service."""
 
 import os
+from pathlib import Path
 
 from celery.schedules import crontab
 
@@ -41,24 +42,46 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = USE_HTTPS_PROXY
 X_FRAME_OPTIONS = "DENY"
 ENABLE_API_DOCS = _env_bool("ENABLE_API_DOCS", default=True)
 ROOT_URLCONF = "backend.config.urls"
+APP_DIR = Path(__file__).resolve().parents[2]
+STATIC_URL = "/static/"
+STATIC_ROOT = APP_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+}
 INSTALLED_APPS = [
+    "django.contrib.admin",
     "django.contrib.contenttypes",
     "django.contrib.auth",
     "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
     "django.contrib.postgres",
     "backend.catalog",
     "backend.planning",
     "backend.storage",
 ]
 TEMPLATES = [
-    {"BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True}
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ]
+        },
+    }
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 AUTH_PASSWORD_VALIDATORS = [

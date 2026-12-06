@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.contrib import admin
 from django.db import DatabaseError, connection
 from django.urls import path
 from ninja import NinjaAPI, Schema
@@ -36,4 +37,8 @@ api.add_router("/v1/orders", orders)
 api.add_router("/v1/branches", branches)
 api.add_router("/v1/branches", analytics_router)
 
-urlpatterns = [path("api/", api.urls)]
+admin.site.site_header = "FreshCore · Администрирование"
+admin.site.site_title = "FreshCore Admin"
+admin.site.index_title = "Управление каталогом, заказами и пользователями"
+
+urlpatterns = [path("admin/", admin.site.urls), path("api/", api.urls)]
