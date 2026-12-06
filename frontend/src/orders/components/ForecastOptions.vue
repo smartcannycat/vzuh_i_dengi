@@ -24,7 +24,7 @@ const positions = computed(
 )
 const submissionLabels = computed(() => {
   const { submissionWindows, timezone, order } = props.plan
-  const labels = new Map<string, { text: string; blocked: boolean }>()
+  const labels = new Map<string, string>()
   if (!submissionWindows || order.status !== 'draft') return labels
   const format = new Intl.DateTimeFormat('ru-RU', {
     day: 'numeric',
@@ -38,17 +38,14 @@ const submissionLabels = computed(() => {
     const window = Object.hasOwn(submissionWindows, id) ? submissionWindows[id] : null
     const state = submissionWindowState(window, now.value)
     switch (state.kind) {
-      case 'open':
-        labels.set(id, { text: 'Подать до ' + format.format(state.time), blocked: false })
-        break
       case 'upcoming':
-        labels.set(id, { text: 'Подача с ' + format.format(state.time), blocked: true })
+        labels.set(id, 'Подача с ' + format.format(state.time))
         break
       case 'closed':
-        labels.set(id, { text: 'Подача закрыта', blocked: true })
+        labels.set(id, 'Подача закрыта')
         break
       case 'unconfigured':
-        labels.set(id, { text: 'Окно подачи не настроено', blocked: true })
+        labels.set(id, 'Окно подачи не настроено')
         break
     }
   }
@@ -93,14 +90,7 @@ function changeLabel(value: { quantity: number; base: number | null }) {
     <section aria-labelledby="forecast-title">
       <div class="block-heading">
         <h2 id="forecast-title">Варианты прогноза</h2>
-        <details class="potential-revenue">
-          <summary aria-labelledby="potential">
-            <span id="potential" role="status">
-              Потенциальная выручка · {{ money(plan.order.metrics?.potentialRevenue) }}
-            </span>
-          </summary>
-          <p>Выручка при полном покрытии спроса по выбранному прогнозу.</p>
-        </details>
+        <span role="status"> Ожидаемая выручка · {{ money(plan.order.metrics?.revenue) }} </span>
       </div>
       <div v-if="plan.options.length" id="variants" class="forecast-cards">
         <article
@@ -203,8 +193,7 @@ function changeLabel(value: { quantity: number; base: number | null }) {
             v-if="id && submissionLabels.has(id)"
             :id="windowLabelId + '-' + encodeURIComponent(id)"
             class="submission-label"
-            :class="{ critical: submissionLabels.get(id)?.blocked }"
-            >{{ submissionLabels.get(id)?.text }}</small
+            >{{ submissionLabels.get(id) }}</small
           >
         </li>
       </ul>
@@ -216,27 +205,13 @@ function changeLabel(value: { quantity: number; base: number | null }) {
 </template>
 
 <style scoped>
-.potential-revenue {
-  color: var(--muted);
-  font-size: 13px;
-}
-.potential-revenue summary {
-  cursor: pointer;
-}
-.potential-revenue p {
-  max-width: 36ch;
-  margin-top: 4px;
-}
 .workshop-time {
   display: block;
   text-align: left;
 }
 .submission-label {
   display: block;
-  color: var(--muted);
-  font-size: 12px;
-}
-.submission-label.critical {
   color: var(--critical);
+  font-size: 12px;
 }
 </style>

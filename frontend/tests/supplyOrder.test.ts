@@ -478,8 +478,8 @@ test('итог сохраняет подтверждённые порции бе
   expect(flow.selected.value?.quantities[firstSku]).toBe(10)
 })
 
-test('разные риски требуют отдельных причин, подтверждённая версия закрыта для правок и открывается после перезагрузки', async () => {
-  const api = stubOrders(['risk_above_threshold', 'risk_unknown'])
+test('при неполных данных нужна выбранная причина, подтверждённая версия закрыта для правок и открывается после перезагрузки', async () => {
+  const api = stubOrders(['risk_unknown'])
   const calls: unknown[] = []
   const flow = useSupplyOrder(
     {
@@ -493,14 +493,13 @@ test('разные риски требуют отдельных причин, п
   )
   await flow.load()
   await flow.openReview()
-  flow.reasons.value.risk_above_threshold = 'Проверен остаток'
   await flow.confirm()
   expect(calls).toHaveLength(0)
   expect(flow.order.value?.status).toBe('draft')
 
-  flow.reasons.value.risk_unknown = 'Есть резерв'
+  flow.reasons.value.risk_unknown = 'Проверили остатки вручную'
   await flow.confirm()
-  expect(calls).toEqual([{ risk_above_threshold: 'Проверен остаток', risk_unknown: 'Есть резерв' }])
+  expect(calls).toEqual([{ risk_unknown: 'Проверили остатки вручную' }])
   expect(flow.order.value?.status).toBe('confirmed')
   flow.setQuantity(firstSku, '1')
   expect(flow.pending.value).toEqual({})
@@ -510,7 +509,7 @@ test('разные риски требуют отдельных причин, п
   expect(reloaded.order.value?.status).toBe('confirmed')
 })
 
-test('при неполных данных проверка заявки предлагает выбрать причину без поля комментария', async () => {
+test('проверка заявки обходится без полей комментария при обоих видах риска', async () => {
   const plan = planFixture()
   plan.recommendedId = null
   plan.recommendationReason = 'unknown_popular_risk'
@@ -525,26 +524,47 @@ test('при неполных данных проверка заявки пре�
     const { default: OrderReview } = await vite.ssrLoadModule(
       '/src/orders/components/OrderReview.vue',
     )
-    const html = await renderToString(
-      createSSRApp(OrderReview, {
-        plan,
-        reasons: {},
-        previousDraftVersion: null,
-        busy: false,
-        error: '',
-        checkingConfirmation: false,
-        canViewAnalytics: false,
-      }),
-    )
+    const renderReview = (reasons = {}) =>
+      renderToString(
+        createSSRApp(OrderReview, {
+          plan,
+          reasons,
+          previousDraftVersion: null,
+          busy: false,
+          error: '',
+          checkingConfirmation: false,
+          canViewAnalytics: false,
+        }),
+      )
 
+    const html = await renderReview()
     expect(html).toContain('<select')
     expect(html).toContain('Выберите причину')
     expect(html).not.toContain('<textarea')
     expect(html).not.toContain('Риск популярного блюда неизвестен')
     expect(html).not.toContain(plan.order.explanation)
+
+    plan.order.reasonKinds = ['risk_above_threshold', 'risk_unknown']
+    plan.order.warnings = [`shortage_limit_exceeded:${firstSku}`]
+    const blocked = await renderReview({ risk_unknown: 'Проверили остатки вручную' })
+    expect(blocked).not.toContain('<textarea')
+    expect(blocked).not.toContain('<select')
+    expect(blocked).not.toContain('порога риска')
+    expect(blocked).toContain('Позиции с риском нехватки')
+    expect(blocked).toContain('или выберите другой вариант')
+    expect(blocked).toContain('aria-describedby="supply-blocked" disabled')
   } finally {
     await vite.close()
   }
+})
+
+test('заявка с риском нехватки не отправляется на подтверждение', async () => {
+  const flow = useSupplyOrder(stubOrders(['risk_above_threshold']), branch)
+  await flow.load()
+  await flow.openReview()
+  flow.reasons.value.risk_above_threshold = 'Проверен остаток'
+  await flow.confirm()
+  expect(flow.order.value?.status).toBe('draft')
 })
 
 test('если ответ подтверждения потерян, черновик блокируется до ожидаемого GET и POST не повторяется', async () => {

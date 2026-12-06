@@ -206,7 +206,6 @@ button.workshop-total-row:hover > :first-child { text-decoration: underline; tex
 .order-state .button + .button { margin-left: 8px; }
 .basis-tools .category-filter { margin-right: auto; }
 .review-reason { display: grid; gap: 4px; margin-top: 12px; font-size: 13px; color: var(--muted); }
-.review-reason textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--control-edge); border-radius: 6px; font: inherit; color: var(--ink); resize: vertical; }
 .review-reason select { width: 100%; min-height: 36px; border: 1px solid var(--control-edge); border-radius: 6px; padding: 6px 8px; font: inherit; color: var(--ink); background: var(--surface); appearance: auto; }
-.review-reason :is(textarea, select):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.review-reason select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .review-evaluation > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 14px; }
