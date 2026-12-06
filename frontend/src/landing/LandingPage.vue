@@ -111,17 +111,13 @@ onMounted(() => {
           </ul>
 
           <div class="collaboration">
-            <h2>Начнём с одной точки?</h2>
-            <div class="collaboration-copy">
-              <p>
-                Готовы проверить FreshCore вместе с вами. Начнём с истории одной точки и заранее
-                договоримся, как сравнивать продажи, списания и дефицит. Открыты и к другим задачам
-                — от веб-сервисов и аналитики до интеграций с учётными системами.
-              </p>
-              <a class="landing-link" href="#team-members">
-                Профили команды на GitHub <AppIcon name="arrow-right" />
+            <h2>Начнём разработку вместе</h2>
+            <address class="collaboration-contact">
+              <p>Почта</p>
+              <a class="landing-link" href="mailto:hello@example.com">
+                hello@example.com <AppIcon name="arrow-right" />
               </a>
-            </div>
+            </address>
           </div>
         </div>
       </section>
@@ -314,8 +310,7 @@ onMounted(() => {
   letter-spacing: -0.06em;
   text-wrap: balance;
 }
-.team-heading p,
-.collaboration-copy p {
+.team-heading p {
   max-width: 56ch;
   color: var(--landing-muted);
   font-size: clamp(16px, 1.4vw, 19px);
@@ -355,17 +350,22 @@ onMounted(() => {
   font-weight: 650;
 }
 .collaboration {
+  align-items: center;
   margin-top: clamp(34px, 6vw, 75px);
   padding: clamp(22px, 4vw, 56px);
   border-radius: 8px;
   background: var(--landing-green);
   color: var(--landing-accent);
 }
-.collaboration-copy p {
+.collaboration-contact {
+  font-style: normal;
+}
+.collaboration-contact p {
   color: var(--landing-paper);
 }
-.collaboration .landing-link {
-  margin-top: 12px;
+.collaboration-contact .landing-link {
+  margin-top: 6px;
+  font-size: clamp(18px, 2.3vw, 28px);
 }
 .landing-footer {
   display: flex;
