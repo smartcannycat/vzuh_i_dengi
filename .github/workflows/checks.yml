@@ -53,6 +53,8 @@ jobs:
         env:
           BROWSER_BIN: google-chrome
         run: ./scripts/test-health
+      - name: Test ML Playground controls and calculation responses
+        run: node --test fresh_autoorder/tests/playground.test.mjs
       - name: Test order evaluation and transfer adapter
         run: docker compose exec -T api python -m unittest discover -s backend/tests -v
       - name: Test planning and catalog integration on PostgreSQL
