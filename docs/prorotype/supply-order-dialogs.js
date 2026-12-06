@@ -65,8 +65,7 @@ window.SupplyDialogs = (() => {
         ${changes ? `<section class="supply-review-section"><h3>Ручные изменения</h3><p class="muted">Рекомендация → к заказу</p><ul class="supply-review-lines">${changes}</ul></section>` : ''}
         ${view.confirmed ? `<p class="supply-delivery-note muted">${view.storageError ? 'Итог доступен только в этой вкладке. Скачайте CSV, чтобы сохранить заявку.' : 'Итог сохранён в этом браузере. Для передачи отправителям скачайте CSV.'}</p>` : ''}`
       const footer = view.confirmed
-        ? `<button class="button" data-dialog-action="reopen">Вернуть в работу</button>
-           <button class="button primary" data-dialog-action="download">${icon('download')} Скачать CSV</button>`
+        ? `<button class="button primary" data-dialog-action="download">${icon('download')} Скачать CSV</button>`
         : `${blocked ? '<p class="supply-blocked critical" id="supply-blocked">В заявке 0 шт. Укажите количество хотя бы для одной позиции.</p>' : ''}
            <button class="button primary" data-dialog-action="confirm" ${blocked ? 'disabled aria-describedby="supply-blocked"' : ''}>Подтвердить заявку</button>`
       open(
@@ -118,18 +117,14 @@ window.SupplyDialogs = (() => {
       setTimeout(() => URL.revokeObjectURL(url), 2000)
     }
 
-    dialog.addEventListener('click', (event) => {
+    dialog.addEventListener('click', async (event) => {
       const action = event.target.closest('[data-dialog-action]')?.dataset.dialogAction
       if (action === 'close') dialog.close()
       if (action === 'download') download()
       if (action === 'confirm') {
-        store.confirm()
+        await store.confirm()
         refresh()
         review()
-      }
-      if (action === 'reopen' && store.reopen()) {
-        dialog.close()
-        refresh()
       }
     })
     return { review }

@@ -290,9 +290,9 @@
       refresh()
     }
   })
-  byId('variants').addEventListener('click', (event) => {
+  byId('variants').addEventListener('click', async (event) => {
     const button = event.target.closest('[data-variant]')
-    if (button && validInputs() && store.setVariant(button.dataset.variant)) {
+    if (button && validInputs() && (await store.setVariant(button.dataset.variant))) {
       refresh()
       byId('variants').querySelector('[aria-pressed="true"]').focus({ preventScroll: true })
     }
@@ -309,7 +309,7 @@
     filterRows()
   })
   const lines = byId('lines')
-  lines.addEventListener('input', (event) => {
+  lines.addEventListener('input', async (event) => {
     const input = event.target.closest('[data-qty]')
     if (!input) return
     const id = input.closest('[data-row]').dataset.row
@@ -319,7 +319,7 @@
       byId('error-' + id).hidden = false
       return
     }
-    if (store.setQty(id, input.valueAsNumber)) updateRow(id, true)
+    if (await store.setQty(id, input.valueAsNumber)) updateRow(id, document.activeElement === input)
   })
   lines.addEventListener('change', (event) => {
     if (event.target.matches('[data-qty]') && event.target.validity.valid) filterRows()
@@ -329,7 +329,7 @@
     if (event.key === 'Escape') updateRow(event.target.closest('[data-row]').dataset.row, false)
     if (event.key === 'Enter' && event.target.reportValidity()) event.target.blur()
   })
-  lines.addEventListener('click', (event) => {
+  lines.addEventListener('click', async (event) => {
     const button = event.target.closest('button')
     if (!button) return
     const id = button.closest('[data-row]')?.dataset.row
@@ -339,22 +339,23 @@
       expanded = expanded === id ? null : id
       renderDetail()
     } else if (button.hasAttribute('data-step')) {
-      const row = view.rows.find((item) => item.id === id)
-      if (store.setQty(id, row.qty + Number(button.dataset.step))) updateRow(id, false)
+      if (await store.nudgeQty(id, Number(button.dataset.step))) updateRow(id, false)
     } else if (button.hasAttribute('data-reset')) {
-      if (store.resetQty(expanded)) {
-        const product = lines.querySelector(`[data-row="${expanded}"] [data-expand]`)
-        updateRow(expanded, false)
+      const sku = expanded
+      if (await store.resetQty(sku)) {
+        const product = lines.querySelector(`[data-row="${sku}"] [data-expand]`)
+        updateRow(sku, false)
         ;(product.closest('tr').hidden ? byId('search') : product).focus({ preventScroll: true })
       }
     }
   })
-  lines.addEventListener('submit', (event) => {
+  lines.addEventListener('submit', async (event) => {
     if (!event.target.matches('[data-stock-form]')) return
     event.preventDefault()
-    if (store.setStock(expanded, event.target.elements.stock.valueAsNumber)) {
-      updateRow(expanded, false)
-      lines.querySelector('[data-stock-form] button').focus({ preventScroll: true })
+    const sku = expanded
+    if (await store.setStock(sku, event.target.elements.stock.valueAsNumber)) {
+      updateRow(sku, false)
+      lines.querySelector('[data-stock-form] button')?.focus({ preventScroll: true })
     }
   })
   window.addEventListener('storage', (event) => {

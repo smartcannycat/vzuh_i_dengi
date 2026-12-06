@@ -172,9 +172,9 @@ window.SupplyOverview = {
       })
       byId('cancel-factor').addEventListener('click', () => dialog.close())
       form.addEventListener('change', syncFields)
-      form.addEventListener('submit', (event) => {
+      form.addEventListener('submit', async (event) => {
         event.preventDefault()
-        if (store.addFactor(Object.fromEntries(new FormData(form)))) {
+        if (await store.addFactor(Object.fromEntries(new FormData(form)))) {
           dialog.close()
           refresh()
         } else {

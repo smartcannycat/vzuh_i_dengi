@@ -33,6 +33,7 @@ const positionCount = (n) => num(n) + ' ' + plural(n, ['позиция', 'поз
 const dt = (iso, options = { day: 'numeric', month: 'long' }) =>
   Order.day(iso).toLocaleDateString('ru-RU', { ...options, timeZone: 'UTC' })
 const key = 'vzuh-order-prototype-v1'
+const navigationKey = key + ':navigation'
 let saveError = false
 function load() {
   try {
@@ -44,25 +45,36 @@ function load() {
     return {}
   }
 }
-const db = Object.assign(
-  {
-    drafts: {},
-    trials: [],
-    events: [],
-    role: 'manager',
-    point: Order.home,
-    date: Order.initialDate,
-  },
-  load(),
-)
-function save(showNotice = true) {
+function sharedState({ drafts = {}, trials = [], events = [] }) {
+  return { drafts, trials, events }
+}
+function loadNavigation({ role = 'manager', point = Order.home, date = Order.initialDate }) {
   try {
-    localStorage.setItem(key, JSON.stringify(db))
+    return JSON.parse(sessionStorage.getItem(navigationKey)) || { role, point, date }
+  } catch (error) {
+    if (!(error instanceof SyntaxError) && error.name !== 'SecurityError') throw error
+    return { role, point, date }
+  }
+}
+const savedState = load()
+const db = { ...sharedState(savedState), ...loadNavigation(savedState) }
+
+function saveNavigation() {
+  const { role, point, date } = db
+  try {
+    sessionStorage.setItem(navigationKey, JSON.stringify({ role, point, date }))
+  } catch (error) {
+    if (!['QuotaExceededError', 'SecurityError'].includes(error.name)) throw error
+  }
+}
+
+function save() {
+  try {
+    localStorage.setItem(key, JSON.stringify(sharedState(db)))
     saveError = false
   } catch (error) {
     if (!['QuotaExceededError', 'SecurityError'].includes(error.name)) throw error
     saveError = true
-    if (showNotice) toast('Хранилище недоступно. Правки сохраняются только до закрытия страницы.')
   }
 }
 const analyticsSections = {
@@ -1080,15 +1092,39 @@ function orderView() {
     storageError: saveError,
   }
 }
-function editOrderQuantity(id, qty, field) {
-  const d = draft()
-  if (d.confirmed || !validQuantity(qty)) return false
-  const row = rows().find((item) => item.id === id)
-  if (!row || (field === 'stock' && !Order.allowsStock(row))) return false
-  if (field === 'edits' && qty === row.recommended) delete d.edits[id]
-  else d[field][id] = qty
-  save(false)
-  return true
+function updateDraft(change) {
+  const id = currentKey()
+  function write() {
+    if (id !== currentKey()) return false
+    const current = draft()
+    if (current.confirmed) return false
+    const latest = sharedState(load())
+    const stored = latest.drafts[id]
+    if (stored?.confirmed || (!saveError && (stored?.version ?? 0) !== (current.version ?? 0))) {
+      Object.assign(db, latest)
+      refreshOrder()
+      render()
+      toast('Заявка изменилась в другой вкладке. Проверьте актуальные данные.')
+      return false
+    }
+    if (!saveError) Object.assign(db, { ...latest, drafts: { ...latest.drafts, [id]: current } })
+    if (!change(current)) return false
+    current.version = (current.version ?? 0) + 1
+    save()
+    return true
+  }
+  return navigator.locks?.request(key, write) ?? Promise.resolve(write())
+}
+function editOrderQuantity(id, value, field, relative = false) {
+  return updateDraft((d) => {
+    const row = rows().find((item) => item.id === id)
+    if (!row || (field === 'stock' && !Order.allowsStock(row))) return false
+    const qty = relative ? row.qty + value : value
+    if (!validQuantity(qty)) return false
+    if (field === 'edits' && qty === row.recommended) delete d.edits[id]
+    else d[field][id] = qty
+    return true
+  })
 }
 window.SupplyOrder = {
   create() {
@@ -1098,27 +1134,28 @@ window.SupplyOrder = {
       selectDate(date) {
         if (!deliveryDates().includes(date)) return false
         db.date = date
-        save(false)
+        saveNavigation()
         return true
       },
       setVariant(variant) {
-        if (draft().confirmed || !Object.hasOwn(Order.orderVariants, variant)) return false
-        draft().variant = variant
-        save(false)
-        return true
+        return updateDraft((d) => {
+          if (!Object.hasOwn(Order.orderVariants, variant)) return false
+          d.variant = variant
+          return true
+        })
       },
       setQty: (id, qty) => editOrderQuantity(id, qty, 'edits'),
+      nudgeQty: (id, delta) => editOrderQuantity(id, delta, 'edits', true),
       setStock: (id, qty) => editOrderQuantity(id, qty, 'stock'),
       resetQty(id) {
-        const d = draft()
-        if (d.confirmed || !Object.hasOwn(d.edits, id)) return false
-        delete d.edits[id]
-        save(false)
-        return true
+        return updateDraft((d) => {
+          if (!Object.hasOwn(d.edits, id)) return false
+          delete d.edits[id]
+          return true
+        })
       },
       addFactor({ rule, name, start, end, productId }) {
-        if (draft().confirmed || !Object.hasOwn(Order.eventRules, rule) || typeof name !== 'string')
-          return false
+        if (!Object.hasOwn(Order.eventRules, rule) || typeof name !== 'string') return false
         const title = name.trim()
         if (!title || title.length > 90 || !validDate(start) || !validDate(end) || start > end)
           return false
@@ -1141,34 +1178,24 @@ window.SupplyOrder = {
           factor.productId = product.id
           factor.productName = product.name
         } else if (kind === 'promo') factor.allProducts = true
-        db.events = [...db.events, factor]
-        save(false)
-        return true
+        return updateDraft(() => {
+          db.events = [...db.events, factor]
+          return true
+        })
       },
       confirm() {
-        const d = draft()
-        if (d.confirmed) return false
-        const context = activeContext(),
-          list = rows(context)
-        if (!Order.total(list)) return false
-        const outcomes = Order.variantOutcomes(report, list, context, d.edits)
-        d.orderOverview = orderOverview(list, context, outcomes, selectedVariantId())
-        d.snapshot = structuredClone(list)
-        d.context = structuredClone(context)
-        d.outcomes = outcomes
-        d.confirmed = true
-        save(false)
-        return true
-      },
-      reopen() {
-        const d = draft()
-        if (!d.confirmed) return false
-        d.confirmed = false
-        delete d.snapshot
-        delete d.outcomes
-        delete d.orderOverview
-        save(false)
-        return true
+        return updateDraft((d) => {
+          const context = activeContext(),
+            list = rows(context)
+          if (!Order.total(list)) return false
+          const outcomes = Order.variantOutcomes(report, list, context, d.edits)
+          d.orderOverview = orderOverview(list, context, outcomes, selectedVariantId())
+          d.snapshot = structuredClone(list)
+          d.context = structuredClone(context)
+          d.outcomes = outcomes
+          d.confirmed = true
+          return true
+        })
       },
     }
   },
@@ -1260,14 +1287,14 @@ document.addEventListener('click', (event) => {
     document.querySelector(`[data-metric="${metric}"]`)?.focus({ preventScroll: true })
   } else if (a.role) {
     db.role = a.role
-    save()
+    saveNavigation()
     close()
     render()
   } else if (a.point) {
     resetOrderControls()
     db.point = a.point
     syncDeliveryDate()
-    save()
+    saveNavigation()
     close()
     refreshOrder()
     render()
@@ -1315,7 +1342,7 @@ document.addEventListener('change', (event) => {
 window.addEventListener('storage', (event) => {
   if (event.key !== key || !event.newValue) return
   collapseOrderDetail()
-  Object.assign(db, load())
+  Object.assign(db, sharedState(load()))
   syncDeliveryDate()
   close()
   render()
