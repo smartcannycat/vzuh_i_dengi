@@ -199,7 +199,7 @@ class AnalyticsOverviewTests(TestCase):
             + float(expected["mean_discount_sales"]),
         )
         url = f"/api/v1/orders/{self.order.pk}"
-        changed = self.client.patch(
+        changed = self.reporting.patch(
             url,
             {
                 "version": self.order.version,
@@ -209,12 +209,14 @@ class AnalyticsOverviewTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(changed.status_code, 200, changed.content[:600])
-        confirmed = self.client.post(
+        confirmed = self.reporting.post(
             url + "/confirm",
             {"version": changed.json()["order"]["version"], "reason": "Тест"},
             content_type="application/json",
         )
         self.assertEqual(confirmed.status_code, 202, confirmed.content[:600])
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.confirmed_by, self.administrator)
         after = self.overview(self.day, self.day)
         self.assertEqual(after["forecast_sources"], reference["forecast_sources"])
         self.assertEqual(after["forecast"], reference["forecast"])
@@ -296,9 +298,10 @@ class AnalyticsOverviewTests(TestCase):
             ).status_code,
             200,
         )
-        self.assertEqual(self.reporting.get(f"{branch_url}/plan").status_code, 403)
+        self.assertEqual(self.reporting.get(f"{branch_url}/plan").status_code, 200)
         Branch.objects.filter(code="demo").update(is_active=False)
         self.assertEqual(self.reporting.get(URL).status_code, 403)
+        self.assertEqual(self.reporting.get(f"{branch_url}/plan").status_code, 403)
 
     def test_manager_can_read_assigned_orders_only(self):
         branch_url = "/api/v1/branches/demo"

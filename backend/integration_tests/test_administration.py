@@ -73,7 +73,9 @@ class AdministrationTests(TestCase):
         session = self.sign_in_admin()
         self.assertEqual(session["username"], "operator")
         self.assertEqual(session["role"], ADMINISTRATOR)
-        self.assertEqual(session["branches"], [])
+        self.assertEqual(
+            [branch["branch_id"] for branch in session["branches"]], ["center", "west"]
+        )
         self.assertEqual(
             [branch["branch_id"] for branch in session["analytics_branches"]],
             ["center", "west"],
@@ -93,7 +95,13 @@ class AdministrationTests(TestCase):
             self.sign_in(self.client, "manager-pilot", self.password)["role"], MANAGER
         )
         self.assertEqual(
-            self.admin.get("/api/v1/branches/center/plan").status_code, 403
+            self.admin.get("/api/v1/branches/center/plan").status_code, 409
+        )
+        self.assertEqual(
+            self.admin.get("/api/v1/branches/west/orders").status_code, 200
+        )
+        self.assertEqual(
+            self.admin.get("/api/v1/branches/closed/orders").status_code, 403
         )
         self.assertEqual(
             self.client.get("/api/v1/branches/center/plan").status_code, 409

@@ -34,11 +34,15 @@ def grant_role(user: AbstractBaseUser, role: Role) -> None:
 
 
 def can_manage_branch(user: AbstractBaseUser, branch_id: str) -> bool:
+    if not user.is_active:
+        return False
+    role = account_role(user)
+    if role == ADMINISTRATOR:
+        return Branch.objects.filter(code=branch_id, is_active=True).exists()
     # Legacy orders may still have an explicit assignment before catalog import.
     inactive_branch = Branch.objects.filter(code=branch_id, is_active=False)
     return (
-        user.is_active
-        and account_role(user) == MANAGER
+        role == MANAGER
         and BranchManager.objects.filter(user=user, branch_id=branch_id)
         .exclude(branch_id__in=inactive_branch.values("code"))
         .exists()

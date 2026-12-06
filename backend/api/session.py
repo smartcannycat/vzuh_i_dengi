@@ -52,7 +52,7 @@ def session(request: HttpRequest) -> SessionInfo:
     return SessionInfo(
         username=request.user.get_username(),
         role=role,
-        branches=available if role == MANAGER else [],
+        branches=available,
         analytics_branches=available if role == ADMINISTRATOR else [],
     )
 

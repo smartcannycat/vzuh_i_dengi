@@ -235,7 +235,6 @@ onBeforeUnmount(() => {
           :branch-id="context.branchId"
           :can-view-analytics="analyticsAllowed"
           :order-id="context.orderId"
-          :read-only="isAdministrator"
           :authenticate="authenticate"
           :username="session?.username"
           :signing-out="signingOut"
