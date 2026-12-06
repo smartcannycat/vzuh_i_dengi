@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onActivated,
+  onDeactivated,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import type { login, SessionInfo } from '../api/session'
 import { createHttpOrders } from './httpOrders'
 import { downloadOrder } from './exportOrder'
@@ -69,6 +78,7 @@ const {
 const canEdit = computed(() => !props.readOnly && plan.value?.canEdit !== false)
 const periodDays = ref<ComparisonPeriod['days']>(7)
 const requested = ref<{ kind: 'option' | 'order'; value: string } | null>(null)
+const active = ref(false)
 let deferredDate: string | undefined
 const period = computed(() =>
   plan.value?.comparisonPeriods.find(({ days }) => days === periodDays.value),
@@ -91,6 +101,15 @@ function closeReview() {
 }
 
 onMounted(() => void load())
+onActivated(() => {
+  active.value = true
+  if (!props.orderId && plan.value && !accessIssue.value) {
+    emit('context', plan.value.branchId, plan.value.order.id)
+  }
+})
+onDeactivated(() => {
+  active.value = false
+})
 
 function restoreSession(session: SessionInfo) {
   if (session.username === props.username) void restoreAccess()
@@ -98,7 +117,7 @@ function restoreSession(session: SessionInfo) {
 
 watch(plan, (next, previous) => {
   if (!next) return
-  if (!previous || next.branchId !== previous.branchId || next.order.id !== previous.order.id) {
+  if (active.value && (!previous || next.order.id !== previous.order.id)) {
     emit('context', next.branchId, next.order.id)
   }
   if (next.order.status === 'confirmed' && previous?.order.status === 'draft') emit('confirmed')
@@ -106,6 +125,7 @@ watch(plan, (next, previous) => {
 
 useOrderStatusPolling(
   () =>
+    active.value &&
     !accessIssue.value &&
     order.value?.status === 'confirmed' &&
     order.value.submissions.some(

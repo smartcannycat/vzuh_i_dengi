@@ -168,7 +168,7 @@ export function useSupplyOrder(
     if ((!branchId && !id) || busy.value) return
     await run(async () => {
       const next = id ? await api.getOrderPlan(id) : await api.getPlan(branchId)
-      if (viewOnly && next && next.branchId !== branchId) {
+      if (branchId && next && next.branchId !== branchId) {
         throw new ApiError(403, 'branch_access_denied')
       }
       lastOrderId = id

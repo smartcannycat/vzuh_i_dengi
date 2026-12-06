@@ -10,6 +10,7 @@ import { getSession, login, logout, type SessionInfo } from './api/session'
 import type { AnalyticsApi } from './analytics/types'
 import {
   canViewAnalytics,
+  canViewOrders,
   workspaceBranches,
   workspaceContext,
   type WorkspaceSection,
@@ -157,7 +158,7 @@ function navigateBranch(event: Event) {
 }
 
 function orderContext(branch: string, order: string) {
-  if (isAdministrator.value && branch !== context.value.branchId) return
+  if (context.value.branchId && branch !== context.value.branchId) return
   if (section.value === 'order') showOrder(branch, order)
 }
 
@@ -178,6 +179,8 @@ onBeforeUnmount(() => {
     <AppHeader
       v-if="hasWorkspace"
       :section="section"
+      :can-view-orders="canViewOrders(session)"
+      :can-view-analytics="analyticsAllowed"
       :role="session?.role ?? null"
       :username="session?.username"
       :signing-out="signingOut"
@@ -209,10 +212,7 @@ onBeforeUnmount(() => {
       </section>
     </main>
     <template v-else>
-      <div
-        v-if="isAdministrator && context.branchId && availableBranches.length > 1"
-        class="frame branch-picker"
-      >
+      <div v-if="context.branchId && availableBranches.length > 1" class="frame branch-picker">
         <label for="workspace-branch">Филиал</label>
         <select id="workspace-branch" :value="context.branchId" @change="navigateBranch">
           <option
@@ -285,8 +285,8 @@ onBeforeUnmount(() => {
           <p v-else-if="isAdministrator">
             {{
               inAnalytics
-                ? 'Аналитика филиалов пока недоступна для вашей роли.'
-                : 'Заявки филиалов пока недоступны для вашей роли.'
+                ? 'Нет доступных филиалов для аналитики.'
+                : 'У вашей роли нет доступа к заявкам филиалов.'
             }}
           </p>
           <p v-else>Вам пока не назначены филиалы.</p>

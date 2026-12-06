@@ -11,6 +11,10 @@ export function workspaceBranches(session: SessionInfo | undefined, section: Wor
 }
 
 export function canViewAnalytics(session?: SessionInfo) {
+  return !!session?.username && session.role === 'administrator'
+}
+
+export function canViewOrders(session?: SessionInfo) {
   return !!session?.username && (session.role === 'manager' || session.role === 'administrator')
 }
 
@@ -40,11 +44,12 @@ export function workspaceLocation(href: string, previous?: SessionInfo, next?: S
       !url.searchParams.has('branch') &&
       !url.searchParams.has('order')
     ) {
-      url.hash = 'registration'
-    } else if (
-      section !== 'order' &&
-      (!canViewAnalytics(next) || (section === 'registration' && next.role !== 'administrator'))
-    ) {
+      url.hash = workspaceBranches(next, 'overview').length
+        ? 'overview'
+        : next.branches.length
+          ? 'order'
+          : 'registration'
+    } else if (section !== 'order' && next.role !== 'administrator') {
       url.hash = 'order'
     }
   }
@@ -57,7 +62,8 @@ export function workspaceContext(
   orderId?: string,
   section: WorkspaceSection = 'order',
 ) {
-  if (!session || !canViewAnalytics(session) || section === 'registration') {
+  const allowed = section === 'order' ? canViewOrders(session) : canViewAnalytics(session)
+  if (!session || !allowed || section === 'registration') {
     return { branchId: '', orderId: undefined }
   }
   const branches = workspaceBranches(session, section)

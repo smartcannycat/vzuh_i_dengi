@@ -5,6 +5,8 @@ import AppIcon from './ui/AppIcon.vue'
 
 defineProps<{
   section: WorkspaceSection
+  canViewOrders: boolean
+  canViewAnalytics: boolean
   role: SessionInfo['role']
   username?: string | null
   signingIn: boolean
@@ -39,10 +41,15 @@ function skip() {
         <span class="module">Автозаказ</span>
       </div>
       <nav v-if="role" class="app-nav" aria-label="Основная навигация">
-        <a href="#order" :aria-current="section === 'order' ? 'page' : undefined">
+        <a
+          v-if="canViewOrders"
+          href="#order"
+          :aria-current="section === 'order' ? 'page' : undefined"
+        >
           {{ role === 'administrator' ? 'Заявки' : 'Заявка' }}
         </a>
         <a
+          v-if="canViewAnalytics"
           href="#overview"
           :aria-current="section !== 'order' && section !== 'registration' ? 'page' : undefined"
         >

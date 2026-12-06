@@ -132,11 +132,17 @@ test('управляющий может открыть заявку выбран
   expect(flow.review.value).toBe(false)
 })
 
-test('ссылка на заявку другого филиала не подменяет выбранный филиал управляющего', async () => {
-  const flow = useSupplyOrder(stubOrders(), 'another-branch', 'order-1', true)
-  await flow.load()
-  expect(flow.plan.value).toBeNull()
-  expect(flow.accessIssue.value).toBe('denied')
+test('заявка по ссылке должна относиться к выбранному филиалу', async () => {
+  for (const readOnly of [false, true]) {
+    const flow = useSupplyOrder(stubOrders(), 'another-branch', 'order-1', readOnly)
+    await flow.load()
+    expect(flow.plan.value).toBeNull()
+    expect(flow.accessIssue.value).toBe('denied')
+  }
+
+  const legacy = useSupplyOrder(stubOrders(), '', 'order-1')
+  await legacy.load()
+  expect(legacy.plan.value?.branchId).toBe(branch)
 })
 
 test('дата поставки открывает список заявок и сохраняет время доставки в шапке', async () => {
