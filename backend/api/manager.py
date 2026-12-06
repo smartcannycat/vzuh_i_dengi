@@ -7,7 +7,7 @@ from django.middleware.csrf import get_token
 from ninja import Router
 from ninja.security import django_auth
 
-from backend.access import can_manage_branch
+from backend.access import can_view_branch_analytics
 from backend.api.items import ItemAssessment, PreviousItem
 from backend.api.order_dates import OrderDateList, get_order_dates
 from backend.api.orders import ERRORS, RejectionResponse, order_response, rejection
@@ -278,7 +278,7 @@ def get_branch_reconciliation(
     compare_from: date | None = None,
     compare_to: date | None = None,
 ):
-    if not can_manage_branch(request.auth, branch_id):
+    if not can_view_branch_analytics(request.auth, branch_id):
         return rejection(OrderRejection("forbidden", "branch_access_denied"))
     if date_from > date_to or (date_to - date_from).days >= MAX_RECONCILIATION_DAYS:
         return rejection(OrderRejection("invalid", "invalid_period"))

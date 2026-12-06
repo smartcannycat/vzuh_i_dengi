@@ -7,7 +7,7 @@ from django.http import HttpRequest
 from ninja import Query, Router, Schema
 from ninja.security import django_auth
 
-from backend.access import can_manage_branch
+from backend.access import can_view_branch_analytics
 from backend.api.orders import ERRORS, rejection
 from backend.api.pagination import page
 from backend.api.periods import AnalyticsPeriod, PageQuery, PeriodQuery, parse_period
@@ -322,7 +322,7 @@ def get_analytics_overview(
     request: HttpRequest, branch_id: str, selection: Query[PeriodQuery]
 ):
     try:
-        if not can_manage_branch(request.auth, branch_id):
+        if not can_view_branch_analytics(request.auth, branch_id):
             raise OrderRejection("forbidden", "branch_access_denied")
         report = branch_overview(branch_id, parse_period(selection))
         if report is None:
@@ -337,7 +337,7 @@ class RecommendationQuery(PageQuery):
 
 
 def _dataset(request, branch_id, selection, *, compare=False):
-    if not can_manage_branch(request.auth, branch_id):
+    if not can_view_branch_analytics(request.auth, branch_id):
         raise OrderRejection("forbidden", "branch_access_denied")
     bounds = parse_period(selection)
     if getattr(selection, "cursor", None) is not None and bounds is None:

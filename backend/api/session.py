@@ -7,9 +7,9 @@ from ninja import Router, Schema
 from ninja.errors import HttpError
 from ninja.security import django_auth
 from ninja.utils import check_csrf
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 
-from backend.access import MANAGER, Role, account_role
+from backend.access import ADMINISTRATOR, MANAGER, Role, account_role
 from backend.catalog.models import Branch
 from backend.storage.models import BranchManager
 
@@ -31,6 +31,7 @@ class SessionInfo(Schema):
     username: str | None
     role: Role | None
     branches: list[BranchInfo]
+    analytics_branches: list[BranchInfo] = Field(default_factory=list)
 
 
 @router.get("/session", response=SessionInfo)
@@ -39,17 +40,20 @@ def session(request: HttpRequest) -> SessionInfo:
     if not request.user.is_authenticated or not request.user.is_active:
         return SessionInfo(username=None, role=None, branches=[])
     role = account_role(request.user)
-    branches = []
+    branches = Branch.objects.filter(is_active=True)
     if role == MANAGER:
         codes = BranchManager.objects.filter(user=request.user).values("branch_id")
-        branches = [
-            BranchInfo(branch_id=b.code, name=b.name, timezone=b.timezone)
-            for b in Branch.objects.filter(is_active=True, code__in=codes)
-        ]
+        branches = branches.filter(code__in=codes)
+    elif role != ADMINISTRATOR:
+        branches = branches.none()
+    available = [
+        BranchInfo(branch_id=b.code, name=b.name, timezone=b.timezone) for b in branches
+    ]
     return SessionInfo(
         username=request.user.get_username(),
         role=role,
-        branches=branches,
+        branches=available if role == MANAGER else [],
+        analytics_branches=available,
     )
 
 

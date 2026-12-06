@@ -43,3 +43,9 @@ def can_manage_branch(user: AbstractBaseUser, branch_id: str) -> bool:
         .exclude(branch_id__in=inactive_branch.values("code"))
         .exists()
     )
+
+
+def can_view_branch_analytics(user: AbstractBaseUser, branch_id: str) -> bool:
+    if user.is_active and account_role(user) == ADMINISTRATOR:
+        return Branch.objects.filter(code=branch_id, is_active=True).exists()
+    return can_manage_branch(user, branch_id)

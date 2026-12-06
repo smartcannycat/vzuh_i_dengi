@@ -3252,6 +3252,13 @@
             },
             "title": "Branches",
             "type": "array"
+          },
+          "analytics_branches": {
+            "items": {
+              "$ref": "#/components/schemas/BranchInfo"
+            },
+            "title": "Analytics Branches",
+            "type": "array"
           }
         },
         "required": [

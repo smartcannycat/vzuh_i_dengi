@@ -61,8 +61,8 @@ docker compose exec api python -m django create_administrator operator
 
 | Метод | Результат |
 | --- | --- |
-| `GET /session` | Устанавливает cookie `csrftoken`. До входа возвращает `{"username":null,"role":null,"branches":[]}` |
-| `POST /session/login` | Принимает `username` и `password`. Устанавливает сессию, меняет CSRF-токен и возвращает роль и список филиалов для работы с заказами |
+| `GET /session` | Устанавливает cookie `csrftoken` и возвращает роль, филиалы для работы с заказами в `branches` и филиалы для чтения аналитики в `analytics_branches`. До входа оба списка пусты |
+| `POST /session/login` | Принимает `username` и `password`. Устанавливает сессию, меняет CSRF-токен и возвращает данные сессии |
 | `POST /session/logout` | Завершает сессию |
 | `GET /branches/{branch_id}/plan` | `200 OrderScreenResponse` с тремя исходными вариантами и текущей редакцией |
 | `GET /orders/{order_id}/plan` | `200 OrderScreenResponse` по постоянному ID, включая подтверждённый заказ |
@@ -71,6 +71,8 @@ docker compose exec api python -m django create_administrator operator
 | `GET /orders/{order_id}` | `200 OrderResponse` с составом и состоянием каждой заявки |
 
 После входа браузер передаёт cookie `sessionid`. Перед каждым POST, PATCH и PUT читайте текущее значение cookie `csrftoken` и передавайте его в `X-CSRFToken`, включая вход и выход. Идентификаторы кодируйте как отдельные сегменты URL.
+
+Управляющий (`administrator`) читает аналитику и сверку по дням всех активных филиалов. Менеджер (`manager`) читает эти отчёты по назначенным ему филиалам. Доступ к заявкам проверяется отдельно.
 
 Пример для браузера открывает план и сохраняет одну правку. Передавайте пароль из формы. Подтверждение вызывайте отдельно после проверки новой версии менеджером.
 

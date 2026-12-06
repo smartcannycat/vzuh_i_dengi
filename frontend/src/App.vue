@@ -8,7 +8,12 @@ import ManagerLogin from './orders/components/ManagerLogin.vue'
 import { ApiError } from './api/http'
 import { getSession, login, logout, type SessionInfo } from './api/session'
 import type { AnalyticsApi } from './analytics/types'
-import { canViewAnalytics, workspaceContext, type WorkspaceSection } from './workspace'
+import {
+  canViewAnalytics,
+  workspaceBranches,
+  workspaceContext,
+  type WorkspaceSection,
+} from './workspace'
 import { useWorkspaceNavigation } from './useWorkspaceNavigation'
 import './orders/supply.css'
 
@@ -40,6 +45,7 @@ const inAnalytics = computed(() => section.value !== 'order' && section.value !=
 const hasWorkspace = computed(() => !!session.value?.username)
 const isAdministrator = computed(() => session.value?.role === 'administrator')
 const analyticsAllowed = computed(() => canViewAnalytics(session.value))
+const availableBranches = computed(() => workspaceBranches(session.value, section.value))
 const context = computed(() =>
   workspaceContext(session.value, branchId.value, orderId.value, section.value),
 )
@@ -209,13 +215,13 @@ onBeforeUnmount(() => {
     </main>
     <template v-else>
       <div
-        v-if="isAdministrator && context.branchId && session && session.branches.length > 1"
+        v-if="isAdministrator && context.branchId && availableBranches.length > 1"
         class="frame branch-picker"
       >
         <label for="workspace-branch">Филиал</label>
         <select id="workspace-branch" :value="context.branchId" @change="navigateBranch">
           <option
-            v-for="branch in session.branches"
+            v-for="branch in availableBranches"
             :key="branch.branch_id"
             :value="branch.branch_id"
           >
@@ -252,7 +258,7 @@ onBeforeUnmount(() => {
           :section="section"
           :branch-id="context.branchId"
           :branch-label="
-            session?.branches.find((branch) => branch.branch_id === context.branchId)?.name
+            availableBranches.find((branch) => branch.branch_id === context.branchId)?.name
           "
           :revision="revision"
           @context="analyticsDemoData = $event.demo"
@@ -275,10 +281,10 @@ onBeforeUnmount(() => {
         tabindex="-1"
       >
         <section class="sheet overview-panel order-state">
-          <template v-if="session?.branches.length">
+          <template v-if="availableBranches.length">
             <h1>Выберите филиал</h1>
             <ul class="branch-list">
-              <li v-for="branch in session.branches" :key="branch.branch_id">
+              <li v-for="branch in availableBranches" :key="branch.branch_id">
                 <a class="text-button" :href="branchLink(branch.branch_id)">{{ branch.name }}</a>
               </li>
             </ul>

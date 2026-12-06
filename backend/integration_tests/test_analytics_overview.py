@@ -10,8 +10,10 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
 
+from backend.access import ADMINISTRATOR, MANAGER, grant_role
+from backend.catalog.models import Branch
 from backend.reporting.imports import FactBatch, import_facts
-from backend.storage.models import ForecastPublication, Order
+from backend.storage.models import BranchManager, ForecastPublication, Order
 
 URL = "/api/v1/branches/demo/analytics/overview"
 
@@ -266,3 +268,39 @@ class AnalyticsOverviewTests(TestCase):
         ):
             with self.subTest(query=query):
                 self.assertEqual(self.client.get(URL, query).status_code, 422)
+
+    def test_administrator_can_read_analytics_of_active_branches(self):
+        grant_role(self.outside, ADMINISTRATOR)
+        self.client.force_login(self.outside)
+        branch_url = "/api/v1/branches/demo"
+        product_url = f"{branch_url}/analytics/products/{self.sku}"
+        for path in (
+            URL,
+            f"{branch_url}/analytics/products",
+            product_url,
+            f"{product_url}/deliveries",
+            f"{branch_url}/analytics/recommendations",
+            URL.replace("/demo/", "/demo-no-recommendation/"),
+        ):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200, response.content[:900])
+
+        self.assertEqual(
+            self.client.get(
+                f"{branch_url}/reconciliation",
+                {"date_from": self.day, "date_to": self.day},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(self.client.get(f"{branch_url}/plan").status_code, 403)
+        Branch.objects.filter(code="demo").update(is_active=False)
+        self.assertEqual(self.client.get(URL).status_code, 403)
+
+    def test_manager_analytics_is_limited_to_assigned_branches(self):
+        grant_role(self.outside, MANAGER)
+        BranchManager.objects.create(user=self.outside, branch_id="demo")
+        self.client.force_login(self.outside)
+        self.assertEqual(self.client.get(URL).status_code, 200)
+        other_url = URL.replace("/demo/", "/demo-no-recommendation/")
+        self.assertEqual(self.client.get(other_url).status_code, 403)

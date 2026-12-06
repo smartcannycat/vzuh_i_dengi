@@ -3,6 +3,13 @@ import type { SessionInfo } from './api/session'
 
 export type WorkspaceSection = AnalyticsSection | 'order' | 'registration'
 
+export function workspaceBranches(session: SessionInfo | undefined, section: WorkspaceSection) {
+  if (!session) return []
+  return section === 'order' || section === 'registration'
+    ? session.branches
+    : (session.analytics_branches ?? session.branches)
+}
+
 export function canViewAnalytics(session?: SessionInfo) {
   return !!session?.username && (session.role === 'manager' || session.role === 'administrator')
 }
@@ -53,7 +60,7 @@ export function workspaceContext(
   if (!session || !canViewAnalytics(session) || section === 'registration') {
     return { branchId: '', orderId: undefined }
   }
-  const branches = session.branches
+  const branches = workspaceBranches(session, section)
   const selected = branchId || (branches.length === 1 ? branches[0].branch_id : '')
   if (
     (session.role === 'administrator' || section !== 'order') &&

@@ -95,6 +95,17 @@ test('прямые ссылки на старые заявки менеджер�
   })
 })
 
+test('филиалы аналитики управляющего доступны в отчётах', () => {
+  const operator = { ...administrator, analytics_branches: [branch] }
+  expect(workspaceContext(operator, '', undefined, 'overview').branchId).toBe('center')
+  expect(workspaceContext(operator, 'center', undefined, 'reconciliation').branchId).toBe('center')
+  expect(workspaceContext(operator, 'west', undefined, 'overview').branchId).toBe('')
+  expect(workspaceContext(operator, 'center', '123', 'order')).toEqual({
+    branchId: '',
+    orderId: undefined,
+  })
+})
+
 test('аналитика использует только филиалы из сессии менеджера', () => {
   expect(workspaceContext(manager, '', undefined, 'overview').branchId).toBe('center')
   expect(workspaceContext(manager, '', undefined, 'reconciliation').branchId).toBe('center')
