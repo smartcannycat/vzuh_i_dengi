@@ -30,7 +30,6 @@ function planFixture(): OrderPlan {
     deliveryTime: null,
     deliveryTimesByWorkshop: { factory: '11:30' },
     timezone: 'Asia/Vladivostok',
-    dataMode: 'live',
     snapshotAvailable: true,
     asOf: null,
     workshops: { factory: 'Фабрика' },
@@ -133,11 +132,17 @@ test('управляющий может открыть заявку выбран
   expect(flow.review.value).toBe(false)
 })
 
-test('ссылка на заявку другого филиала не подменяет выбранный филиал управляющего', async () => {
-  const flow = useSupplyOrder(stubOrders(), 'another-branch', 'order-1', true)
-  await flow.load()
-  expect(flow.plan.value).toBeNull()
-  expect(flow.accessIssue.value).toBe('denied')
+test('заявка по ссылке должна относиться к выбранному филиалу', async () => {
+  for (const readOnly of [false, true]) {
+    const flow = useSupplyOrder(stubOrders(), 'another-branch', 'order-1', readOnly)
+    await flow.load()
+    expect(flow.plan.value).toBeNull()
+    expect(flow.accessIssue.value).toBe('denied')
+  }
+
+  const legacy = useSupplyOrder(stubOrders(), '', 'order-1')
+  await legacy.load()
+  expect(legacy.plan.value?.branchId).toBe(branch)
 })
 
 test('дата поставки открывает список заявок и сохраняет время доставки в шапке', async () => {
@@ -197,7 +202,47 @@ test('карточки показывают финансовый результ�
   }
 })
 
-test('сводка объединяет порции по коду цеха и сравнивает только с известной базой', () => {
+test('таблица сравнивает спрос с продажами за выбранный период', async () => {
+  const plan = planFixture()
+  plan.comparisonPeriods = [
+    { days: 1, start: '2026-01-30', end: '2026-01-30', orderQuantities: {} },
+    { days: 7, start: '2026-01-24', end: '2026-01-30', orderQuantities: {} },
+  ]
+  Object.assign(plan.order.lines[0], { demand: 8, baselineDemand: { 1: 0, 7: 6.5 } })
+  const vite = await createServer({
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    logLevel: 'error',
+  })
+  try {
+    const { default: OrderItems } = await vite.ssrLoadModule(
+      '/src/orders/components/OrderItems.vue',
+    )
+    const render = (periodDays: 1 | 7) =>
+      renderToString(
+        createSSRApp(OrderItems, {
+          plan,
+          periodDays,
+          pending: {},
+          pendingStock: {},
+          invalidSkus: [],
+          invalidStockSkus: [],
+          locked: false,
+        }),
+      )
+
+    const week = await render(7)
+    expect(week).toContain('Период сравнения')
+    expect(week).toContain('Разница с продажами')
+    expect(week).toContain('title="Средние продажи · 6,5 шт./день">+1,5</td>')
+    expect(week).toContain('title="Недостаточно данных">Нет данных</td>')
+    expect(await render(1)).toContain('title="Продажи за день · 0 шт./день">+8</td>')
+  } finally {
+    await vite.close()
+  }
+})
+
+test('сводка объединяет порции по коду цеха и сравнивает со средним заказом при наличии данных', () => {
   const workshops = { rolls: 'Кухня', factory: 'Кухня' }
   const lines = [
     { sku: 'roll', workshopId: 'rolls', category: 'Роллы' },
@@ -478,8 +523,8 @@ test('итог сохраняет подтверждённые порции бе
   expect(flow.selected.value?.quantities[firstSku]).toBe(10)
 })
 
-test('разные риски требуют отдельных причин, подтверждённая версия закрыта для правок и открывается после перезагрузки', async () => {
-  const api = stubOrders(['risk_above_threshold', 'risk_unknown'])
+test('при неполных данных нужна выбранная причина, подтверждённая версия закрыта для правок и открывается после перезагрузки', async () => {
+  const api = stubOrders(['risk_unknown'])
   const calls: unknown[] = []
   const flow = useSupplyOrder(
     {
@@ -493,14 +538,13 @@ test('разные риски требуют отдельных причин, п
   )
   await flow.load()
   await flow.openReview()
-  flow.reasons.value.risk_above_threshold = 'Проверен остаток'
   await flow.confirm()
   expect(calls).toHaveLength(0)
   expect(flow.order.value?.status).toBe('draft')
 
-  flow.reasons.value.risk_unknown = 'Есть резерв'
+  flow.reasons.value.risk_unknown = 'Проверили остатки вручную'
   await flow.confirm()
-  expect(calls).toEqual([{ risk_above_threshold: 'Проверен остаток', risk_unknown: 'Есть резерв' }])
+  expect(calls).toEqual([{ risk_unknown: 'Проверили остатки вручную' }])
   expect(flow.order.value?.status).toBe('confirmed')
   flow.setQuantity(firstSku, '1')
   expect(flow.pending.value).toEqual({})
@@ -510,7 +554,7 @@ test('разные риски требуют отдельных причин, п
   expect(reloaded.order.value?.status).toBe('confirmed')
 })
 
-test('при неполных данных проверка заявки предлагает выбрать причину без поля комментария', async () => {
+test('проверка заявки обходится без полей комментария при обоих видах риска', async () => {
   const plan = planFixture()
   plan.recommendedId = null
   plan.recommendationReason = 'unknown_popular_risk'
@@ -525,26 +569,46 @@ test('при неполных данных проверка заявки пре�
     const { default: OrderReview } = await vite.ssrLoadModule(
       '/src/orders/components/OrderReview.vue',
     )
-    const html = await renderToString(
-      createSSRApp(OrderReview, {
-        plan,
-        reasons: {},
-        previousDraftVersion: null,
-        busy: false,
-        error: '',
-        checkingConfirmation: false,
-        canViewAnalytics: false,
-      }),
-    )
+    const renderReview = (reasons = {}) =>
+      renderToString(
+        createSSRApp(OrderReview, {
+          plan,
+          reasons,
+          previousDraftVersion: null,
+          busy: false,
+          error: '',
+          checkingConfirmation: false,
+        }),
+      )
 
+    const html = await renderReview()
     expect(html).toContain('<select')
     expect(html).toContain('Выберите причину')
     expect(html).not.toContain('<textarea')
     expect(html).not.toContain('Риск популярного блюда неизвестен')
     expect(html).not.toContain(plan.order.explanation)
+
+    plan.order.reasonKinds = ['risk_above_threshold', 'risk_unknown']
+    plan.order.warnings = [`shortage_limit_exceeded:${firstSku}`]
+    const blocked = await renderReview({ risk_unknown: 'Проверили остатки вручную' })
+    expect(blocked).not.toContain('<textarea')
+    expect(blocked).not.toContain('<select')
+    expect(blocked).not.toContain('порога риска')
+    expect(blocked).toContain('Позиции с риском нехватки')
+    expect(blocked).toContain('или выберите другой вариант')
+    expect(blocked).toContain('aria-describedby="supply-blocked" disabled')
   } finally {
     await vite.close()
   }
+})
+
+test('заявка с риском нехватки не отправляется на подтверждение', async () => {
+  const flow = useSupplyOrder(stubOrders(['risk_above_threshold']), branch)
+  await flow.load()
+  await flow.openReview()
+  flow.reasons.value.risk_above_threshold = 'Проверен остаток'
+  await flow.confirm()
+  expect(flow.order.value?.status).toBe('draft')
 })
 
 test('если ответ подтверждения потерян, черновик блокируется до ожидаемого GET и POST не повторяется', async () => {

@@ -665,6 +665,8 @@ export interface components {
       role: ('administrator' | 'manager') | null
       /** Branches */
       branches: components['schemas']['BranchInfo'][]
+      /** Analytics Branches */
+      analytics_branches?: components['schemas']['BranchInfo'][]
     }
     /** Credentials */
     Credentials: {

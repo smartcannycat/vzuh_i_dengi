@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import AppDateField from '../../ui/AppDateField.vue'
 import { ApiError } from '../../api/http'
 import { dateRange, deviationForDisplay, number, signed } from '../format'
 import type { DemandFactor, NewFactor, OrderPlan } from '../types'
@@ -147,7 +148,6 @@ function impactTone(value: number) {
         plan.factors === null ? 'Нет данных о факторах спроса.' : 'Нет факторов на дату поставки.'
       }}
     </p>
-
     <template v-if="addFactor" #actions>
       <button
         id="add-factor"
@@ -200,21 +200,22 @@ function impactTone(value: number) {
           </option>
         </select>
       </label>
-      <label>
-        Начало
-        <input
-          v-model="start"
-          type="date"
-          name="start"
-          min="0001-01-01"
-          max="9999-12-31"
-          required
-        />
-      </label>
-      <label>
-        Окончание
-        <input v-model="end" type="date" name="end" :min="start" max="9999-12-31" required />
-      </label>
+      <AppDateField
+        v-model="start"
+        label="Начало"
+        name="start"
+        min="0001-01-01"
+        max="9999-12-31"
+        required
+      />
+      <AppDateField
+        v-model="end"
+        label="Окончание"
+        name="end"
+        :min="start"
+        max="9999-12-31"
+        required
+      />
       <p v-if="warning" id="factor-error" class="factor-wide critical" role="status">
         {{ warning }}
       </p>

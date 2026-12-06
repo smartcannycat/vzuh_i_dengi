@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { itemCount, money, number } from '../format'
 import { summarizeWarnings } from '../reviewWarnings'
-import { reasonLabels, type ConfirmReasons, type OrderSnapshot } from '../types'
+import type { ConfirmReasons, OrderSnapshot } from '../types'
 import AppIcon from '../../ui/AppIcon.vue'
 
 const props = defineProps<{
@@ -103,27 +103,20 @@ const unknownRiskReasons = [
   >
     {{ order.explanation }}
   </p>
-  <label v-for="kind in order.reasonKinds" :key="kind" class="review-reason">
-    {{ reasonLabels[kind] }}
-    <select
-      v-if="kind === 'risk_unknown'"
-      v-model="unknownRiskReason"
-      :disabled="busy || checkingConfirmation"
-      required
-    >
+  <label
+    v-if="
+      order.reasonKinds.includes('risk_unknown') &&
+      !order.reasonKinds.includes('risk_above_threshold')
+    "
+    class="review-reason"
+  >
+    Причина подтверждения при неполных данных
+    <select v-model="unknownRiskReason" :disabled="busy || checkingConfirmation" required>
       <option value="" disabled>Выберите причину</option>
       <option v-for="reason in unknownRiskReasons" :key="reason" :value="reason">
         {{ reason }}
       </option>
     </select>
-    <textarea
-      v-else
-      v-model="reasons[kind]"
-      rows="2"
-      maxlength="2000"
-      :disabled="busy || checkingConfirmation"
-      required
-    />
   </label>
   <p v-if="checkingConfirmation" class="supply-delivery-note critical" role="status">
     Ответ о подтверждении не получен. Проверьте статус заявки.

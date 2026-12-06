@@ -11,7 +11,7 @@ test('снятые предупреждения о дефиците собран
   const groups = summarizeWarnings([], before, lines)
 
   expect(groups).toHaveLength(1)
-  expect(groups[0]).toMatchObject({ label: 'Риск дефицита выше порога', before: 18, current: 0 })
+  expect(groups[0]).toMatchObject({ label: 'Позиции с риском нехватки', before: 18, current: 0 })
   expect(groups[0].items.map(({ label }) => label)).toEqual(lines.map(({ name }) => name))
   expect(groups[0].items.every((item) => item.before && !item.current)).toBe(true)
 })

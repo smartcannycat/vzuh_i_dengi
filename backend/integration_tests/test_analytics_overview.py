@@ -8,8 +8,10 @@ from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import Client, TestCase
 
+from backend.access import ADMINISTRATOR, grant_role
+from backend.catalog.models import Branch
 from backend.reporting.imports import FactBatch, import_facts
 from backend.storage.models import ForecastPublication, Order
 
@@ -28,10 +30,16 @@ class AnalyticsOverviewTests(TestCase):
                 stdout=StringIO(),
             )
         cls.manager = get_user_model().objects.get(username="demo-manager")
+        cls.administrator = get_user_model().objects.create_user(
+            username="administrator"
+        )
+        grant_role(cls.administrator, ADMINISTRATOR)
         cls.outside = get_user_model().objects.create_user(username="other")
 
     def setUp(self):
         self.client.force_login(self.manager)
+        self.reporting = Client()
+        self.reporting.force_login(self.administrator)
         self.order = Order.objects.get(branch_id="demo")
         self.day = self.order.delivery_date
         self.zone = ZoneInfo(self.order.timezone)
@@ -108,7 +116,7 @@ class AnalyticsOverviewTests(TestCase):
 
     def overview(self, start=None, end=None, *, url=URL):
         query = {} if start is None else {"from": start, "to": end}
-        response = self.client.get(url, query)
+        response = self.reporting.get(url, query)
         self.assertEqual(response.status_code, 200, response.content[:900])
         return response.json()
 
@@ -170,7 +178,7 @@ class AnalyticsOverviewTests(TestCase):
         )
         self.assertEqual(overview["leaders"]["sold"][0]["sold_units"], -1)
 
-        totals = self.client.get(
+        totals = self.reporting.get(
             "/api/v1/branches/demo/reconciliation",
             {"date_from": prior, "date_to": self.day},
         ).json()["period"]["metrics"]
@@ -191,7 +199,7 @@ class AnalyticsOverviewTests(TestCase):
             + float(expected["mean_discount_sales"]),
         )
         url = f"/api/v1/orders/{self.order.pk}"
-        changed = self.client.patch(
+        changed = self.reporting.patch(
             url,
             {
                 "version": self.order.version,
@@ -201,12 +209,14 @@ class AnalyticsOverviewTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(changed.status_code, 200, changed.content[:600])
-        confirmed = self.client.post(
+        confirmed = self.reporting.post(
             url + "/confirm",
             {"version": changed.json()["order"]["version"], "reason": "Тест"},
             content_type="application/json",
         )
         self.assertEqual(confirmed.status_code, 202, confirmed.content[:600])
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.confirmed_by, self.administrator)
         after = self.overview(self.day, self.day)
         self.assertEqual(after["forecast_sources"], reference["forecast_sources"])
         self.assertEqual(after["forecast"], reference["forecast"])
@@ -255,7 +265,6 @@ class AnalyticsOverviewTests(TestCase):
         self.assertEqual(self.client.get(URL).status_code, 401)
         self.client.force_login(self.outside)
         self.assertEqual(self.client.get(URL).status_code, 403)
-        self.client.force_login(self.manager)
         for query in (
             {"from": "2026-01-01"},
             {"to": "2026-01-01"},
@@ -265,4 +274,51 @@ class AnalyticsOverviewTests(TestCase):
             {"from": "2026-1-01", "to": "2026-01-02"},
         ):
             with self.subTest(query=query):
-                self.assertEqual(self.client.get(URL, query).status_code, 422)
+                self.assertEqual(self.reporting.get(URL, query).status_code, 422)
+
+    def test_administrator_can_read_analytics_of_active_branches(self):
+        branch_url = "/api/v1/branches/demo"
+        product_url = f"{branch_url}/analytics/products/{self.sku}"
+        for path in (
+            URL,
+            f"{branch_url}/analytics/products",
+            product_url,
+            f"{product_url}/deliveries",
+            f"{branch_url}/analytics/recommendations",
+            URL.replace("/demo/", "/demo-no-recommendation/"),
+        ):
+            with self.subTest(path=path):
+                response = self.reporting.get(path)
+                self.assertEqual(response.status_code, 200, response.content[:900])
+
+        self.assertEqual(
+            self.reporting.get(
+                f"{branch_url}/reconciliation",
+                {"date_from": self.day, "date_to": self.day},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(self.reporting.get(f"{branch_url}/plan").status_code, 200)
+        Branch.objects.filter(code="demo").update(is_active=False)
+        self.assertEqual(self.reporting.get(URL).status_code, 403)
+        self.assertEqual(self.reporting.get(f"{branch_url}/plan").status_code, 403)
+
+    def test_manager_can_read_assigned_orders_only(self):
+        branch_url = "/api/v1/branches/demo"
+        product_url = f"{branch_url}/analytics/products/{self.sku}"
+        for path in (
+            URL,
+            f"{branch_url}/analytics/products",
+            product_url,
+            f"{product_url}/deliveries",
+            f"{branch_url}/analytics/recommendations",
+            URL.replace("/demo/", "/demo-no-recommendation/"),
+        ):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(response.json()["code"], "branch_access_denied")
+        session = self.client.get("/api/v1/session").json()
+        self.assertIn("demo", [branch["branch_id"] for branch in session["branches"]])
+        self.assertEqual(session["analytics_branches"], [])
+        self.assertEqual(self.client.get(f"{branch_url}/plan").status_code, 200)

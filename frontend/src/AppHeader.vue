@@ -7,7 +7,8 @@ import type { WorkspaceSection } from './workspace'
 
 defineProps<{
   section: WorkspaceSection
-  demoData: boolean
+  canViewOrders: boolean
+  canViewAnalytics: boolean
   role: SessionInfo['role']
   username?: string | null
   signingIn: boolean
@@ -46,10 +47,15 @@ function handleLogout() {
         <span class="brand">FreshCore</span>
       </div>
       <nav v-if="role" class="app-nav" aria-label="Основная навигация">
-        <a href="#order" :aria-current="section === 'order' ? 'page' : undefined">
+        <a
+          v-if="canViewOrders"
+          href="#order"
+          :aria-current="section === 'order' ? 'page' : undefined"
+        >
           {{ role === 'administrator' ? 'Заявки' : 'Заявка' }}
         </a>
         <a
+          v-if="canViewAnalytics"
           href="#overview"
           :aria-current="section !== 'order' && section !== 'registration' ? 'page' : undefined"
         >

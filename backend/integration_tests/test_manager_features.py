@@ -11,6 +11,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
 
+from backend.access import ADMINISTRATOR, grant_role
 from backend.reporting.imports import FactBatch, import_facts
 from backend.storage.models import (
     ForecastPublication,
@@ -279,6 +280,9 @@ class ManagerFeaturesTests(TestCase):
             kind="receipt",
             quantity=5,
         )
+        administrator = get_user_model().objects.create_user(username="report-operator")
+        grant_role(administrator, ADMINISTRATOR)
+        self.client.force_login(administrator)
         products = self.read(ANALYTICS + "/products", self.range)
         self.assertEqual(products["mode"], "financial")
         product = next(item for item in products["items"] if item["sku"] == self.sku)

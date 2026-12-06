@@ -70,9 +70,15 @@ class AdministrationTests(TestCase):
 
     def test_administrator_issues_manager_account_and_reassigns_open_session(self):
         self.assertFalse(self.administrator.is_superuser)
+        session = self.sign_in_admin()
+        self.assertEqual(session["username"], "operator")
+        self.assertEqual(session["role"], ADMINISTRATOR)
         self.assertEqual(
-            self.sign_in_admin(),
-            {"username": "operator", "role": ADMINISTRATOR, "branches": []},
+            [branch["branch_id"] for branch in session["branches"]], ["center", "west"]
+        )
+        self.assertEqual(
+            [branch["branch_id"] for branch in session["analytics_branches"]],
+            ["center", "west"],
         )
         self.assertEqual(
             [
@@ -89,7 +95,13 @@ class AdministrationTests(TestCase):
             self.sign_in(self.client, "manager-pilot", self.password)["role"], MANAGER
         )
         self.assertEqual(
-            self.admin.get("/api/v1/branches/center/plan").status_code, 403
+            self.admin.get("/api/v1/branches/center/plan").status_code, 409
+        )
+        self.assertEqual(
+            self.admin.get("/api/v1/branches/west/orders").status_code, 200
+        )
+        self.assertEqual(
+            self.admin.get("/api/v1/branches/closed/orders").status_code, 403
         )
         self.assertEqual(
             self.client.get("/api/v1/branches/center/plan").status_code, 409
@@ -113,6 +125,7 @@ class AdministrationTests(TestCase):
         self.assertEqual(self.client.get("/api/v1/branches/west/plan").status_code, 403)
         self.assertEqual(self.client.get(SESSION).json()["role"], MANAGER)
         self.assertEqual(self.client.get(SESSION).json()["branches"], [])
+        self.assertEqual(self.client.get(SESSION).json()["analytics_branches"], [])
 
     def test_admin_routes_require_role_and_csrf(self):
         self.client.get(SESSION)

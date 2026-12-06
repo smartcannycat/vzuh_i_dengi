@@ -142,11 +142,14 @@ function nudge(sku: string, delta: number) {
 }
 function compare(line: OrderLine) {
   const base = period.value ? line.baselineDemand[period.value.days] : null
-  return base == null || line.demand === null ? 'Нет базы' : signed(line.demand - base, 2)
+  return base == null || line.demand === null ? 'Нет данных' : signed(line.demand - base, 2)
 }
 function basisTitle(line: OrderLine) {
-  const base = period.value ? line.baselineDemand[period.value.days] : null
-  return base == null ? 'Недостаточно данных' : 'База · ' + number(base, 2) + ' шт./день'
+  const days = period.value?.days
+  const base = days ? line.baselineDemand[days] : null
+  if (base == null) return 'Недостаточно данных'
+  const label = days === 1 ? 'Продажи за день' : 'Средние продажи'
+  return label + ' · ' + number(base, 2) + ' шт./день'
 }
 const emptyMessage = computed(() => {
   if (!lines.value.length) return 'Нет позиций в заявке'
@@ -296,8 +299,8 @@ function clearFilters() {
     <div v-if="showToolsBar" class="basis-tools">
       <div id="status-filters" class="status-filters"></div>
       <label v-if="plan.comparisonPeriods.length && hasBaseline" class="basis-select select-pill">
-        <span>База:</span>
-        <select id="basis-period" v-model="periodDays" aria-label="База сравнения">
+        <span>Период сравнения:</span>
+        <select id="basis-period" v-model="periodDays" aria-label="Период сравнения">
           <option v-for="item in plan.comparisonPeriods" :key="item.days" :value="item.days">
             {{ periodLabels[item.days] }}
           </option>
@@ -316,7 +319,7 @@ function clearFilters() {
             <th scope="col">Товар</th>
             <th scope="col" class="demand">Спрос<span class="unit">, шт./день</span></th>
             <th v-if="period && hasBaseline" scope="col" class="to-base">
-              К базе<span class="unit">, шт./день</span>
+              Разница с продажами<span class="unit">, шт./день</span>
             </th>
             <th scope="col" class="suggestion">Рекомендация<span class="unit">, шт.</span></th>
             <th scope="col" class="quantity">К заказу<span class="unit">, шт.</span></th>

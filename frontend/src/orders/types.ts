@@ -99,7 +99,6 @@ export interface OrderPlan {
   deliveryTimesByWorkshop: Record<string, string | null>
   submissionWindows?: SubmissionWindows
   timezone: string
-  dataMode: 'demo' | 'live' | null
   snapshotAvailable: boolean
   canEdit?: boolean
   asOf: string | null
@@ -152,9 +151,4 @@ export interface OrdersApi {
     requestId: string,
     factor: NewFactor,
   ): Promise<{ factorId: string; plan: OrderPlan }>
-}
-
-export const reasonLabels: Record<ReasonKind, string> = {
-  risk_above_threshold: 'Превышение порога риска',
-  risk_unknown: 'Причина подтверждения при неполных данных',
 }

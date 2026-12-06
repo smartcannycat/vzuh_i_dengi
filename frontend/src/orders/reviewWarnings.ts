@@ -1,7 +1,7 @@
 import type { OrderLine } from './types'
 
 const skuWarnings: Record<string, string> = {
-  shortage_limit_exceeded: 'Риск дефицита выше порога',
+  shortage_limit_exceeded: 'Позиции с риском нехватки',
   unknown_availability: 'Нет данных о наличии',
   insufficient_sku_history: 'Мало истории по блюдам',
   missing_price: 'Не указана цена',

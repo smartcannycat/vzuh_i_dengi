@@ -11,12 +11,6 @@ import SalesLeaders from './SalesLeaders.vue'
 
 const props = defineProps<{ report: AnalyticsOverview }>()
 const metric = defineModel<LeaderMetric>({ required: true })
-const leaderMetric = computed({
-  get: () => (props.report.financials ? metric.value : ('sold' as const)),
-  set: (value: LeaderMetric) => {
-    metric.value = value
-  },
-})
 const emit = defineEmits<{ causes: []; spoilage: []; product: [sku: string, name: string] }>()
 const writeoffs = computed(() => props.report.writeoffs ?? props.report.financials)
 const signal = computed(() => writeoffs.value?.spoilage_signal)
@@ -25,81 +19,71 @@ const scope = computed(() => (props.report.financials ? profitScope(props.report
 const stats = computed<
   {
     label: string
-    value: string
+    value: string | null
     note: string
     coverage?: DayCoverage
     causes?: boolean
   }[]
 >(() => {
-  const info = props.report.financials
-  const metrics: {
-    label: string
-    value: string
-    note: string
-    coverage?: DayCoverage
-    causes?: boolean
-  }[] = []
-  if (info) {
-    if (info.revenue_rub !== null || info.coverage?.revenue_rub?.covered_days) {
-      metrics.push({
-        label: 'Выручка',
-        value: money(info.revenue_rub),
-        note: 'После скидок',
-        coverage: info.coverage?.revenue_rub,
-      })
-    }
-    if (info.sold_above_99_units !== null) {
-      metrics.push({
-        label: 'Продано дороже 99 ₽',
-        value: units(info.sold_above_99_units),
-        note:
-          info.sold_units === null
-            ? ''
-            : [
-                'Всего ' + units(info.sold_units),
-                coverageNote(info.coverage?.sold_units, props.report.period),
-              ]
-                .filter(Boolean)
-                .join(' · '),
-        coverage: info.coverage?.sold_above_99_units,
-      })
-    }
-    if (info.receipts !== null) {
-      metrics.push({
-        label: 'Чеки',
-        value: number(info.receipts),
-        note:
-          info.average_check_rub === null ? '' : 'Средний чек ' + money(info.average_check_rub, 2),
-        coverage: info.coverage?.receipts,
-      })
-    }
-    if (info.profit_rub !== null) {
-      metrics.push({
-        label: 'Валовая прибыль',
-        value: profit(info.profit_rub, info.profit_estimated),
-        note: scope.value,
-        coverage: info.coverage?.profit_rub,
-      })
-    }
-    if (info.discount_rub !== null) {
-      metrics.push({
-        label: 'Скидки',
-        value: money(info.discount_rub),
-        note:
-          info.discount_percent === null
-            ? ''
-            : number(info.discount_percent, 1) + '% от суммы до скидок',
-        coverage: info.coverage?.discount_rub,
-      })
-    }
+  const { actual, financials: info } = props.report
+  const totalSales = {
+    label: 'Продано всего',
+    value: actual.total_units === null ? null : units(actual.total_units, 1),
+    note: 'За вычетом возвратов',
+    coverage: {
+      covered_days: actual.covered_days,
+      complete_days: actual.complete_days ?? actual.covered_days,
+    },
   }
+  const metrics = info
+    ? [
+        {
+          label: 'Выручка',
+          value: money(info.revenue_rub),
+          note: 'После скидок',
+          coverage: info.coverage?.revenue_rub,
+        },
+        totalSales,
+        {
+          label: 'Продано дороже 99 ₽',
+          value: info.sold_above_99_units === null ? null : units(info.sold_above_99_units),
+          note: '',
+          coverage: info.coverage?.sold_above_99_units,
+        },
+        {
+          label: 'Чеки',
+          value: info.receipts === null ? null : number(info.receipts),
+          note:
+            info.average_check_rub === null
+              ? ''
+              : 'Средний чек ' + money(info.average_check_rub, 2),
+          coverage: info.coverage?.receipts,
+        },
+        {
+          label: 'Валовая прибыль',
+          value: info.profit_rub === null ? null : profit(info.profit_rub, info.profit_estimated),
+          note: scope.value,
+          coverage: info.coverage?.profit_rub,
+        },
+        {
+          label: 'Скидки',
+          value: info.discount_rub === null ? null : money(info.discount_rub),
+          note:
+            info.discount_percent === null
+              ? ''
+              : number(info.discount_percent, 1) + '% от суммы до скидок',
+          coverage: info.coverage?.discount_rub,
+        },
+      ]
+    : [totalSales]
+  const availableMetrics = metrics.filter(({ value }) => value !== null)
   const waste = writeoffs.value
   const hasWriteoffs =
     !!waste &&
     (waste.written_units !== null || waste.writeoff_cost_rub !== null || waste.causes.length > 0)
-  if (!hasWriteoffs) return metrics
+  if (!info && !hasWriteoffs) return availableMetrics
   return [
-    ...metrics,
+    ...availableMetrics,
     {
       label: 'Стоимость списаний',
       value: money(waste?.writeoff_cost_rub ?? null),
@@ -166,7 +150,7 @@ const stats = computed<
   <div v-if="hasLeaders" class="analysis-grid point-analysis">
     <PointSales :report="report" />
     <SalesLeaders
-      v-model="leaderMetric"
+      v-model="metric"
       :sold-only="!report.financials"
       :leaders="report.leaders"
       :scope="scope"

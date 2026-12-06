@@ -34,11 +34,11 @@ export function useWorkspaceNavigation(session: Ref<SessionInfo | undefined>) {
     return sync()
   }
 
-  function branchLink(branch: string) {
+  function selectBranch(branch: string) {
     const target = new URL(url.value)
     target.searchParams.set('branch', branch)
     target.searchParams.delete('order')
-    return target.href
+    return goTo(target.href)
   }
 
   function showOrder(branch: string, order: string) {
@@ -49,10 +49,6 @@ export function useWorkspaceNavigation(session: Ref<SessionInfo | undefined>) {
     update(target)
   }
 
-  function selectBranch(branch: string) {
-    return goTo(branchLink(branch))
-  }
-
   return {
     section,
     branchId,
@@ -60,7 +56,6 @@ export function useWorkspaceNavigation(session: Ref<SessionInfo | undefined>) {
     orderBranch,
     sync,
     selectSection,
-    branchLink,
     selectBranch,
     showOrder,
   }

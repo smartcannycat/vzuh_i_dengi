@@ -21,20 +21,22 @@ const metricLabels: Record<LeaderMetric, string> = {
 }
 
 const availableMetrics = computed<LeaderMetric[]>(() => {
-  const list: LeaderMetric[] = []
-  if (props.leaders.sold.length) list.push('sold')
-  if (!props.soldOnly && props.leaders.revenue.length) list.push('revenue')
-  if (!props.soldOnly && props.leaders.profit.length) list.push('profit')
-  return list.length ? list : ['sold']
+  if (props.soldOnly) return ['sold']
+  const list: LeaderMetric[] = ['sold', 'revenue']
+  if (props.leaders.profit.length > 0) list.push('profit')
+  return list
 })
 
 const metricItems = computed<PillTabItem[]>(() =>
-  availableMetrics.value.map((key) => ({ id: key, label: metricLabels[key] })),
+  availableMetrics.value.map((key) => ({ id: key, label: metricLabels[key], metric: key })),
 )
 
 const activeMetric = computed<LeaderMetric>({
-  get: () =>
-    availableMetrics.value.includes(metric.value) ? metric.value : availableMetrics.value[0],
+  get: () => {
+    if (props.soldOnly) return 'sold'
+    if (availableMetrics.value.includes(metric.value)) return metric.value
+    return availableMetrics.value.includes('revenue') ? 'revenue' : availableMetrics.value[0]
+  },
   set: (value: string) => {
     metric.value = value as LeaderMetric
   },
@@ -76,7 +78,7 @@ function bar(value: number) {
     <div class="panel-heading">
       <h2>Лидеры продаж</h2>
       <PillTabs
-        v-if="metricItems.length > 1"
+        v-if="!soldOnly"
         v-model="activeMetric"
         :items="metricItems"
         label="Сортировка"

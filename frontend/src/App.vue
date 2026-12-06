@@ -5,17 +5,22 @@ import HealthPage from './HealthPage.vue'
 import ManagerRegistration from './ManagerRegistration.vue'
 import SupplyOrderPage from './orders/SupplyOrderPage.vue'
 import ManagerLogin from './orders/components/ManagerLogin.vue'
+import AppIcon from './ui/AppIcon.vue'
 import { ApiError } from './api/http'
 import { getSession, login, logout, type SessionInfo } from './api/session'
 import type { AnalyticsApi } from './analytics/types'
-import { canViewAnalytics, workspaceContext, type WorkspaceSection } from './workspace'
+import {
+  canViewAnalytics,
+  canViewOrders,
+  workspaceBranches,
+  workspaceContext,
+  type WorkspaceSection,
+} from './workspace'
 import { useWorkspaceNavigation } from './useWorkspaceNavigation'
 import './orders/supply.css'
 
 const analyticsPage = shallowRef<(typeof import('./analytics/AnalyticsPage.vue'))['default']>()
 const isHealth = /^\/health\/?$/.test(location.pathname)
-const orderDemoData = ref(false)
-const analyticsDemoData = ref(false)
 const revision = ref(0)
 const analyticsApi = shallowRef<AnalyticsApi>()
 const startupError = ref(false)
@@ -25,23 +30,18 @@ const signingIn = ref(false)
 const signingOut = ref(false)
 const logoutError = ref('')
 
-const {
-  section,
-  branchId,
-  orderId,
-  orderBranch,
-  sync,
-  selectSection,
-  branchLink,
-  selectBranch,
-  showOrder,
-} = useWorkspaceNavigation(session)
+const { section, branchId, orderId, orderBranch, sync, selectSection, selectBranch, showOrder } =
+  useWorkspaceNavigation(session)
 const inAnalytics = computed(() => section.value !== 'order' && section.value !== 'registration')
 const hasWorkspace = computed(() => !!session.value?.username)
 const isAdministrator = computed(() => session.value?.role === 'administrator')
 const analyticsAllowed = computed(() => canViewAnalytics(session.value))
+const availableBranches = computed(() => workspaceBranches(session.value, section.value))
 const context = computed(() =>
   workspaceContext(session.value, branchId.value, orderId.value, section.value),
+)
+const selectedBranch = computed(() =>
+  availableBranches.value.find((branch) => branch.branch_id === context.value.branchId),
 )
 const needsBranch = computed(
   () => !context.value.branchId && (inAnalytics.value || !context.value.orderId),
@@ -50,10 +50,6 @@ let focusOnNavigation = false
 
 function updateSession(next: SessionInfo) {
   sync(next)
-  if (next.username !== session.value?.username || next.role !== session.value?.role) {
-    orderDemoData.value = false
-    analyticsDemoData.value = false
-  }
   session.value = next
 }
 
@@ -153,10 +149,9 @@ function navigateBranch(event: Event) {
   selectBranch((event.target as HTMLSelectElement).value)
 }
 
-function orderContext(branch: string, order: string, hasDemoData: boolean) {
-  if (isAdministrator.value && branch !== context.value.branchId) return
+function orderContext(branch: string, order: string) {
+  if (context.value.branchId && branch !== context.value.branchId) return
   if (section.value === 'order') showOrder(branch, order)
-  orderDemoData.value = hasDemoData
 }
 
 onMounted(() => {
@@ -176,7 +171,8 @@ onBeforeUnmount(() => {
     <AppHeader
       v-if="hasWorkspace"
       :section="section"
-      :demo-data="inAnalytics ? analyticsDemoData : orderDemoData"
+      :can-view-orders="canViewOrders(session)"
+      :can-view-analytics="analyticsAllowed"
       :role="session?.role ?? null"
       :username="session?.username"
       :signing-out="signingOut"
@@ -209,28 +205,38 @@ onBeforeUnmount(() => {
     </main>
     <template v-else>
       <div
-        v-if="isAdministrator && context.branchId && session && session.branches.length > 1"
+        v-if="
+          section !== 'registration' &&
+          availableBranches.length &&
+          (availableBranches.length > 1 || !selectedBranch)
+        "
         class="frame branch-picker"
       >
         <label for="workspace-branch">Филиал</label>
-        <select id="workspace-branch" :value="context.branchId" @change="navigateBranch">
-          <option
-            v-for="branch in session.branches"
-            :key="branch.branch_id"
-            :value="branch.branch_id"
+        <div class="branch-control">
+          <select
+            id="workspace-branch"
+            :value="selectedBranch?.branch_id ?? ''"
+            @change="navigateBranch"
           >
-            {{ branch.name }}
-          </option>
-        </select>
+            <option v-if="!selectedBranch" value="" disabled>Выберите филиал</option>
+            <option
+              v-for="branch in availableBranches"
+              :key="branch.branch_id"
+              :value="branch.branch_id"
+            >
+              {{ branch.name }}
+            </option>
+          </select>
+          <AppIcon name="chevron-down" />
+        </div>
       </div>
       <KeepAlive :key="`${session?.role}:${session?.username}`">
         <SupplyOrderPage
           v-if="!needsBranch && section === 'order'"
           :key="'order:' + orderBranch"
           :branch-id="context.branchId"
-          :can-view-analytics="analyticsAllowed"
           :order-id="context.orderId"
-          :read-only="isAdministrator"
           :authenticate="authenticate"
           :username="session?.username"
           :signing-out="signingOut"
@@ -251,11 +257,9 @@ onBeforeUnmount(() => {
           :api="analyticsApi"
           :section="section"
           :branch-id="context.branchId"
-          :branch-label="
-            session?.branches.find((branch) => branch.branch_id === context.branchId)?.name
-          "
+          :branch-label="selectedBranch?.name"
+          :branch-timezone="selectedBranch?.timezone"
           :revision="revision"
-          @context="analyticsDemoData = $event.demo"
           @navigate="navigateSection"
           @vue:mounted="focusMain"
         />
@@ -275,19 +279,14 @@ onBeforeUnmount(() => {
         tabindex="-1"
       >
         <section class="sheet overview-panel order-state">
-          <template v-if="session?.branches.length">
-            <h1>Выберите филиал</h1>
-            <ul class="branch-list">
-              <li v-for="branch in session.branches" :key="branch.branch_id">
-                <a class="text-button" :href="branchLink(branch.branch_id)">{{ branch.name }}</a>
-              </li>
-            </ul>
-          </template>
+          <p v-if="availableBranches.length">
+            {{ branchId ? 'Филиал из ссылки недоступен.' : 'В ссылке заявки не указан филиал.' }}
+          </p>
           <p v-else-if="isAdministrator">
             {{
               inAnalytics
-                ? 'Аналитика филиалов пока недоступна для вашей роли.'
-                : 'Заявки филиалов пока недоступны для вашей роли.'
+                ? 'Нет доступных филиалов для аналитики.'
+                : 'У вашей роли нет доступа к заявкам филиалов.'
             }}
           </p>
           <p v-else>Вам пока не назначены филиалы.</p>
@@ -345,20 +344,26 @@ onBeforeUnmount(() => {
   color: var(--muted);
   font-size: 13px;
 }
-.branch-picker select {
-  appearance: auto;
+.branch-control {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+.branch-control select {
+  width: 100%;
   min-height: 34px;
   border: 0;
   border-radius: var(--radius-pill);
-  padding: 6px 12px;
+  padding: 6px 34px 6px 12px;
   color: var(--ink);
   background: var(--surface);
   box-shadow: var(--shadow-bevel);
 }
-.branch-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding-inline-start: 20px;
+.branch-control svg {
+  position: absolute;
+  inset-inline-end: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 </style>

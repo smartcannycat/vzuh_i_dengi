@@ -27,6 +27,10 @@ const optionLabels = {
   stock: 'Запас ходовых блюд',
 } satisfies Record<OptionId, string>
 
+function isScreenPlan(plan: JsonObject) {
+  return Object.hasOwn(plan, 'delivery_times_by_workshop') || Object.hasOwn(plan, 'last_edit')
+}
+
 function orderReadDeadline() {
   const durationMs = 15_000
   return { signal: AbortSignal.timeout(durationMs), expiresAt: performance.now() + durationMs }
@@ -69,7 +73,7 @@ export function createHttpOrders(request = createHttp()): OrdersApi {
       )
       const plan = readPlan(body)
       if (plan.branchId !== branchId) invalid()
-      if (!Object.hasOwn(body, 'data_mode')) hasOrderPlanRoute = false
+      if (!isScreenPlan(body)) hasOrderPlanRoute = false
       return plan
     } catch (error) {
       if (error instanceof ApiError && error.status === 409 && error.code === 'plan_not_ready')
@@ -166,7 +170,6 @@ export function createHttpOrders(request = createHttp()): OrdersApi {
         orderDate: order.orderDate,
         deliveryDate: order.deliveryDate,
         timezone: order.timezone,
-        dataMode: current?.dataMode ?? null,
         snapshotAvailable: false,
         deliveryTime: null,
         deliveryTimesByWorkshop: {},
@@ -499,7 +502,7 @@ function readFactor(value: unknown) {
 function readPlan(value: unknown, orderId?: string, beforeVersion?: number): OrderPlan {
   const item = object(value)
   const order = readOrder(item.order, orderId)
-  const expanded = Object.hasOwn(item, 'data_mode')
+  const expanded = isScreenPlan(item)
   const selectedId = optionId(item.option_id)
   const optionsById = object(item.options)
   const ids = ['lean', 'balance', 'stock'] as const
@@ -588,12 +591,6 @@ function readPlan(value: unknown, orderId?: string, beforeVersion?: number): Ord
   if (boolean(assessment.requires_reason)) reasons.push('risk_above_threshold')
   if (boolean(assessment.requires_unknown_risk_reason)) reasons.push('risk_unknown')
   const lastEdit = expanded ? nullable(item.last_edit, object) : null
-  const dataMode = expanded
-    ? item.data_mode
-    : item.data_version === 'manager-demo-v1'
-      ? 'demo'
-      : null
-  if (expanded && dataMode !== 'demo' && dataMode !== 'live') invalid()
   const deliveryTimes = expanded
     ? record(item.delivery_times_by_workshop, (value) => nullable(value, time))
     : {}
@@ -612,7 +609,6 @@ function readPlan(value: unknown, orderId?: string, beforeVersion?: number): Ord
     orderDate: order.orderDate,
     deliveryDate: order.deliveryDate,
     timezone: order.timezone,
-    dataMode: dataMode === 'demo' || dataMode === 'live' ? dataMode : null,
     snapshotAvailable: true,
     ...(Object.hasOwn(item, 'can_edit') ? { canEdit: boolean(item.can_edit) } : {}),
     deliveryTime: expanded ? nullable(item.delivery_time, time) : null,

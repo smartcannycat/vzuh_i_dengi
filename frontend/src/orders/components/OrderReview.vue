@@ -16,7 +16,6 @@ const props = defineProps<{
   busy: boolean
   error: string
   checkingConfirmation: boolean
-  canViewAnalytics: boolean
 }>()
 const reasons = defineModel<ConfirmReasons>('reasons', { required: true })
 const emit = defineEmits<{ close: []; confirm: []; refresh: []; download: [] }>()
@@ -47,8 +46,14 @@ const groups = computed(() => {
     total: items.reduce((sum, { sku }) => sum + order.value.quantities[sku], 0),
   }))
 })
-const incompleteReason = computed(() =>
-  order.value.reasonKinds.some((kind) => !reasons.value[kind]?.trim()),
+const blockedMessage = computed(() => {
+  if (total.value === 0) return 'В заявке 0 шт. Укажите количество хотя бы для одной позиции.'
+  if (order.value.reasonKinds.includes('risk_above_threshold'))
+    return 'Увеличьте количество для позиций с риском нехватки или выберите другой вариант.'
+  return ''
+})
+const incompleteReason = computed(
+  () => order.value.reasonKinds.includes('risk_unknown') && !reasons.value.risk_unknown?.trim(),
 )
 const optionQuantity = (sku: string) =>
   props.option && Object.hasOwn(props.option.quantities, sku) ? props.option.quantities[sku] : null
@@ -118,7 +123,6 @@ const context = computed(
     <template v-if="confirmed">
       <OrderSubmissionStatus :submissions="order.submissions" :workshops="plan.workshops" />
       <ReconciliationReport
-        v-if="canViewAnalytics"
         :key="`${order.id}/${order.version}`"
         :branch-id="plan.branchId"
         :order="order"
@@ -160,14 +164,14 @@ const context = computed(
         Проверить статус
       </button>
       <template v-else>
-        <p v-if="total === 0" id="supply-blocked" class="supply-blocked critical">
-          В заявке 0 шт. Укажите количество хотя бы для одной позиции.
+        <p v-if="blockedMessage" id="supply-blocked" class="supply-blocked critical">
+          {{ blockedMessage }}
         </p>
         <button
           type="button"
           class="button primary"
-          :aria-describedby="total === 0 ? 'supply-blocked' : undefined"
-          :disabled="busy || total === 0 || incompleteReason"
+          :aria-describedby="blockedMessage ? 'supply-blocked' : undefined"
+          :disabled="busy || !!blockedMessage || incompleteReason"
           @click="emit('confirm')"
         >
           <AppIcon name="check" :size="15" />

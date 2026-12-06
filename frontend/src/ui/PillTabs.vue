@@ -7,6 +7,7 @@ export interface PillTabItem {
   label: string
   count?: number | string
   countId?: string
+  metric?: string
 }
 
 const props = withDefaults(
@@ -83,6 +84,7 @@ watch(
       type="button"
       class="t-tab"
       :data-nav="mode === 'nav' ? item.id : undefined"
+      :data-metric="item.metric"
       :role="mode === 'tabs' ? 'tab' : undefined"
       :aria-selected="mode === 'tabs' ? modelValue === item.id : undefined"
       :aria-pressed="mode === 'group' ? modelValue === item.id : undefined"

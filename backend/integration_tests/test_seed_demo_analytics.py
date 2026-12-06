@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
 
+from backend.access import ADMINISTRATOR, grant_role
 from backend.catalog.models import Branch
 from backend.storage.demo_analytics import seed_demo_analytics
 from backend.storage.models import Order, ReconciliationDay, TradingFact, TransferJob
@@ -59,7 +60,8 @@ class SeedDemoAnalyticsTests(TestCase):
                 Order.objects.filter(branch_id="demo").count(), first_orders
             )
 
-        actor = get_user_model().objects.get(username="demo-manager")
+        actor = get_user_model().objects.create_user(username="demo-analytics-admin")
+        grant_role(actor, ADMINISTRATOR)
         self.client.force_login(actor)
 
         overview = self.client.get("/api/v1/branches/demo/analytics/overview")

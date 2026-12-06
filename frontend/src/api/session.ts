@@ -31,7 +31,19 @@ function parseSession(body: unknown): SessionInfo {
   ) {
     throw new ApiError(200, 'invalid_response')
   }
-  return { username: body.username, role: body.role, branches: body.branches }
+  const analyticsBranches = 'analytics_branches' in body ? body.analytics_branches : undefined
+  if (
+    analyticsBranches !== undefined &&
+    (!Array.isArray(analyticsBranches) || !analyticsBranches.every(isBranch))
+  ) {
+    throw new ApiError(200, 'invalid_response')
+  }
+  return {
+    username: body.username,
+    role: body.role,
+    branches: body.branches,
+    analytics_branches: analyticsBranches,
+  }
 }
 
 export async function getSession(request = createHttp()): Promise<SessionInfo> {

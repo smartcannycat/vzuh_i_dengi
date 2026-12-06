@@ -13,6 +13,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client, TestCase
 
+from backend.access import ADMINISTRATOR, MANAGER, grant_role
 from backend.adapters.onec import OneCSimulator
 from backend.jobs.queue import process_next
 from backend.reporting.imports import FactBatch, InvalidFacts, import_facts
@@ -61,10 +62,16 @@ class ReconciliationTests(TestCase):
         with patch.dict(os.environ, DEMO_PASSWORD="reconciliation-test"):
             call_command("seed_manager_demo", stdout=StringIO())
         cls.manager = get_user_model().objects.get(username="demo-manager")
+        cls.administrator = get_user_model().objects.create_user(
+            username="administrator"
+        )
+        grant_role(cls.administrator, ADMINISTRATOR)
         cls.other = get_user_model().objects.create_user(username="other")
 
     def setUp(self):
         self.client.force_login(self.manager)
+        self.reporting = Client()
+        self.reporting.force_login(self.administrator)
         self.order = Order.objects.get(branch_id="demo")
         self.base = f"/api/v1/orders/{self.order.pk}"
         self.day = self.order.delivery_date
@@ -153,12 +160,15 @@ class ReconciliationTests(TestCase):
         query = {"date_from": first, "date_to": last}
         if compare:
             query.update(compare_from=compare[0], compare_to=compare[1])
-        response = self.client.get(BRANCH_URL, query)
+        response = self.reporting.get(BRANCH_URL, query)
         self.assertEqual(response.status_code, 200, response.content[:800])
         return response.json()
 
     def test_partial_delivery_and_versioned_correction_through_http(self):
         self.confirm()
+        self.assertEqual(
+            self.reporting.get(self.base + "/reconciliation").status_code, 200
+        )
         with TemporaryDirectory() as tmp:
             directory = Path(tmp)
             self.register(directory)
@@ -385,22 +395,22 @@ class ReconciliationTests(TestCase):
         self.assertTrue(metrics["popular_unavailable_seconds"]["complete"])
 
     def test_access_validation_and_atomic_import(self):
-        self.assertEqual(
-            self.client.get(self.base + "/reconciliation").status_code, 409
-        )
-        self.client.force_login(self.other)
         path = self.base + "/reconciliation"
         q = {"date_from": self.day, "date_to": self.day}
+        self.assertEqual(self.reporting.get(path).status_code, 409)
+        self.assertEqual(self.client.get(path).status_code, 409)
+        self.assertEqual(self.client.get(BRANCH_URL, q).status_code, 403)
+        self.client.force_login(self.other)
+        grant_role(self.other, MANAGER)
         self.assertEqual(self.client.get(path).status_code, 403)
         self.assertEqual(self.client.get(BRANCH_URL, q).status_code, 403)
         self.assertEqual(Client().get(path).status_code, 401)
-        self.client.force_login(self.manager)
         self.assertEqual(
-            self.client.get(BRANCH_URL, {**q, "compare_from": self.day}).status_code,
+            self.reporting.get(BRANCH_URL, {**q, "compare_from": self.day}).status_code,
             422,
         )
         self.assertEqual(
-            self.client.get(
+            self.reporting.get(
                 BRANCH_URL, {**q, "date_from": self.day + timedelta(days=1)}
             ).status_code,
             422,

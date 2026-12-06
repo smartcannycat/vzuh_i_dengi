@@ -3,7 +3,18 @@ import type { SessionInfo } from './api/session'
 
 export type WorkspaceSection = AnalyticsSection | 'order' | 'registration'
 
+export function workspaceBranches(session: SessionInfo | undefined, section: WorkspaceSection) {
+  if (!session) return []
+  return section === 'order' || section === 'registration'
+    ? session.branches
+    : (session.analytics_branches ?? session.branches)
+}
+
 export function canViewAnalytics(session?: SessionInfo) {
+  return !!session?.username && session.role === 'administrator'
+}
+
+export function canViewOrders(session?: SessionInfo) {
   return !!session?.username && (session.role === 'manager' || session.role === 'administrator')
 }
 
@@ -33,12 +44,17 @@ export function workspaceLocation(href: string, previous?: SessionInfo, next?: S
       !url.searchParams.has('branch') &&
       !url.searchParams.has('order')
     ) {
-      url.hash = 'registration'
-    } else if (
-      section !== 'order' &&
-      (!canViewAnalytics(next) || (section === 'registration' && next.role !== 'administrator'))
-    ) {
+      url.hash = workspaceBranches(next, 'overview').length
+        ? 'overview'
+        : next.branches.length
+          ? 'order'
+          : 'registration'
+    } else if (section !== 'order' && next.role !== 'administrator') {
       url.hash = 'order'
+    }
+    if (!url.searchParams.get('branch')?.trim() && !url.searchParams.get('order')) {
+      const { branchId } = workspaceContext(next, '', undefined, workspaceSection(url.hash))
+      if (branchId) url.searchParams.set('branch', branchId)
     }
   }
   return url
@@ -50,11 +66,14 @@ export function workspaceContext(
   orderId?: string,
   section: WorkspaceSection = 'order',
 ) {
-  if (!session || !canViewAnalytics(session) || section === 'registration') {
+  const allowed = section === 'order' ? canViewOrders(session) : canViewAnalytics(session)
+  if (!session || !allowed || section === 'registration') {
     return { branchId: '', orderId: undefined }
   }
-  const branches = session.branches
-  const selected = branchId || (branches.length === 1 ? branches[0].branch_id : '')
+  const branches = workspaceBranches(session, section)
+  const defaultBranch =
+    section !== 'order' || !orderId || branches.length === 1 ? branches[0]?.branch_id : undefined
+  const selected = branchId || defaultBranch || ''
   if (
     (session.role === 'administrator' || section !== 'order') &&
     !branches.some((branch) => branch.branch_id === selected)

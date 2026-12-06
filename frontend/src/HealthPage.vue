@@ -21,7 +21,7 @@ onMounted(check)
 
 <template>
   <main class="frame health-page">
-    <h1>Среда разработки</h1>
+    <h1>Состояние сервиса</h1>
     <p role="status" :class="{ critical: status?.failed }">
       {{ status?.message ?? 'Проверяем соединение…' }}
     </p>

@@ -22,7 +22,7 @@ interface Conflict {
 
 const rejectionMessages: Record<string, string> = {
   empty_order: 'В заявке 0 шт. Укажите количество хотя бы для одной позиции.',
-  risk_reason_required: 'Укажите причину превышения порога риска.',
+  risk_reason_required: 'Увеличьте количество для указанных позиций или выберите другой вариант.',
   unknown_risk_reason_required: 'Укажите обоснование для блюд с неизвестным риском.',
   window_closed: 'Окно подачи закрыто.',
   window_unconfigured: 'Окно подачи не настроено.',
@@ -168,7 +168,7 @@ export function useSupplyOrder(
     if ((!branchId && !id) || busy.value) return
     await run(async () => {
       const next = id ? await api.getOrderPlan(id) : await api.getPlan(branchId)
-      if (viewOnly && next && next.branchId !== branchId) {
+      if (branchId && next && next.branchId !== branchId) {
         throw new ApiError(403, 'branch_access_denied')
       }
       lastOrderId = id
@@ -490,10 +490,13 @@ export function useSupplyOrder(
     )
       return
     const before = order.value
-    if (before.reasonKinds.some((kind) => !reasons.value[kind]?.trim())) return
-    const justification = Object.fromEntries(
-      before.reasonKinds.map((kind) => [kind, reasons.value[kind]!.trim()]),
-    )
+    if (before.reasonKinds.includes('risk_above_threshold')) return
+    const justification: ConfirmReasons = {}
+    if (before.reasonKinds.includes('risk_unknown')) {
+      const reason = reasons.value.risk_unknown?.trim()
+      if (!reason) return
+      justification.risk_unknown = reason
+    }
     await run(async () => {
       try {
         const next = await api.confirm(before.id, before.version, justification)

@@ -11,21 +11,12 @@ const query = defineModel<string>('query', { required: true })
 const sort = defineModel<ProductSort>('sort', { required: true })
 defineEmits<{ product: [sku: string, name: string] }>()
 
-const hasSpoilage = computed(() => props.report.items.some((item) => item.spoiled_units !== null))
-const hasProfit = computed(() => props.report.items.some((item) => item.profit_rub !== null))
-
-const columns = computed<{ key: SortColumn | 'name'; label: string }[]>(() => {
-  const list: { key: SortColumn | 'name'; label: string }[] = [
-    { key: 'place', label: 'Место' },
-    { key: 'name', label: 'Товар' },
-    { key: 'revenue_rub', label: 'Выручка, ₽' },
-    { key: 'change_percent', label: 'К предыдущему периоду' },
-  ]
-  if (hasSpoilage.value) list.push({ key: 'spoiled_units', label: 'Порча, шт.' })
-  if (hasProfit.value) list.push({ key: 'profit_rub', label: 'Прибыль, ₽' })
-  return list
-})
-
+const columns: { key: SortColumn | 'name'; label: string }[] = [
+  { key: 'place', label: 'Место' },
+  { key: 'name', label: 'Товар' },
+  { key: 'revenue_rub', label: 'Выручка, ₽' },
+  { key: 'change_percent', label: 'К предыдущему периоду' },
+]
 const financial = computed(() => props.report.mode === 'financial')
 const ranked = computed(() =>
   sortedProducts(
@@ -135,26 +126,6 @@ function sortBy(key: SortColumn) {
                     ? 'Нет данных'
                     : signed(Math.round(item.change_percent), 0) + '%'
                 }}
-              </td>
-              <td v-if="hasSpoilage">
-                {{ item.spoiled_units === null ? 'Нет данных' : number(item.spoiled_units) }}
-                <AnalyticsCoverage
-                  v-if="item.spoiled_units !== null"
-                  :coverage="item.coverage?.spoiled_units"
-                  :period="report.period"
-                />
-              </td>
-              <td v-if="hasProfit">
-                {{
-                  item.profit_rub === null
-                    ? 'Нет данных'
-                    : (item.profit_estimated ? '≈ ' : '') + number(roundedRubles(item.profit_rub))
-                }}
-                <AnalyticsCoverage
-                  v-if="item.profit_rub !== null"
-                  :coverage="item.coverage?.profit_rub"
-                  :period="report.period"
-                />
               </td>
             </template>
             <td v-else>

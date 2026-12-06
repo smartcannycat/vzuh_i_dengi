@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onActivated,
+  onDeactivated,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import type { login, SessionInfo } from '../api/session'
 import { createHttpOrders } from './httpOrders'
 import { downloadOrder } from './exportOrder'
@@ -17,7 +26,6 @@ import ManagerLogin from './components/ManagerLogin.vue'
 
 const props = defineProps<{
   branchId: string
-  canViewAnalytics: boolean
   orderId?: string
   readOnly?: boolean
   authenticate: typeof login
@@ -25,7 +33,7 @@ const props = defineProps<{
   signingOut?: boolean
 }>()
 const emit = defineEmits<{
-  context: [branchId: string, orderId: string, demo: boolean]
+  context: [branchId: string, orderId: string]
   confirmed: []
 }>()
 const api = createHttpOrders()
@@ -67,10 +75,10 @@ const {
   pollStatuses,
 } = useSupplyOrder(api, props.branchId, props.orderId, props.readOnly)
 
-const isDemoData = computed(() => plan.value?.dataMode === 'demo')
 const canEdit = computed(() => !props.readOnly && plan.value?.canEdit !== false)
 const { periodDays } = storeToRefs(useSafeOrderStore())
 const requested = ref<{ kind: 'option' | 'order'; value: string } | null>(null)
+const active = ref(false)
 let deferredDate: string | undefined
 const period = computed(() =>
   plan.value?.comparisonPeriods.find(({ days }) => days === periodDays.value),
@@ -93,6 +101,15 @@ function closeReview() {
 }
 
 onMounted(() => void load())
+onActivated(() => {
+  active.value = true
+  if (!props.orderId && plan.value && !accessIssue.value) {
+    emit('context', plan.value.branchId, plan.value.order.id)
+  }
+})
+onDeactivated(() => {
+  active.value = false
+})
 
 function restoreSession(session: SessionInfo) {
   if (session.username === props.username) void restoreAccess()
@@ -100,19 +117,15 @@ function restoreSession(session: SessionInfo) {
 
 watch(plan, (next, previous) => {
   if (!next) return
-  if (
-    !previous ||
-    next.branchId !== previous.branchId ||
-    next.order.id !== previous.order.id ||
-    next.dataMode !== previous.dataMode
-  ) {
-    emit('context', next.branchId, next.order.id, isDemoData.value)
+  if (active.value && (!previous || next.order.id !== previous.order.id)) {
+    emit('context', next.branchId, next.order.id)
   }
   if (next.order.status === 'confirmed' && previous?.order.status === 'draft') emit('confirmed')
 })
 
 useOrderStatusPolling(
   () =>
+    active.value &&
     !accessIssue.value &&
     order.value?.status === 'confirmed' &&
     order.value.submissions.some(
@@ -169,7 +182,7 @@ watch(
 
 function cancelChange() {
   requested.value = null
-  if (plan.value) emit('context', plan.value.branchId, plan.value.order.id, isDemoData.value)
+  if (plan.value) emit('context', plan.value.branchId, plan.value.order.id)
 }
 
 async function applyChange(save = false) {
@@ -434,11 +447,10 @@ function resolveChange(resolve: () => void) {
         :busy="busy"
         :error="error"
         :checking-confirmation="checkingConfirmation"
-        :can-view-analytics="canViewAnalytics"
         @close="closeReview"
         @confirm="confirm"
         @refresh="refreshOrder"
-        @download="downloadOrder(plan, isDemoData)"
+        @download="downloadOrder(plan)"
       />
     </template>
 
