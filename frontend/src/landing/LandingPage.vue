@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { usePreferredReducedMotion } from '@vueuse/core'
+import { onMounted, useTemplateRef } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import LandingResearch from './LandingResearch.vue'
-import orderScreenshot from './supply-order.png'
+import orderPoster from './supply-order-poster.webp'
+import orderVideoMp4 from './supply-order-demo.mp4'
+import orderVideoWebm from './supply-order-demo.webm'
 
 const navigation = [
   { id: 'solution', label: 'Решение' },
@@ -55,10 +58,18 @@ const team = [
   },
 ]
 
+const preferredMotion = usePreferredReducedMotion()
+const demoVideo = useTemplateRef<HTMLVideoElement>('demoVideo')
+
 onMounted(() => {
   const id = location.hash.slice(1)
   if (id) {
     document.getElementById(id)?.scrollIntoView()
+  }
+  const video = demoVideo.value
+  if (video && preferredMotion.value !== 'reduce') {
+    video.muted = true
+    void video.play().catch(() => {})
   }
 })
 </script>
@@ -129,13 +140,31 @@ onMounted(() => {
               <span class="tablet-camera" aria-hidden="true"></span>
               <div class="tablet-screen">
                 <img
-                  class="hero-image"
-                  :src="orderScreenshot"
+                  v-if="preferredMotion === 'reduce'"
+                  class="hero-media"
+                  :src="orderPoster"
                   alt="Экран заявки на поставку FreshCore с тремя вариантами прогноза, итогом по цехам и фотографиями блюд"
-                  width="1024"
-                  height="640"
+                  width="1360"
+                  height="660"
                   fetchpriority="high"
                 />
+                <video
+                  v-else
+                  ref="demoVideo"
+                  class="hero-media"
+                  :poster="orderPoster"
+                  width="1360"
+                  height="660"
+                  autoplay
+                  loop
+                  muted
+                  playsinline
+                  preload="metadata"
+                  aria-label="Сценарий работы в FreshCore: выбор варианта прогноза, изменение количества порций и проверка заявки"
+                >
+                  <source :src="orderVideoWebm" type="video/webm" />
+                  <source :src="orderVideoMp4" type="video/mp4" />
+                </video>
               </div>
             </div>
           </div>
@@ -408,7 +437,7 @@ onMounted(() => {
 }
 .hero-layout {
   display: grid;
-  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
   align-items: center;
   gap: clamp(24px, 4vw, 48px);
 }
@@ -476,11 +505,11 @@ onMounted(() => {
   background: #ffffff;
   overflow: hidden;
 }
-.hero-image {
+.hero-media {
   display: block;
-  width: calc(100% + 10px);
-  max-width: none;
+  width: 100%;
   height: auto;
+  aspect-ratio: 1360 / 660;
 }
 
 /* Unified Horizontal Rule Strip */
