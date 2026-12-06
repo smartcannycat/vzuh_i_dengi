@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { money, number } from '../../orders/format'
-import OrderIcon from '../../orders/components/OrderIcon.vue'
+import AppIcon from '../../ui/AppIcon.vue'
 import {
+  coverageNote,
   rankProducts,
   reportNote,
   searchText,
@@ -20,7 +21,7 @@ import {
 } from '../types'
 import AnalyticsFacts from './AnalyticsFacts.vue'
 import AnalyticsFeedback from './AnalyticsFeedback.vue'
-import AnalyticsModal from './AnalyticsModal.vue'
+import AppDialog from '../../ui/AppDialog.vue'
 import AnalyticsNotice from './AnalyticsNotice.vue'
 import ProductDetail from './ProductDetail.vue'
 
@@ -44,11 +45,23 @@ const writeoffReport = computed(() => props.overview?.writeoffs ?? props.overvie
 const signal = computed(() => writeoffReport.value?.spoilage_signal)
 const note = computed(() => {
   if (!props.overview) return ''
-  const covered =
-    props.overview.writeoffs?.coverage.written_units.covered_days ??
-    props.overview.financials?.covered_days
-  if (covered === undefined) return ''
-  return reportNote(covered, props.overview.period, props.overview.data_mode === 'demo')
+  const { writeoffs, financials, period, data_mode: mode } = props.overview
+  if (!writeoffs)
+    return financials ? reportNote(financials.covered_days, period, mode === 'demo') : ''
+  return [
+    mode === 'demo' ? 'Демоданные.' : '',
+    ...(
+      [
+        ['Порции', writeoffs.coverage.written_units],
+        ['Стоимость', writeoffs.coverage.writeoff_cost_rub],
+      ] as const
+    ).flatMap(([label, coverage]) => {
+      const note = coverageNote(coverage, period)
+      return note ? [label + ' · ' + note] : []
+    }),
+  ]
+    .filter(Boolean)
+    .join(' ')
 })
 const causes = computed(() =>
   [...(writeoffReport.value?.causes ?? [])]
@@ -58,13 +71,23 @@ const causes = computed(() =>
       value: units(cause.units) + ' · ' + money(cause.cost_rub, 2),
     })),
 )
-const writeoffs = computed(() => {
+const total = computed(() => {
+  const report = writeoffReport.value
+  if (!report) return ''
+  const { written_units: written, writeoff_cost_rub: cost } = report
+  return [written === null ? '' : units(written), cost === null ? '' : money(cost, 2)]
+    .filter(Boolean)
+    .join(' на ')
+})
+const categories = computed(() => {
   const totals = writeoffReport.value?.writeoffs_by_category
   return totals
-    ? writeoffCategories.map((category) => ({
-        label: writeoffLabels[category],
-        value: units(totals[category].units) + ' · ' + money(totals[category].cost_rub, 2),
-      }))
+    ? writeoffCategories
+        .filter((category) => totals[category].units !== null || totals[category].cost_rub !== null)
+        .map((category) => ({
+          label: writeoffLabels[category],
+          value: units(totals[category].units) + ' · ' + money(totals[category].cost_rub, 2),
+        }))
     : []
 })
 const metric = ref<CatalogMetric>('revenue_rub')
@@ -109,24 +132,30 @@ function backToCatalog() {
 </script>
 
 <template>
-  <AnalyticsModal
+  <AppDialog
+    id="dialog"
+    class="analytics-modal"
     :title="title"
     :view-key="view.kind"
-    :search-focus="view.kind === 'catalog'"
+    :focus="view.kind === 'catalog' ? 'search' : 'close'"
+    close-on-backdrop
     @close="emit('close')"
   >
     <template v-if="view.kind === 'causes' && writeoffReport">
-      <AnalyticsNotice>{{ note }}</AnalyticsNotice>
+      <AnalyticsNotice v-if="note">{{ note }}</AnalyticsNotice>
       <AnalyticsFacts v-if="causes.length" :rows="causes" />
-      <p v-else class="panel-desc">Нет данных о причинах списаний.</p>
-      <template v-if="writeoffs.length">
-        <h3>Списания по категориям</h3>
-        <AnalyticsFacts :rows="writeoffs" />
-      </template>
-      <AnalyticsNotice
-        >Итого за период: {{ units(writeoffReport.written_units) }} на
-        {{ money(writeoffReport.writeoff_cost_rub, 2) }}.</AnalyticsNotice
-      >
+      <p v-else class="panel-desc">
+        {{
+          writeoffReport.written_units === 0
+            ? 'Списаний за выбранный период нет.'
+            : 'Нет данных о причинах списаний.'
+        }}
+      </p>
+      <AnalyticsNotice v-if="total">Итого за период: {{ total }}.</AnalyticsNotice>
+      <details v-if="categories.length">
+        <summary>Списания по категориям</summary>
+        <AnalyticsFacts :rows="categories" />
+      </details>
     </template>
     <template v-else-if="view.kind === 'spoilage' && signal">
       <AnalyticsFacts
@@ -142,10 +171,10 @@ function backToCatalog() {
           { label: 'Доля в стоимости порчи', value: number(signal.share_percent, 1) + '%' },
         ]"
       />
-      <AnalyticsNotice>{{ note }}</AnalyticsNotice>
+      <AnalyticsNotice v-if="note">{{ note }}</AnalyticsNotice>
       <div class="form-end">
         <button class="btn" type="button" @click="emit('catalog', 'spoiled_units')">
-          <OrderIcon name="chevron-right" :size="18" stroke-width="1.7" />Товары с порчей
+          <AppIcon name="chevron-right" :size="17" stroke-width="1.7" />Товары с порчей
         </button>
       </div>
     </template>
@@ -195,5 +224,5 @@ function backToCatalog() {
         </div>
       </template>
     </template>
-  </AnalyticsModal>
+  </AppDialog>
 </template>

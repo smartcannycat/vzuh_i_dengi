@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import OrderIcon from './orders/components/OrderIcon.vue'
+import type { SessionInfo } from './api/session'
+import type { WorkspaceSection } from './workspace'
+import AppIcon from './ui/AppIcon.vue'
 
 defineProps<{
-  analytics: boolean
-  canViewAnalytics: boolean
+  section: WorkspaceSection
   demoData: boolean
-  workspace: boolean
+  role: SessionInfo['role']
   username?: string | null
   signingIn: boolean
   signingOut: boolean
@@ -18,7 +19,11 @@ function skip() {
 </script>
 
 <template>
-  <a class="skip-link" :href="analytics || !workspace ? '#main' : '#order'" @click.prevent="skip">
+  <a
+    class="skip-link"
+    :href="role && section === 'order' ? '#order' : '#main'"
+    @click.prevent="skip"
+  >
     К содержанию
   </a>
   <header class="app-header">
@@ -31,19 +36,34 @@ function skip() {
             fill="#fff"
           />
         </svg>
-        <span class="brand">Вжух и Суши</span>
+        <span class="brand">FreshCore</span>
         <span class="module">{{ demoData ? 'Автозаказ · Демо' : 'Автозаказ' }}</span>
       </div>
-      <nav v-if="workspace" class="app-nav" aria-label="Основная навигация">
-        <a href="#order" :aria-current="analytics ? undefined : 'page'">Заявка</a>
-        <a v-if="canViewAnalytics" href="#overview" :aria-current="analytics ? 'page' : undefined">
+      <nav v-if="role" class="app-nav" aria-label="Основная навигация">
+        <a href="#order" :aria-current="section === 'order' ? 'page' : undefined">
+          {{ role === 'administrator' ? 'Заявки' : 'Заявка' }}
+        </a>
+        <a
+          href="#overview"
+          :aria-current="section !== 'order' && section !== 'registration' ? 'page' : undefined"
+        >
           Аналитика
+        </a>
+        <a
+          v-if="role === 'administrator'"
+          href="#registration"
+          :aria-current="section === 'registration' ? 'page' : undefined"
+        >
+          Регистрация
         </a>
       </nav>
       <div v-if="username" class="header-controls">
         <span class="role">
-          <span class="role-icon" data-icon="user"><OrderIcon name="user" /></span>
-          <span class="app-point" :title="username">{{ username }}</span>
+          <span class="role-icon" data-icon="user"><AppIcon name="user" /></span>
+          <span>
+            <span class="app-point" :title="username">{{ username }}</span>
+            <span v-if="role">{{ role === 'administrator' ? 'Управляющий' : 'Менеджер' }}</span>
+          </span>
         </span>
         <button
           type="button"

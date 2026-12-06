@@ -1,14 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import {
-  dateRange,
-  deviationForDisplay,
-  itemCount,
-  money,
-  number,
-  roundedRubles,
-  signed,
-} from '../format'
+import { computed, useId } from 'vue'
+import { dateRange, itemCount, money, number, roundedRubles, signed } from '../format'
+import { submissionWindowState, useSubmissionClock } from '../submissionWindows'
 import type { ComparisonPeriod, OrderPlan, Quantities } from '../types'
 import { workshopName, workshopTotals } from '../workshops'
 
@@ -19,6 +12,8 @@ const props = defineProps<{
   locked: boolean
 }>()
 const emit = defineEmits<{ select: [id: string]; workshop: [id: string | null] }>()
+const windowLabelId = useId()
+const now = useSubmissionClock(() => props.plan.submissionWindows)
 
 const totals = computed(() =>
   workshopTotals(props.plan.order.lines, props.quantities, props.period),
@@ -27,6 +22,38 @@ const sum = computed(() => totals.value.reduce((total, [, value]) => total + val
 const positions = computed(
   () => Object.values(props.quantities).filter((value) => value > 0).length,
 )
+const submissionLabels = computed(() => {
+  const { submissionWindows, timezone, order } = props.plan
+  const labels = new Map<string, { text: string; blocked: boolean }>()
+  if (!submissionWindows || order.status !== 'draft') return labels
+  const format = new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: timezone,
+  })
+  for (const [id, value] of totals.value) {
+    if (!id || value.quantity <= 0) continue
+    const window = Object.hasOwn(submissionWindows, id) ? submissionWindows[id] : null
+    const state = submissionWindowState(window, now.value)
+    switch (state.kind) {
+      case 'open':
+        labels.set(id, { text: 'Подать до ' + format.format(state.time), blocked: false })
+        break
+      case 'upcoming':
+        labels.set(id, { text: 'Подача с ' + format.format(state.time), blocked: true })
+        break
+      case 'closed':
+        labels.set(id, { text: 'Подача закрыта', blocked: true })
+        break
+      case 'unconfigured':
+        labels.set(id, { text: 'Окно подачи не настроено', blocked: true })
+        break
+    }
+  }
+  return labels
+})
 const profitTones = computed(() => {
   const amounts = props.plan.options.map(({ metrics }) =>
     metrics.margin === null ? null : roundedRubles(metrics.margin),
@@ -54,9 +81,10 @@ const reasonText: Record<string, string> = {
 
 function changeLabel(value: { quantity: number; base: number | null }) {
   if (value.base === null) return 'Нет базы'
-  return value.quantity === value.base
-    ? 'На уровне базы'
-    : signed(deviationForDisplay(value.quantity, value.base), 2) + ' шт.'
+  const difference = value.quantity - value.base
+  if (difference === 0) return 'На уровне базы'
+  if (Math.abs(difference) < 0.005) return 'Почти на уровне базы'
+  return signed(difference, 2) + ' шт.'
 }
 </script>
 
@@ -65,13 +93,14 @@ function changeLabel(value: { quantity: number; base: number | null }) {
     <section aria-labelledby="forecast-title">
       <div class="block-heading">
         <h2 id="forecast-title">Варианты прогноза</h2>
-        <span
-          id="potential"
-          role="status"
-          title="Выручка при полном покрытии спроса по выбранному прогнозу"
-        >
-          Потенциальная выручка · {{ money(plan.order.metrics?.potentialRevenue) }}
-        </span>
+        <details class="potential-revenue">
+          <summary aria-labelledby="potential">
+            <span id="potential" role="status">
+              Потенциальная выручка · {{ money(plan.order.metrics?.potentialRevenue) }}
+            </span>
+          </summary>
+          <p>Выручка при полном покрытии спроса по выбранному прогнозу.</p>
+        </details>
       </div>
       <div v-if="plan.options.length" id="variants" class="forecast-cards">
         <article
@@ -148,11 +177,35 @@ function changeLabel(value: { quantity: number; base: number | null }) {
       </div>
       <ul id="workshop-totals" class="workshop-totals">
         <li v-for="[id, value] in totals" :key="id ?? ''">
-          <button class="workshop-total-row" type="button" @click="emit('workshop', id)">
-            <span>{{ workshopName(plan.workshops, id) }}</span
-            ><strong>{{ number(value.quantity) }} шт.</strong
-            ><small>{{ changeLabel(value) }}</small>
+          <button
+            class="workshop-total-row"
+            type="button"
+            :aria-describedby="
+              id && submissionLabels.has(id)
+                ? windowLabelId + '-' + encodeURIComponent(id)
+                : undefined
+            "
+            @click="emit('workshop', id)"
+          >
+            <span>
+              {{ workshopName(plan.workshops, id) }}
+              <small
+                v-if="id && !plan.deliveryTime && plan.deliveryTimesByWorkshop[id]"
+                class="workshop-time"
+              >
+                к {{ plan.deliveryTimesByWorkshop[id] }}
+              </small>
+            </span>
+            <strong>{{ number(value.quantity) }} шт.</strong>
+            <small>{{ changeLabel(value) }}</small>
           </button>
+          <small
+            v-if="id && submissionLabels.has(id)"
+            :id="windowLabelId + '-' + encodeURIComponent(id)"
+            class="submission-label"
+            :class="{ critical: submissionLabels.get(id)?.blocked }"
+            >{{ submissionLabels.get(id)?.text }}</small
+          >
         </li>
       </ul>
       <p v-if="period" id="workshop-basis" class="report-note">
@@ -161,3 +214,29 @@ function changeLabel(value: { quantity: number; base: number | null }) {
     </section>
   </div>
 </template>
+
+<style scoped>
+.potential-revenue {
+  color: var(--muted);
+  font-size: 13px;
+}
+.potential-revenue summary {
+  cursor: pointer;
+}
+.potential-revenue p {
+  max-width: 36ch;
+  margin-top: 4px;
+}
+.workshop-time {
+  display: block;
+  text-align: left;
+}
+.submission-label {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.submission-label.critical {
+  color: var(--critical);
+}
+</style>

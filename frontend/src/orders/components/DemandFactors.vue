@@ -3,8 +3,8 @@ import { ref } from 'vue'
 import { ApiError } from '../../api/http'
 import { dateRange, deviationForDisplay, signed } from '../format'
 import type { DemandFactor, NewFactor, OrderPlan } from '../types'
-import OrderModal from './OrderModal.vue'
-import OrderIcon from './OrderIcon.vue'
+import AppDialog from '../../ui/AppDialog.vue'
+import AppIcon from '../../ui/AppIcon.vue'
 
 const props = defineProps<{
   plan: OrderPlan
@@ -106,7 +106,7 @@ function impactTone(value: number) {
         :disabled="disabled"
         @click="show"
       >
-        <span data-icon="plus"><OrderIcon name="plus" /></span>Добавить фактор
+        <span data-icon="plus"><AppIcon name="plus" /></span>Добавить фактор
       </button>
     </div>
     <div v-if="plan.factors?.length" id="signals">
@@ -134,7 +134,7 @@ function impactTone(value: number) {
         plan.factors === null ? 'Нет данных о факторах спроса.' : 'Нет факторов на дату поставки.'
       }}
     </p>
-    <OrderModal
+    <AppDialog
       v-if="showing && !conflict && addFactor && plan.order.status === 'draft'"
       id="factor-dialog"
       hide-close
@@ -212,6 +212,6 @@ function impactTone(value: number) {
           {{ saving ? 'Сохраняем…' : 'Добавить фактор' }}
         </button>
       </template>
-    </OrderModal>
+    </AppDialog>
   </aside>
 </template>

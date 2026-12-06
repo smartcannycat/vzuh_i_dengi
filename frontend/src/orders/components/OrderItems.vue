@@ -2,15 +2,17 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { dateRange, number, orderLineWarning, quantityInput, signed } from '../format'
 import { orderCategory } from '../categories'
-import OrderIcon from './OrderIcon.vue'
+import AppIcon from '../../ui/AppIcon.vue'
 import type { ComparisonPeriod, OrderLine, OrderPlan, Quantities } from '../types'
 import { workshopName } from '../workshops'
+import OrderLineDetails from './OrderLineDetails.vue'
 
 const props = defineProps<{
   plan: OrderPlan
   pending: Record<string, string>
   pendingStock: Record<string, string | null>
   invalidSkus: string[]
+  invalidStockSkus: string[]
   recommendations?: Quantities
   optionQuantities?: Quantities
   locked: boolean
@@ -87,13 +89,6 @@ function rawQuantity(sku: string) {
     ? String(props.plan.order.quantities[sku])
     : ''
 }
-function rawStock(line: OrderLine) {
-  if (Object.hasOwn(props.pendingStock, line.sku)) return props.pendingStock[line.sku] ?? ''
-  return String(line.stockOverride ?? line.availableStock ?? '')
-}
-function factorImpact(value: number | null) {
-  return value === null ? 'Нет оценки' : signed(value, 2) + ' шт.'
-}
 function nudge(sku: string, delta: number) {
   const quantity = (quantityInput(rawQuantity(sku)) ?? 0) + delta
   if (Number.isSafeInteger(quantity) && quantity >= 0) emit('quantity', sku, String(quantity))
@@ -105,11 +100,6 @@ function compare(line: OrderLine) {
 function basisTitle(line: OrderLine) {
   const base = period.value ? line.baselineDemand[period.value.days] : null
   return base == null ? 'Недостаточно данных' : 'База · ' + number(base, 2) + ' шт./день'
-}
-function estimatedUnits(value: number | null) {
-  if (value === null) return 'Нет данных'
-  if (value > 0 && value < 0.1) return '< 0,1 шт.'
-  return number(value, 1) + ' шт.'
 }
 const emptyMessage = computed(() => {
   if (!lines.value.length) return 'Нет позиций в заявке'
@@ -131,10 +121,11 @@ async function filterWorkshop(id: string | null) {
   await nextTick()
   document.getElementById('items-title')?.focus()
 }
-async function focusInvalid(sku: string) {
+async function focusInvalid(sku: string, field: 'quantity' | 'stock' = 'quantity') {
   clearFilters()
+  if (field === 'stock') expanded.value = sku
   await nextTick()
-  document.getElementById('quantity-' + encodeURIComponent(sku))?.focus()
+  document.getElementById(field + '-' + encodeURIComponent(sku))?.focus()
 }
 defineExpose({ filterWorkshop, focusInvalid })
 
@@ -152,7 +143,7 @@ function clearFilters() {
     <div class="sheet-heading">
       <h2 id="items-title" tabindex="-1">Состав заявки</h2>
       <label class="search-field">
-        <span data-icon="search"><OrderIcon name="search" /></span>
+        <span data-icon="search"><AppIcon name="search" /></span>
         <input
           id="search"
           v-model="query"
@@ -210,7 +201,7 @@ function clearFilters() {
           <option value="">Все категории</option>
           <option v-for="name in categories" :key="name" :value="name">{{ name }}</option>
         </select>
-        <span data-icon="chevron-down"><OrderIcon name="chevron-down" /></span>
+        <span data-icon="chevron-down"><AppIcon name="chevron-down" /></span>
       </label>
       <label v-if="plan.comparisonPeriods.length">
         База сравнения
@@ -219,7 +210,7 @@ function clearFilters() {
             {{ periodLabels[item.days] }}
           </option>
         </select>
-        <span data-icon="chevron-down"><OrderIcon name="chevron-down" /></span>
+        <span data-icon="chevron-down"><AppIcon name="chevron-down" /></span>
         <span v-if="period" id="basis-range">{{ dateRange(period.start, period.end) }}</span>
       </label>
     </div>
@@ -247,7 +238,7 @@ function clearFilters() {
                 :aria-controls="expanded === line.sku ? 'row-detail' : undefined"
                 @click="expanded = expanded === line.sku ? null : line.sku"
               >
-                <OrderIcon name="chevron-right" :size="14" />
+                <AppIcon name="chevron-right" :size="14" />
                 <span class="product-text">
                   <span class="product-name">{{ line.name }}</span
                   ><span class="product-category">{{ warnings.get(line.sku) }}</span>
@@ -268,7 +259,7 @@ function clearFilters() {
                   :disabled="locked || !quantityInput(rawQuantity(line.sku))"
                   @click="nudge(line.sku, -1)"
                 >
-                  <OrderIcon name="minus" :size="12" />
+                  <AppIcon name="minus" :size="12" />
                 </button>
                 <input
                   :id="'quantity-' + encodeURIComponent(line.sku)"
@@ -292,7 +283,7 @@ function clearFilters() {
                   :disabled="locked"
                   @click="nudge(line.sku, 1)"
                 >
-                  <OrderIcon name="plus" :size="12" />
+                  <AppIcon name="plus" :size="12" />
                 </button>
               </div>
               <span
@@ -307,116 +298,25 @@ function clearFilters() {
           </tr>
           <tr v-if="expanded === line.sku" id="row-detail">
             <td :colspan="period ? 5 : 4" class="detail-cell">
-              <div class="detail-box">
-                <h3>Расчёт позиции</h3>
-                <p>
-                  Годный остаток к поставке —
-                  {{
-                    line.availableStock === null
-                      ? 'нет данных'
-                      : number(line.availableStock) + ' шт.'
-                  }}
-                </p>
-                <form
-                  v-if="
-                    line.canEditStock && plan.order.status === 'draft' && plan.canEdit !== false
-                  "
-                  class="factor-form"
-                  @submit.prevent="emit('recalculate')"
-                >
-                  <label
-                    >Уточнить остаток, шт.
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      inputmode="numeric"
-                      required
-                      :disabled="locked"
-                      :value="rawStock(line)"
-                      @input="emit('stock', line.sku, ($event.target as HTMLInputElement).value)"
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    class="button"
-                    :disabled="locked || !Object.hasOwn(pendingStock, line.sku)"
-                  >
-                    Пересчитать
-                  </button>
-                  <button
-                    v-if="line.stockOverride != null || Object.hasOwn(pendingStock, line.sku)"
-                    type="button"
-                    class="text-button"
-                    :disabled="locked"
-                    @click="
-                      emit('stock', line.sku, null);
-                      emit('recalculate')
-                    "
-                  >
-                    Сбросить уточнение
-                  </button>
-                </form>
-                <dl class="detail-grid">
-                  <div>
-                    <dt>Срок годности</dt>
-                    <dd>
-                      {{ line.shelfHours === null ? 'Нет данных' : number(line.shelfHours) + ' ч' }}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Спрос по прогнозу</dt>
-                    <dd>
-                      {{
-                        line.demand === null ? 'Нет данных' : number(line.demand, 1) + ' шт./день'
-                      }}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Дефицит, прогноз</dt>
-                    <dd>{{ estimatedUnits(line.expectedShortage) }}</dd>
-                  </div>
-                  <div>
-                    <dt>Списание, прогноз</dt>
-                    <dd>{{ estimatedUnits(line.expectedWaste) }}</dd>
-                  </div>
-                </dl>
-                <p v-if="line.explanation" class="muted">{{ line.explanation }}</p>
-                <ul
-                  v-if="
-                    plan.factors?.some(
-                      (factor) => factor.impactBySku && Object.hasOwn(factor.impactBySku, line.sku),
-                    )
-                  "
-                  class="muted"
-                  aria-label="Вклад факторов в спрос"
-                >
-                  <template v-for="factor in plan.factors" :key="factor.id">
-                    <li v-if="factor.impactBySku && Object.hasOwn(factor.impactBySku, line.sku)">
-                      {{ factor.name }} · {{ factorImpact(factor.impactBySku[line.sku]) }}
-                    </li>
-                  </template>
-                </ul>
-                <p class="muted">
-                  Цех —
-                  {{
-                    line.workshopId ? workshopName(plan.workshops, line.workshopId) : 'нет данных'
-                  }}.
-                </p>
-                <button
-                  v-if="
-                    editedSkus.has(line.sku) &&
-                    portions(optionQuantities, line.sku) !== null &&
-                    plan.order.status === 'draft'
-                  "
-                  type="button"
-                  class="text-button"
-                  :disabled="locked"
-                  @click="emit('quantity', line.sku, String(portions(optionQuantities, line.sku)))"
-                >
-                  Вернуть порции выбранного варианта
-                </button>
-              </div>
+              <OrderLineDetails
+                :line="line"
+                :stock="Object.hasOwn(pendingStock, line.sku) ? pendingStock[line.sku] : undefined"
+                :workshop="
+                  line.workshopId ? workshopName(plan.workshops, line.workshopId) : undefined
+                "
+                :option-quantity="
+                  editedSkus.has(line.sku) && plan.order.status === 'draft'
+                    ? portions(optionQuantities, line.sku)
+                    : null
+                "
+                :factors="plan.factors"
+                :editable="plan.order.status === 'draft' && plan.canEdit !== false"
+                :locked="locked"
+                :invalid-stock="invalidStockSkus.includes(line.sku)"
+                @stock="emit('stock', line.sku, $event)"
+                @quantity="emit('quantity', line.sku, $event)"
+                @recalculate="emit('recalculate')"
+              />
             </td>
           </tr>
         </template>

@@ -8,12 +8,18 @@ const props = defineProps<{
   section: AnalyticsSection
   branchName: string
   period?: AnalyticsPeriod | null
+  demo?: boolean
 }>()
-const emit = defineEmits<{ period: [value: AnalyticsPeriod] }>()
+const emit = defineEmits<{
+  period: [value: AnalyticsPeriod]
+  navigate: [section: AnalyticsSection]
+}>()
 const sections = {
   overview: { tab: 'Точка в целом', title: 'Обзор точки' },
+  sales: { tab: 'Продажи', title: 'Продажи точки' },
   analytics: { tab: 'По товарам', title: 'Аналитика по товарам' },
   recommendations: { tab: 'Рекомендации модели', title: 'Работа с рекомендациями' },
+  reconciliation: { tab: 'Сверка по дням', title: 'Сверка филиала по торговым дням' },
 }
 const from = ref('')
 const to = ref('')
@@ -41,22 +47,21 @@ function changePeriod(event: Event) {
     emit('period', { from: from.value, to: to.value })
   }
 }
-function navigate(section: AnalyticsSection) {
-  location.hash = section
-}
 </script>
 
 <template>
   <header class="title-row">
     <div>
       <h1>{{ sections[section].title }}</h1>
-      <p v-if="branchName || period" class="subtitle">
+      <p v-if="branchName || period || demo" class="subtitle">
         {{ [branchName, period && periodLabel(period)].filter(Boolean).join(' · ') }}
+        <span v-if="demo" class="analytics-demo"> · Демоданные</span>
       </p>
     </div>
     <div class="actions" aria-hidden="true"></div>
   </header>
   <div
+    v-if="section !== 'reconciliation'"
     id="analytics-period-controls"
     class="analytics-period"
     role="group"
@@ -95,7 +100,7 @@ function navigate(section: AnalyticsSection) {
       type="button"
       :data-nav="key"
       :aria-current="key === section ? 'page' : 'false'"
-      @click="navigate(key)"
+      @click="emit('navigate', key)"
     >
       {{ entry.tab }}
     </button>

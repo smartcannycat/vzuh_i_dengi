@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef } from 'vue'
 import { ApiError } from '../api/http'
-import { quantityInput } from './format'
+import { useOrderDraft } from './useOrderDraft'
+import { matchesSavedPatch, sameQuantities, type PendingPatch } from './orderRevision'
 import {
   type ConfirmReasons,
   type DraftPatch,
@@ -34,10 +35,13 @@ const rejectionMessages: Record<string, string> = {
   invalid_demand_factor: 'Проверьте название, период и товар.',
 }
 
-export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: string) {
+export function useSupplyOrder(
+  api: OrdersApi,
+  branchId: string,
+  orderId?: string,
+  viewOnly = false,
+) {
   const plan = shallowRef<OrderPlan | null>(null)
-  const pending = ref<Record<string, string>>({})
-  const pendingStock = ref<Record<string, string | null>>({})
   const conflict = ref<Conflict | null>(null)
   const accessIssue = ref<'login' | 'denied' | 'retry' | null>(null)
   const previousDraftVersion = ref<number | null>(null)
@@ -46,33 +50,28 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
   const busy = ref(false)
   const checked = ref(false)
   const checkingConfirmation = ref(false)
+  const locked = computed(() => busy.value || !!conflict.value || checkingConfirmation.value)
   const reasons = ref<ConfirmReasons>({})
   const review = ref(false)
   let lastOrderId = orderId
   let factorRequest: { key: string; version: number; id: string } | undefined
-  let pendingPatch: { before: OrderSnapshot; patch: DraftPatch; expected: Quantities } | null = null
+  let pendingPatch: PendingPatch | null = null
   let reading: { id: string; request: Promise<OrderState> } | null = null
 
   const order = computed(() => plan.value?.order)
-  const pendingEntries = computed(() => Object.entries(pending.value))
-  const invalidSkus = computed(() =>
-    pendingEntries.value.filter(([, value]) => quantityInput(value) === null).map(([sku]) => sku),
-  )
-  const pendingNames = computed(() => [
-    ...pendingEntries.value.map(([sku, value]) => ({
-      sku,
-      value,
-      name: order.value?.lines.find((line) => line.sku === sku)?.name ?? sku,
-    })),
-    ...Object.entries(pendingStock.value).map(([sku, value]) => ({
-      sku: 'stock:' + sku,
-      value: value ?? 'Сброс уточнения',
-      name: (order.value?.lines.find((line) => line.sku === sku)?.name ?? sku) + ' · остаток',
-    })),
-  ])
-  const hasPending = computed(() => pendingNames.value.length > 0)
+  const draft = useOrderDraft(order)
+  const {
+    pending,
+    pendingStock,
+    pendingNames,
+    hasPending,
+    invalidSkus,
+    invalidStockSkus,
+    liveQuantities,
+  } = draft
   const editable = computed(
     () =>
+      !viewOnly &&
       plan.value?.snapshotAvailable &&
       plan.value.canEdit !== false &&
       order.value?.status === 'draft',
@@ -169,12 +168,14 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     if ((!branchId && !id) || busy.value) return
     await run(async () => {
       const next = id ? await api.getOrderPlan(id) : await api.getPlan(branchId)
+      if (viewOnly && next && next.branchId !== branchId) {
+        throw new ApiError(403, 'branch_access_denied')
+      }
       lastOrderId = id
       plan.value = next
       previousDraftVersion.value = null
       pendingPatch = null
-      pending.value = {}
-      pendingStock.value = {}
+      draft.clear()
       factorRequest = undefined
       conflict.value = null
       checkingConfirmation.value = false
@@ -185,44 +186,16 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
   }
 
   function setQuantity(sku: string, value: string) {
-    if (
-      !order.value ||
-      !editable.value ||
-      order.value.status !== 'draft' ||
-      busy.value ||
-      conflict.value ||
-      checkingConfirmation.value
-    )
-      return
-    if (!order.value.lines.some((line) => line.sku === sku)) return
-    const saved = Object.hasOwn(order.value.quantities, sku) ? order.value.quantities[sku] : null
-    if (quantityInput(value) !== null && quantityInput(value) === saved) {
-      delete pending.value[sku]
-    } else {
-      pending.value = { ...pending.value, [sku]: value }
-    }
+    if (editable.value && !locked.value) draft.setQuantity(sku, value)
   }
 
   function setStock(sku: string, value: string | null) {
-    const line = order.value?.lines.find((line) => line.sku === sku)
-    if (
-      !editable.value ||
-      !line?.canEditStock ||
-      busy.value ||
-      conflict.value ||
-      checkingConfirmation.value
-    )
-      return
-    const parsed = value === null ? null : quantityInput(value)
-    if ((value === null || parsed !== null) && parsed === line.stockOverride)
-      delete pendingStock.value[sku]
-    else pendingStock.value = { ...pendingStock.value, [sku]: value }
+    if (editable.value && !locked.value) draft.setStock(sku, value)
   }
 
   function discardConflict() {
     if (busy.value || conflict.value?.pendingCheck) return
-    pending.value = {}
-    pendingStock.value = {}
+    draft.clear()
     conflict.value = null
   }
 
@@ -262,7 +235,7 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
         compatible:
           compatible &&
           plan.value?.canEdit !== false &&
-          pendingEntries.value.every(([sku]) => next.lines.some((line) => line.sku === sku)) &&
+          Object.keys(pending.value).every((sku) => next.lines.some((line) => line.sku === sku)) &&
           Object.keys(pendingStock.value).every((sku) =>
             next.lines.some((line) => line.sku === sku && line.canEditStock),
           ),
@@ -330,35 +303,20 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
 
   function applySaved(next: OrderPlan) {
     plan.value = next
-    pending.value = {}
-    pendingStock.value = {}
+    draft.clear()
     reasons.value = {}
     conflict.value = null
   }
 
   async function reconcilePatch() {
     if (!pendingPatch) return false
-    const { before, patch, expected } = pendingPatch
+    const attempt = pendingPatch
+    const { before } = attempt
     const next = await api.getOrderPlan(before.id)
     if (next.order.id !== before.id || next.order.version < before.version)
       throw new ApiError(null, 'invalid_response')
     pendingPatch = null
-    if (
-      next.snapshotAvailable &&
-      next.order.version > before.version &&
-      next.order.status === 'draft' &&
-      next.order.optionId === patch.optionId &&
-      (patch.stockOverrides
-        ? Object.entries(patch.stockOverrides).every(
-            ([sku, value]) =>
-              next.order.lines.find((line) => line.sku === sku)?.stockOverride === value,
-          ) &&
-          Object.entries(patch.quantities).every(
-            ([sku, value]) => next.order.quantities[sku] === value,
-          )
-        : next.order.calculationId === before.calculationId &&
-          sameQuantities(next.order.quantities, expected))
-    ) {
+    if (matchesSavedPatch(next, attempt)) {
       applySaved(next)
       return true
     }
@@ -426,30 +384,13 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
 
   async function saveInputs() {
     if (!selected.value?.id) return false
-    if (
-      invalidSkus.value.length ||
-      Object.values(pendingStock.value).some(
-        (value) => value !== null && quantityInput(value) === null,
-      )
-    ) {
+    if (invalidSkus.value.length || invalidStockSkus.value.length) {
       error.value = 'Проверьте введённые порции и остатки.'
       return false
     }
     if (!hasPending.value) return true
-    const quantities = Object.fromEntries(
-      pendingEntries.value.map(([sku, value]) => [sku, quantityInput(value)!]),
-    )
-    const stockOverrides = Object.fromEntries(
-      Object.entries(pendingStock.value).map(([sku, value]) => [
-        sku,
-        value === null ? null : quantityInput(value),
-      ]),
-    )
-    return save(
-      selected.value.id,
-      quantities,
-      Object.keys(stockOverrides).length ? stockOverrides : undefined,
-    )
+    const { quantities, stockOverrides } = draft.inputs()
+    return save(selected.value.id, quantities, stockOverrides)
   }
 
   async function recalculateStock() {
@@ -647,10 +588,13 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     pendingNames,
     hasPending,
     invalidSkus,
+    invalidStockSkus,
+    liveQuantities,
     conflict,
     error,
     notice,
     busy,
+    locked,
     checked,
     reasons,
     review,
@@ -669,15 +613,6 @@ export function useSupplyOrder(api: OrdersApi, branchId: string, orderId?: strin
     refreshOrder,
     pollStatuses,
   }
-}
-
-function sameQuantities(left: Quantities, right: Quantities) {
-  return (
-    Object.keys(left).length === Object.keys(right).length &&
-    Object.entries(left).every(
-      ([sku, quantity]) => Object.hasOwn(right, sku) && right[sku] === quantity,
-    )
-  )
 }
 
 function uncertainWrite(cause: ApiError) {

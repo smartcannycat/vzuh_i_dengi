@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { money } from '../../orders/format'
 import { profit, units } from '../presentation'
+import { salesBar, salesScale } from '../salesScale'
 import type { AnalyticsOverview, LeaderMetric } from '../types'
 
 const props = defineProps<{
@@ -34,7 +35,13 @@ const entries = computed(() => {
       }))
   }
 })
-const max = computed(() => entries.value[0]?.value ?? 0)
+const scale = computed(() => salesScale(entries.value.map(({ value }) => value)))
+const zero = computed(() => salesBar(scale.value, 0).offset + '%')
+
+function bar(value: number) {
+  const { offset, size } = salesBar(scale.value, value)
+  return { insetInlineStart: offset + '%', width: size + '%' }
+}
 </script>
 
 <template>
@@ -68,10 +75,29 @@ const max = computed(() => entries.value[0]?.value ?? 0)
           <b>{{ entry.label }}</b>
         </div>
         <div class="track" aria-hidden="true">
-          <i :style="{ width: (max > 0 ? Math.max(0, (100 * entry.value) / max) : 0) + '%' }"></i>
+          <i :style="bar(entry.value)"></i>
+          <span
+            v-if="scale.min < 0"
+            class="rank-zero"
+            :style="{ insetInlineStart: `calc(${zero} - 1px)` }"
+          ></span>
         </div>
       </div>
     </div>
     <p v-else class="panel-desc">Нет данных для рейтинга</p>
   </section>
 </template>
+
+<style scoped>
+.track {
+  position: relative;
+}
+.track i,
+.rank-zero {
+  position: absolute;
+  inset-block: 0;
+}
+.rank-zero {
+  border-inline-start: 1px solid var(--ink);
+}
+</style>

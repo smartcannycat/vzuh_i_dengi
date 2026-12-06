@@ -1,15 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { number, roundedRubles, signed } from '../../orders/format'
-import {
-  observedUnits,
-  searchText,
-  sortedProducts,
-  units,
-  type ProductSort,
-  type SortColumn,
-} from '../presentation'
+import { searchText, sortedProducts, type ProductSort, type SortColumn } from '../presentation'
 import type { AnalyticsProducts } from '../types'
+import AnalyticsCoverage from './AnalyticsCoverage.vue'
 
 const props = defineProps<{ report: AnalyticsProducts }>()
 const query = defineModel<string>('query', { required: true })
@@ -25,7 +19,6 @@ const columns: { key: SortColumn | 'name'; label: string }[] = [
   { key: 'profit_rub', label: 'Прибыль, ₽' },
 ]
 const financial = computed(() => props.report.mode === 'financial')
-const operations = computed(() => props.report.items.some((item) => item.fulfillment))
 const ranked = computed(() =>
   sortedProducts(
     props.report.items,
@@ -95,15 +88,9 @@ function sortBy(key: SortColumn) {
               <th scope="col">Товар</th>
               <th scope="col" aria-sort="descending">Продано, шт.</th>
             </template>
-            <template v-if="operations">
-              <th scope="col">Заказано</th>
-              <th scope="col">Принято</th>
-              <th v-if="financial" scope="col">Продано</th>
-              <th scope="col">Списано</th>
-            </template>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="product-sales-results">
           <tr v-for="{ item, place } in matches" :key="item.sku">
             <td class="product-place">{{ place ?? '—' }}</td>
             <th scope="row">
@@ -117,37 +104,54 @@ function sortBy(key: SortColumn) {
             </th>
             <template v-if="financial">
               <td>
-                {{ item.revenue_rub === null ? '—' : number(roundedRubles(item.revenue_rub)) }}
+                {{
+                  item.revenue_rub === null ? 'Нет данных' : number(roundedRubles(item.revenue_rub))
+                }}
+                <AnalyticsCoverage
+                  v-if="item.revenue_rub !== null"
+                  :coverage="item.coverage?.revenue_rub"
+                  :period="report.period"
+                />
               </td>
               <td>
                 {{
                   item.change_percent === null
-                    ? '—'
+                    ? 'Нет данных'
                     : signed(Math.round(item.change_percent), 0) + '%'
                 }}
               </td>
-              <td>{{ item.spoiled_units === null ? '—' : number(item.spoiled_units) }}</td>
+              <td>
+                {{ item.spoiled_units === null ? 'Нет данных' : number(item.spoiled_units) }}
+                <AnalyticsCoverage
+                  v-if="item.spoiled_units !== null"
+                  :coverage="item.coverage?.spoiled_units"
+                  :period="report.period"
+                />
+              </td>
               <td>
                 {{
                   item.profit_rub === null
-                    ? '—'
+                    ? 'Нет данных'
                     : (item.profit_estimated ? '≈ ' : '') + number(roundedRubles(item.profit_rub))
                 }}
+                <AnalyticsCoverage
+                  v-if="item.profit_rub !== null"
+                  :coverage="item.coverage?.profit_rub"
+                  :period="report.period"
+                />
               </td>
             </template>
-            <td v-else>{{ item.sold_units === null ? '—' : number(item.sold_units) }}</td>
-            <template v-if="operations">
-              <td>{{ item.fulfillment ? observedUnits(item.fulfillment.ordered) : '—' }}</td>
-              <td>{{ item.fulfillment ? observedUnits(item.fulfillment.received) : '—' }}</td>
-              <td v-if="financial">{{ units(item.sold_units) }}</td>
-              <td>{{ units(item.written_units ?? null) }}</td>
-            </template>
+            <td v-else>
+              {{ number(item.sold_units) }}
+              <AnalyticsCoverage
+                v-if="item.sold_units !== null"
+                :coverage="item.coverage?.sold_units"
+                :period="report.period"
+              />
+            </td>
           </tr>
           <tr v-if="!matches.length">
-            <td
-              :colspan="(financial ? 6 : 3) + (operations ? (financial ? 4 : 3) : 0)"
-              class="empty"
-            >
+            <td :colspan="financial ? 6 : 3" class="empty">
               {{
                 financial || props.report.items.length
                   ? 'Товаров по запросу нет'

@@ -2,6 +2,7 @@ import { money, number } from '../orders/format'
 import type {
   AnalyticsPeriod,
   AnalyticsProduct,
+  DayCoverage,
   OverviewFinancials,
   RecommendationRow,
   Availability,
@@ -9,6 +10,7 @@ import type {
   Fulfillment,
   ObservedUnits,
   SalesMix,
+  SalesMixMetric,
   WriteoffCategory,
 } from './types'
 
@@ -87,6 +89,16 @@ export function profitScope(financials: OverviewFinancials) {
 export function reportNote(covered: number, period: AnalyticsPeriod, demo: boolean) {
   const coverage = number(covered) + ' из ' + number(periodDays(period)) + ' дн. периода.'
   return (demo ? 'Демоданные за ' : 'Данные за ') + coverage
+}
+
+export function coverageNote(coverage: DayCoverage | undefined, period: AnalyticsPeriod) {
+  if (!coverage) return ''
+  const { covered_days: covered, complete_days: complete } = coverage
+  const days = periodDays(period)
+  if (!covered) return 'Нет наблюдений'
+  if (complete === days) return ''
+  const observed = 'Данные за ' + number(covered) + ' из ' + number(days) + ' дн.'
+  return covered === complete ? observed : observed + ' Полных дней: ' + number(complete) + '.'
 }
 
 export function searchText(value: string) {
@@ -202,14 +214,20 @@ export function availabilityFacts(value: Availability) {
   ]
 }
 
-export function salesMixFacts(value: SalesMix) {
-  return [
-    { label: 'По обычной цене', value: units(value.full_price_units) },
-    { label: 'По акции', value: units(value.promo_units) },
-    { label: 'По вечерней цене', value: units(value.markdown_units) },
-    { label: 'Возвращено', value: units(value.returned_units) },
-    { label: 'Продано за вычетом возвратов', value: units(value.net_sold_units) },
-  ]
+const salesMixLabels: Record<SalesMixMetric, string> = {
+  full_price_units: 'По обычной цене',
+  promo_units: 'По акции',
+  markdown_units: 'По вечерней цене',
+  returned_units: 'Возвращено',
+  net_sold_units: 'Продано за вычетом возвратов',
+}
+
+export function salesMixFacts(value: SalesMix, period: AnalyticsPeriod) {
+  return (Object.keys(salesMixLabels) as SalesMixMetric[]).map((metric) => ({
+    label: salesMixLabels[metric],
+    value: units(value[metric]),
+    note: coverageNote(value.coverage?.[metric], period),
+  }))
 }
 
 export function deliveryOutcome(result: DeliveryResult | null) {

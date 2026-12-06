@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { nextTick, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { ApiError } from '../../api/http'
 import {
   createReconciliationApi,
@@ -8,6 +8,11 @@ import {
 } from '../../api/reconciliation'
 import { number } from '../../orders/format'
 import { formattedDate } from '../presentation'
+import {
+  maxReconciliationDays,
+  reconciliationPeriodError,
+  reconciliationReasons,
+} from '../reconciliation'
 import type { AnalyticsPeriod } from '../types'
 import AnalyticsFacts from './AnalyticsFacts.vue'
 
@@ -20,12 +25,19 @@ const props = defineProps<{
 const api = createReconciliationApi()
 const orderReport = shallowRef<OrderReconciliation>()
 const branchReport = shallowRef<BranchReconciliation>()
-const from = ref('')
-const to = ref('')
+const from = ref(props.period?.from ?? '')
+const to = ref(props.period?.to ?? '')
 const compareFrom = ref('')
 const compareTo = ref('')
 const loading = ref(false)
 const error = ref('')
+const periodError = ref('')
+const comparisonError = ref('')
+const periodStart = useTemplateRef('periodStart')
+const comparisonStart = useTemplateRef('comparisonStart')
+const hintId = useId()
+const periodErrorId = useId()
+const comparisonErrorId = useId()
 let generation = 0
 const statuses = {
   missing: 'Нет данных',
@@ -57,21 +69,14 @@ const reasons: Record<string, string> = {
 }
 
 watch(
-  () => props.period,
-  (period) => {
-    from.value = period?.from ?? ''
-    to.value = period?.to ?? ''
-  },
-  { immediate: true },
-)
-
-watch(
   [from, to, compareFrom, compareTo],
   () => {
     generation++
     branchReport.value = undefined
     loading.value = false
     error.value = ''
+    periodError.value = ''
+    comparisonError.value = ''
   },
   { flush: 'sync' },
 )
@@ -107,20 +112,18 @@ async function load() {
   if (loading.value) return
   branchReport.value = undefined
   error.value = ''
-  if (
-    !props.order &&
-    (!from.value ||
-      !to.value ||
-      from.value > to.value ||
-      !!compareFrom.value !== !!compareTo.value ||
-      compareFrom.value > compareTo.value)
-  ) {
-    error.value = 'Укажите обе границы каждого периода.'
-    return
-  }
   const selected = props.order
   const branch = props.branchId
   const selection = { from: from.value, to: to.value }
+  const comparison = { from: compareFrom.value, to: compareTo.value }
+  if (!selected) {
+    periodError.value = reconciliationPeriodError(selection)
+    comparisonError.value = reconciliationPeriodError(comparison, true)
+    if (periodError.value || comparisonError.value) {
+      await focusInvalidPeriod()
+      return
+    }
+  }
   const request = generation
   loading.value = true
   try {
@@ -131,15 +134,26 @@ async function load() {
         throw new ApiError(200, 'invalid_response')
       orderReport.value = report
     } else {
-      const comparison = compareFrom.value
-        ? { from: compareFrom.value, to: compareTo.value }
-        : undefined
-      const report = await api.getBranch(branch, selection.from, selection.to, comparison)
+      const report = await api.getBranch(
+        branch,
+        selection.from,
+        selection.to,
+        comparison.from ? comparison : undefined,
+      )
       if (request === generation && props.branchId === branch) branchReport.value = report
     }
   } catch (cause) {
     if (!(cause instanceof ApiError)) throw cause
     if (request !== generation) return
+    if (
+      !selected &&
+      (cause.code === 'invalid_period' || cause.code === 'invalid_comparison_period')
+    ) {
+      const target = cause.code === 'invalid_period' ? periodError : comparisonError
+      target.value = `Проверьте даты. Допустимо до ${maxReconciliationDays} дней включительно.`
+      await focusInvalidPeriod()
+      return
+    }
     error.value =
       cause.status === 404
         ? 'Сверка пока недоступна на стенде.'
@@ -151,34 +165,96 @@ async function load() {
   }
 }
 
+async function focusInvalidPeriod() {
+  await nextTick()
+  if (periodError.value) periodStart.value?.focus()
+  else if (comparisonError.value) comparisonStart.value?.focus()
+}
+
+function loadOrderOnOpen(event: Event) {
+  if (
+    props.order &&
+    (event.target as HTMLDetailsElement).open &&
+    !orderReport.value &&
+    !error.value
+  )
+    void load()
+}
+
 function timestamp(raw: string | null, timezone: string) {
   return raw ? new Date(raw).toLocaleString('ru-RU', { timeZone: timezone }) : 'Нет данных'
 }
 </script>
 
 <template>
-  <details
-    @toggle="
-      (event) => {
-        if (order && (event.target as HTMLDetailsElement).open && !orderReport && !error)
-          void load()
-      }
-    "
-  >
-    <summary>{{ order ? 'Сверка заявки с фактом' : 'Сверка филиала по торговым дням' }}</summary>
-    <form v-if="!order" class="factor-form" @submit.prevent="load">
-      <label
-        >Начало периода <input v-model="from" type="date" :max="to || undefined" required
-      /></label>
-      <label
-        >Конец периода <input v-model="to" type="date" :min="from || undefined" required
-      /></label>
-      <label
-        >Начало сравнения <input v-model="compareFrom" type="date" :max="compareTo || undefined"
-      /></label>
-      <label
-        >Конец сравнения <input v-model="compareTo" type="date" :min="compareFrom || undefined"
-      /></label>
+  <component :is="order ? 'details' : 'section'" @toggle="loadOrderOnOpen">
+    <summary v-if="order">Сверка заявки с фактом</summary>
+    <form v-if="!order" class="reconciliation-form" novalidate @submit.prevent="load">
+      <div class="reconciliation-periods">
+        <fieldset :aria-describedby="hintId">
+          <legend>Период сверки</legend>
+          <div class="reconciliation-dates">
+            <label>
+              Начало
+              <input
+                ref="periodStart"
+                v-model="from"
+                type="date"
+                :max="to || undefined"
+                required
+                :aria-invalid="!!periodError"
+                :aria-describedby="periodError ? periodErrorId : undefined"
+              />
+            </label>
+            <label>
+              Конец
+              <input
+                v-model="to"
+                type="date"
+                :min="from || undefined"
+                required
+                :aria-invalid="!!periodError"
+                :aria-describedby="periodError ? periodErrorId : undefined"
+              />
+            </label>
+          </div>
+          <p v-if="periodError" :id="periodErrorId" class="critical" role="alert">
+            {{ periodError }}
+          </p>
+        </fieldset>
+        <fieldset :aria-describedby="hintId">
+          <legend>Период сравнения <small>по желанию</small></legend>
+          <div class="reconciliation-dates">
+            <label>
+              Начало
+              <input
+                ref="comparisonStart"
+                v-model="compareFrom"
+                type="date"
+                :max="compareTo || undefined"
+                :aria-invalid="!!comparisonError"
+                :aria-describedby="comparisonError ? comparisonErrorId : undefined"
+              />
+            </label>
+            <label>
+              Конец
+              <input
+                v-model="compareTo"
+                type="date"
+                :min="compareFrom || undefined"
+                :aria-invalid="!!comparisonError"
+                :aria-describedby="comparisonError ? comparisonErrorId : undefined"
+              />
+            </label>
+          </div>
+          <p v-if="comparisonError" :id="comparisonErrorId" class="critical" role="alert">
+            {{ comparisonError }}
+          </p>
+        </fieldset>
+      </div>
+      <p :id="hintId" class="muted">
+        До {{ maxReconciliationDays }} дней включительно в каждом периоде.
+      </p>
       <button type="submit" class="btn" :disabled="loading">Показать сверку</button>
     </form>
     <p v-if="loading" role="status">Загружаем сверку…</p>
@@ -222,10 +298,10 @@ function timestamp(raw: string | null, timezone: string) {
         :key="period ? `${period.date_from}/${period.date_to}` : 'none'"
       >
         <template v-if="period">
-          <h3>
+          <h2>
             {{ formattedDate(period.date_from, 'numeric') }} –
             {{ formattedDate(period.date_to, 'numeric') }}
-          </h3>
+          </h2>
           <p>Рабочих дней · {{ period.working_days }} · Неизвестных · {{ period.unknown_days }}</p>
           <AnalyticsFacts
             :rows="
@@ -246,15 +322,15 @@ function timestamp(raw: string | null, timezone: string) {
             <summary>{{ formattedDate(day.date, 'numeric') }} · {{ statuses[day.status] }}</summary>
             <AnalyticsFacts :rows="facts(day.metrics)" />
             <ul v-if="Object.keys(day.incomplete_reasons).length" class="muted">
-              <li v-for="(reason, key) in day.incomplete_reasons" :key="key">
-                {{ label(key) }} · {{ reason }}
+              <li v-for="reason in reconciliationReasons(day.incomplete_reasons)" :key="reason">
+                {{ reason }}
               </li>
             </ul>
           </details>
         </template>
       </section>
       <template v-if="branchReport.changes">
-        <h3>Изменения среднего за день</h3>
+        <h2>Изменения среднего за день</h2>
         <AnalyticsFacts
           :rows="
             Object.entries(branchReport.changes).map(([key, change]) => ({
@@ -269,5 +345,41 @@ function timestamp(raw: string | null, timezone: string) {
         />
       </template>
     </template>
-  </details>
+  </component>
 </template>
+
+<style scoped>
+.reconciliation-form {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.reconciliation-periods,
+.reconciliation-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.reconciliation-periods {
+  gap: 16px 24px;
+}
+.reconciliation-periods fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.reconciliation-periods legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+.reconciliation-dates label {
+  display: grid;
+  gap: 4px;
+}
+.reconciliation-form p {
+  margin-top: 4px;
+  font-size: 13px;
+}
+</style>

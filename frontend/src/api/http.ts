@@ -16,7 +16,12 @@ export function createHttp(
 ) {
   return async function request(
     path: string,
-    options: { method?: 'GET' | 'PATCH' | 'POST'; body?: object; accept?: number[] } = {},
+    options: {
+      method?: 'GET' | 'PATCH' | 'POST'
+      body?: object
+      accept?: number[]
+      signal?: AbortSignal
+    } = {},
   ): Promise<{ status: number; body: unknown }> {
     const { method = 'GET', body, accept = [] } = options
     const csrf =
@@ -27,7 +32,7 @@ export function createHttp(
         method,
         cache: 'no-store',
         credentials: 'same-origin',
-        signal: AbortSignal.timeout(15000),
+        signal: options.signal ?? AbortSignal.timeout(15000),
         headers: {
           Accept: 'application/json',
           ...(body ? { 'Content-Type': 'application/json' } : {}),

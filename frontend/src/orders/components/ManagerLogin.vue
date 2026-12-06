@@ -47,9 +47,9 @@ async function submit() {
     :class="standalone ? 'login-card' : 'overview-panel order-state'"
     aria-labelledby="login-title"
   >
-    <p v-if="standalone" class="login-brand">Вжух и Суши</p>
+    <p v-if="standalone" class="login-brand">FreshCore</p>
     <component :is="standalone ? 'h1' : 'h2'" id="login-title">{{ title }}</component>
-    <form class="manager-login" @submit.prevent="submit">
+    <form class="account-form" @submit.prevent="submit">
       <label>
         Логин
         <input
@@ -77,6 +77,7 @@ async function submit() {
       <button type="submit" class="button primary" :disabled="busy || disabled">
         {{ busy ? 'Входим…' : 'Войти' }}
       </button>
+      <p v-if="standalone" class="muted">Аккаунт менеджера создаёт администратор.</p>
     </form>
   </section>
 </template>
@@ -90,7 +91,7 @@ async function submit() {
   color: var(--muted);
   font-size: 13px;
 }
-.login-card .manager-login {
+.login-card .account-form {
   gap: 16px;
   max-width: none;
   margin-top: 24px;

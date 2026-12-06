@@ -15,6 +15,7 @@ import type {
   ReasonKind,
   Submission,
 } from './types'
+import { readSubmissionWindow } from './submissionWindows'
 
 type Schemas = components['schemas']
 type JsonObject = Record<string, unknown>
@@ -26,36 +27,46 @@ const optionLabels = {
   stock: 'Запас ходовых блюд',
 } satisfies Record<OptionId, string>
 
+function orderReadDeadline() {
+  const durationMs = 15_000
+  return { signal: AbortSignal.timeout(durationMs), expiresAt: performance.now() + durationMs }
+}
+
 export function createHttpOrders(request = createHttp()): OrdersApi {
   const orderPath = (id: string) => '/api/v1/orders/' + encodeURIComponent(id)
   let hasOrderPlanRoute = true
 
-  async function read(path: string) {
+  async function read(path: string, deadline = orderReadDeadline()) {
     for (let attempt = 0; ; attempt++) {
+      if (deadline.signal.aborted || performance.now() >= deadline.expiresAt)
+        throw new ApiError(null, 'network')
       try {
-        return (await request(path)).body
+        return (await request(path, { signal: deadline.signal })).body
       } catch (error) {
+        if (deadline.signal.aborted) throw new ApiError(null, 'network')
         if (
           attempt >= 2 ||
           !(error instanceof ApiError) ||
           (error.code !== 'network' && error.status !== 429 && (error.status ?? 0) < 500)
         )
           throw error
-        await new Promise((resolve) =>
-          setTimeout(resolve, Math.max(500 * 2 ** attempt, error.retryAfterMs)),
-        )
+        const delay = Math.max(500 * 2 ** attempt, error.retryAfterMs)
+        if (performance.now() + delay >= deadline.expiresAt) throw error
+        await new Promise((resolve) => setTimeout(resolve, delay))
       }
     }
   }
 
-  async function getOrder(orderId: string) {
-    const body = await read(orderPath(orderId))
+  async function getOrder(orderId: string, deadline = orderReadDeadline()) {
+    const body = await read(orderPath(orderId), deadline)
     return readOrder(body, orderId)
   }
 
-  async function getPlan(branchId: string) {
+  async function getPlan(branchId: string, deadline = orderReadDeadline()) {
     try {
-      const body = object(await read('/api/v1/branches/' + encodeURIComponent(branchId) + '/plan'))
+      const body = object(
+        await read('/api/v1/branches/' + encodeURIComponent(branchId) + '/plan', deadline),
+      )
       const plan = readPlan(body)
       if (plan.branchId !== branchId) invalid()
       if (!Object.hasOwn(body, 'data_mode')) hasOrderPlanRoute = false
@@ -68,7 +79,7 @@ export function createHttpOrders(request = createHttp()): OrdersApi {
   }
 
   return {
-    getPlan,
+    getPlan: (branchId) => getPlan(branchId),
     async getOrderDates(branchId, selection, cursor) {
       const query = new URLSearchParams(selection)
       if (cursor) query.set('cursor', cursor)
@@ -113,20 +124,21 @@ export function createHttpOrders(request = createHttp()): OrdersApi {
       }
     },
     async getOrderPlan(orderId) {
+      const deadline = orderReadDeadline()
       let snapshotUnavailable = false
       if (hasOrderPlanRoute) {
         try {
-          return readPlan(await read(orderPath(orderId) + '/plan'), orderId)
+          return readPlan(await read(orderPath(orderId) + '/plan', deadline), orderId)
         } catch (error) {
           if (!(error instanceof ApiError)) throw error
           snapshotUnavailable = error.status === 409 && error.code === 'plan_snapshot_unavailable'
           if (!snapshotUnavailable && error.status !== 404) throw error
         }
       }
-      const order = await getOrder(orderId)
+      const order = await getOrder(orderId, deadline)
       const current = snapshotUnavailable
         ? null
-        : await getPlan(order.branchId).catch((error: unknown) => {
+        : await getPlan(order.branchId, deadline).catch((error: unknown) => {
             if (
               error instanceof ApiError &&
               (order.state.status === 'confirmed' || error.status === 403 || error.status === 404)
@@ -618,6 +630,9 @@ function readPlan(value: unknown, orderId?: string, beforeVersion?: number): Ord
     ...(Object.hasOwn(item, 'can_edit') ? { canEdit: boolean(item.can_edit) } : {}),
     deliveryTime: expanded ? nullable(item.delivery_time, time) : null,
     deliveryTimesByWorkshop: deliveryTimes,
+    ...(Object.hasOwn(item, 'submission_windows')
+      ? { submissionWindows: record(item.submission_windows, readSubmissionWindow) }
+      : {}),
     asOf: text(item.as_of),
     workshops: record(item.workshops, text),
     options,

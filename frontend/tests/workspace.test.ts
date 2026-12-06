@@ -1,0 +1,106 @@
+import { expect, test } from 'bun:test'
+import type { SessionInfo } from '../src/api/session'
+import {
+  canViewAnalytics,
+  workspaceContext,
+  workspaceLocation,
+  workspaceSection,
+} from '../src/workspace'
+
+const branch = { branch_id: 'center', name: 'Центр', timezone: 'Asia/Vladivostok' }
+const guest: SessionInfo = { username: null, role: null, branches: [] }
+const manager: SessionInfo = { username: 'manager', role: 'manager', branches: [branch] }
+const administrator: SessionInfo = { username: 'operator', role: 'administrator', branches: [] }
+const withoutRole: SessionInfo = { username: 'staff', role: null, branches: [] }
+
+test('первая авторизация сохраняет ссылку, выход и смена роли или аккаунта очищают заявку', () => {
+  const link = 'http://localhost/?branch=center&order=123&lang=ru#order'
+  const cleared = 'http://localhost/?lang=ru#order'
+  expect(workspaceLocation(link, undefined, manager).href).toBe(link)
+  expect(workspaceLocation(link, guest, manager).href).toBe(link)
+  expect(workspaceLocation(link, manager, manager).href).toBe(link)
+  expect(workspaceLocation(link, manager, guest).href).toBe(cleared)
+  expect(workspaceLocation(cleared, guest, manager).href).toBe(cleared)
+  expect(workspaceLocation(link, manager, administrator).href).toBe(cleared)
+  expect(
+    workspaceLocation(link, manager, { ...administrator, username: manager.username }).href,
+  ).toBe(cleared)
+})
+
+test('прямые ссылки заявок сохраняются для управляющего', () => {
+  const home = 'http://localhost/'
+  for (const suffix of ['#order', '?branch=center', '?branch=center&order=123#order']) {
+    const link = home + suffix
+    expect(workspaceLocation(link, guest, administrator).href).toBe(link)
+  }
+})
+
+test('регистрация открывается только управляющему', () => {
+  const home = 'http://localhost/'
+  const registration = home + '#registration'
+  expect(workspaceLocation(home, guest, administrator).href).toBe(registration)
+  expect(workspaceLocation(registration, guest, administrator).href).toBe(registration)
+  expect(workspaceLocation(registration, guest, manager).href).toBe(home + '#order')
+  expect(workspaceLocation(registration, guest, withoutRole).href).toBe(home + '#order')
+})
+
+test('прямые ссылки аналитики доступны обеим рабочим ролям', () => {
+  expect(canViewAnalytics(manager)).toBe(true)
+  expect(canViewAnalytics(administrator)).toBe(true)
+  expect(canViewAnalytics(withoutRole)).toBe(false)
+  for (const hash of [
+    '#overview',
+    '#sales',
+    '#analytics',
+    '#recommendations',
+    '#reconciliation',
+  ] as const) {
+    const base = 'http://localhost/?branch=center'
+    expect(workspaceSection(hash)).toBe(hash.slice(1))
+    expect(workspaceLocation(base + hash, guest, administrator).href).toBe(base + hash)
+    expect(workspaceLocation(base + hash, undefined, guest).href).toBe(base + hash)
+    expect(workspaceLocation(base + hash, guest, manager).href).toBe(base + hash)
+    expect(workspaceLocation(base + hash, guest, withoutRole).href).toBe(base + '#order')
+  }
+})
+
+test('управляющему доступны заявки и аналитика только филиалов из сессии', () => {
+  const closed = { branchId: '', orderId: undefined }
+  const assigned = { ...administrator, branches: [branch] }
+  const second = { ...branch, branch_id: 'west', name: 'Запад' }
+  const multiple = { ...administrator, branches: [branch, second] }
+  expect(workspaceContext(administrator, 'center', '123')).toEqual(closed)
+  expect(workspaceContext(administrator, 'center', undefined, 'overview')).toEqual(closed)
+  expect(workspaceContext(administrator, '', '123')).toEqual(closed)
+  expect(workspaceContext(assigned, 'west', '123')).toEqual(closed)
+  expect(workspaceContext(assigned, 'west', undefined, 'analytics')).toEqual(closed)
+  expect(workspaceContext(assigned, '', '123')).toEqual({ branchId: 'center', orderId: '123' })
+  expect(workspaceContext(assigned, '', undefined, 'overview').branchId).toBe('center')
+  expect(workspaceContext(multiple, '', '123')).toEqual(closed)
+  expect(workspaceContext(multiple, 'west', undefined, 'overview').branchId).toBe('west')
+  expect(workspaceContext(multiple, 'west', '123')).toEqual({ branchId: 'west', orderId: '123' })
+  expect(workspaceContext(multiple, 'west', '123', 'registration')).toEqual(closed)
+})
+
+test('прямые ссылки на старые заявки менеджера по-прежнему проверяет сервер', () => {
+  const legacyManager = { ...manager, branches: [] }
+  expect(workspaceContext(legacyManager, 'legacy', '123')).toEqual({
+    branchId: 'legacy',
+    orderId: '123',
+  })
+  expect(workspaceContext(legacyManager, '', '123')).toEqual({ branchId: '', orderId: '123' })
+  expect(workspaceContext(withoutRole, 'legacy', '123')).toEqual({
+    branchId: '',
+    orderId: undefined,
+  })
+})
+
+test('аналитика использует только филиалы из сессии менеджера', () => {
+  expect(workspaceContext(manager, '', undefined, 'overview').branchId).toBe('center')
+  expect(workspaceContext(manager, '', undefined, 'reconciliation').branchId).toBe('center')
+  expect(workspaceContext(manager, 'west', undefined, 'reconciliation').branchId).toBe('')
+  expect(workspaceContext(manager, 'west', '123', 'analytics')).toEqual({
+    branchId: '',
+    orderId: undefined,
+  })
+})

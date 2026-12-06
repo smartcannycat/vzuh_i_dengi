@@ -58,6 +58,16 @@ h2 { font-size: 18px; letter-spacing: -.035em; line-height: 1.3; }
 .role-icon { border: 1px solid var(--line); border-radius: 50%; width: 28px; height: 28px; justify-content: center; background: var(--canvas); }
 .text-button { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; text-underline-offset: 3px; }
 .text-button:hover { text-decoration: underline; }
+.sheet { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.icon-button:hover, .button:not(.primary):hover:enabled { background: var(--canvas); }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--control-edge); border-radius: 6px; padding: 6px 12px; min-height: 34px; font-weight: 500; font-size: 14px; }
+.button.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.button.primary:hover:enabled { background: #373330; }
+.button.primary:disabled { opacity: .5; }
+.feedback { font-size: 13px; margin-top: 8px; }
+.account-form { display: grid; gap: 12px; max-width: 320px; }
+.account-form label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.account-form input:not([type='checkbox']) { width: 100%; min-height: 36px; border: 1px solid var(--control-edge); border-radius: 6px; padding: 6px 8px; color: var(--ink); background: var(--surface); }
 dialog { width: min(600px, calc(100% - 28px)); max-height: 86dvh; border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--surface); color: var(--ink); }
 dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: rgb(28 25 23 / 32%); }

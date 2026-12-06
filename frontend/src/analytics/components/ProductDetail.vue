@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { money } from '../../orders/format'
 import {
   formattedDate,
+  coverageNote,
   periodLabel,
   periodDays,
   profit,
@@ -30,12 +31,68 @@ const sales = computed(() => {
   const info = financials.value
   if (!info) return []
   const rows = [
-    { label: 'Выручка', value: money(info.revenue_rub, 2) },
-    { label: 'Скидки', value: money(info.discount_rub, 2) },
+    {
+      label: 'Выручка',
+      value: money(info.revenue_rub, 2),
+      note:
+        info.revenue_rub === null
+          ? ''
+          : coverageNote(info.coverage?.revenue_rub, props.detail.period),
+    },
+    {
+      label: 'Скидки',
+      value: money(info.discount_rub, 2),
+      note:
+        info.discount_rub === null
+          ? ''
+          : coverageNote(info.coverage?.discount_rub, props.detail.period),
+    },
   ]
   if (info.profit_rub !== null)
-    rows.push({ label: 'Валовая прибыль', value: profit(info.profit_rub, info.profit_estimated) })
+    rows.push({
+      label: 'Валовая прибыль',
+      value: profit(info.profit_rub, info.profit_estimated),
+      note: coverageNote(info.coverage?.profit_rub, props.detail.period),
+    })
   return rows
+})
+const writeoffs = computed(() => {
+  const { period, writeoff_coverage: coverage, writeoff_cost_rub: cost } = props.detail
+  const written =
+    props.detail.written_units === undefined
+      ? (financials.value?.written_units ?? null)
+      : props.detail.written_units
+  const spoiled =
+    props.detail.spoiled_units === undefined
+      ? (financials.value?.spoiled_units ?? null)
+      : props.detail.spoiled_units
+  if (!financials.value && written === null && spoiled === null && cost == null) return []
+  return [
+    {
+      label: 'Списано',
+      value: units(written),
+      note: written === null ? '' : coverageNote(coverage?.written_units, period),
+    },
+    {
+      label: 'Из них порча',
+      value: units(spoiled),
+      note: spoiled === null ? '' : coverageNote(coverage?.spoiled_units, period),
+    },
+  ]
+})
+const hasDeliveries = computed(() => {
+  const { delivery, fulfillment } = props.detail
+  return (
+    !!delivery ||
+    (!!fulfillment &&
+      [fulfillment.ordered, fulfillment.shipped, fulfillment.received].some(
+        ({ units }) => units !== null && units > 0,
+      ))
+  )
+})
+const availability = computed(() => {
+  const value = props.detail.availability
+  return value?.coverage !== 'none' ? value : undefined
 })
 </script>
 
@@ -46,23 +103,19 @@ const sales = computed(() => {
     }}</AnalyticsNotice>
     <h3>Продажи</h3>
     <AnalyticsFacts :rows="sales" />
+  </template>
+  <template v-if="writeoffs.length">
     <h3>Списания</h3>
-    <AnalyticsFacts
-      :rows="[
-        { label: 'Списано', value: units(financials.written_units) },
-        { label: 'Из них порча', value: units(financials.spoiled_units) },
-      ]"
-    />
-    <section v-if="detail.history.covered_days">
-      <h3>Продажи за период, шт.</h3>
-      <SalesChart :period="detail.period" :series="detail.history" />
-    </section>
+    <AnalyticsFacts :rows="writeoffs" />
   </template>
-  <template v-else>
-    <h3>Продажи за {{ periodLabel(detail.period) }}, шт.</h3>
-    <SalesChart :period="detail.period" :series="detail.history" />
-    <p v-if="detail.data_mode === 'demo'" class="panel-desc">Демо-история</p>
-  </template>
+  <section v-if="detail.history.covered_days">
+    <h3>
+      {{ financials ? 'Продажи по дням, шт.' : `Продажи за ${periodLabel(detail.period)}, шт.` }}
+    </h3>
+    <SalesChart :period="detail.period" :series="detail.history" caption="" />
+    <p v-if="!financials && detail.data_mode === 'demo'" class="panel-desc">Демо-история</p>
+  </section>
+  <p v-else-if="!financials" class="panel-desc">Нет данных о продажах за выбранный период.</p>
   <details v-if="detail.daily_sales?.length">
     <summary>Продажи по дням</summary>
     <AnalyticsFacts
@@ -76,31 +129,12 @@ const sales = computed(() => {
     <p v-if="detail.daily_sales.length < periodDays(detail.period)" class="panel-desc">
       По остальным датам нет наблюдений.
     </p>
-  </details>
-  <AnalyticsFacts v-if="detail.sales_mix" :rows="salesMixFacts(detail.sales_mix)" />
-  <AnalyticsFacts v-if="detail.availability" :rows="availabilityFacts(detail.availability)" />
-  <AnalyticsFacts
-    v-if="detail.written_units !== undefined && !financials"
-    :rows="[
-      { label: 'Списано', value: units(detail.written_units) },
-      { label: 'Из них порча', value: units(detail.spoiled_units ?? null) },
-    ]"
-  />
-  <AnalyticsFacts
-    v-if="detail.writeoff_cost_rub !== undefined"
-    :rows="[{ label: 'Стоимость списаний', value: money(detail.writeoff_cost_rub, 2) }]"
-  />
-  <section v-if="detail.fulfillment">
-    <h3>Поставки за период</h3>
-    <AnalyticsFacts :rows="fulfillmentFacts(detail.fulfillment)" />
-    <ProductDeliveries
-      v-if="getDeliveries"
-      :key="detail.sku"
-      :detail="detail"
-      :read="getDeliveries"
+    <AnalyticsFacts
+      v-if="detail.sales_mix"
+      :rows="salesMixFacts(detail.sales_mix, detail.period)"
     />
-  </section>
-  <section v-else-if="detail.delivery">
+  </details>
+  <section v-if="detail.delivery">
     <h3>Поставка {{ formattedDate(detail.delivery.date, 'day') }}</h3>
     <AnalyticsFacts
       :rows="[
@@ -118,6 +152,36 @@ const sales = computed(() => {
       ]"
     />
   </section>
+  <details
+    v-if="
+      detail.writeoff_cost_rub != null ||
+      availability ||
+      (hasDeliveries && (detail.fulfillment || getDeliveries))
+    "
+  >
+    <summary>Сверка за период</summary>
+    <AnalyticsFacts
+      v-if="detail.writeoff_cost_rub != null"
+      :rows="[
+        {
+          label: 'Стоимость списаний',
+          value: money(detail.writeoff_cost_rub, 2),
+          note: coverageNote(detail.writeoff_coverage?.writeoff_cost_rub, detail.period),
+        },
+      ]"
+    />
+    <AnalyticsFacts v-if="availability" :rows="availabilityFacts(availability)" />
+    <AnalyticsFacts
+      v-if="hasDeliveries && detail.fulfillment"
+      :rows="fulfillmentFacts(detail.fulfillment)"
+    />
+    <ProductDeliveries
+      v-if="hasDeliveries && getDeliveries"
+      :key="detail.sku"
+      :detail="detail"
+      :read="getDeliveries"
+    />
+  </details>
   <div v-if="origin !== 'products'" class="form-end">
     <button class="btn" type="button" @click="$emit('back')">К списку товаров</button>
   </div>

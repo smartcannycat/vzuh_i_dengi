@@ -1,23 +1,16 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { createHttp } from './api/http'
+import { checkHealth, type HealthStatus } from './api/health'
 
-const request = createHttp()
-
-const status = ref('Проверяем соединение…')
+const status = ref<HealthStatus | null>(null)
 const loading = ref(false)
 
 async function check() {
+  if (loading.value) return
   loading.value = true
+  status.value = null
   try {
-    const { status: code, body } = await request('/api/health', { accept: [503] })
-    const database = body && typeof body === 'object' && 'database' in body ? body.database : null
-    if (code === 200 && database === 'ok') status.value = 'API и PostgreSQL доступны'
-    else if (code === 503 && database === 'unavailable')
-      status.value = 'API доступен, PostgreSQL недоступен'
-    else status.value = 'API вернул неожиданный ответ'
-  } catch {
-    status.value = 'Нет ответа от API'
+    status.value = await checkHealth()
   } finally {
     loading.value = false
   }
@@ -29,9 +22,18 @@ onMounted(check)
 <template>
   <main class="frame health-page">
     <h1>Среда разработки</h1>
-    <p role="status">{{ status }}</p>
-    <button class="button" type="button" :disabled="loading" @click="check">
+    <p role="status" :class="{ critical: status?.failed }">
+      {{ status?.message ?? 'Проверяем соединение…' }}
+    </p>
+    <button class="button" type="button" :aria-disabled="loading" @click="check">
       Проверить соединение
     </button>
   </main>
 </template>
+
+<style scoped>
+button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+</style>

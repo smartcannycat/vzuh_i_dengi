@@ -2,22 +2,9 @@ import { ApiError, createHttp } from './http'
 import type { components } from './manager-v1'
 
 export type SessionInfo = components['schemas']['SessionInfo']
-type BranchInfo = components['schemas']['BranchInfo']
+export type BranchInfo = components['schemas']['BranchInfo']
 
-export function sessionLocation(
-  href: string,
-  previous: SessionInfo | undefined,
-  next: SessionInfo,
-) {
-  const url = new URL(href)
-  if (previous?.username && previous.username !== next.username) {
-    url.searchParams.delete('order')
-    url.searchParams.delete('branch')
-  }
-  return url
-}
-
-function isBranch(body: unknown): body is BranchInfo {
+export function isBranch(body: unknown): body is BranchInfo {
   return (
     typeof body === 'object' &&
     body !== null &&
@@ -57,7 +44,10 @@ export async function login(
   request = createHttp(),
 ): Promise<SessionInfo> {
   await getSession(request)
-  const { body } = await request('/api/v1/session/login', { method: 'POST', body: credentials })
+  const { body } = await request('/api/v1/session/login', {
+    method: 'POST',
+    body: { ...credentials, username: credentials.username.trim() },
+  })
   const session = parseSession(body)
   if (!session.username) throw new ApiError(200, 'invalid_response')
   return session

@@ -116,6 +116,60 @@ function stubOrders(reasonKinds: ReasonKind[] = []): OrdersApi {
   }
 }
 
+test('управляющий может открыть заявку выбранного филиала только для просмотра', async () => {
+  const api = stubOrders()
+  const flow = useSupplyOrder(api, branch, 'order-1', true)
+  await flow.load()
+  expect(flow.order.value?.id).toBe('order-1')
+
+  flow.setQuantity(firstSku, '12')
+  await flow.switchOption('stock')
+  await flow.openReview()
+  await flow.confirm()
+
+  expect(flow.pending.value).toEqual({})
+  expect(flow.order.value?.version).toBe(1)
+  expect(flow.order.value?.status).toBe('draft')
+  expect(flow.review.value).toBe(false)
+})
+
+test('ссылка на заявку другого филиала не подменяет выбранный филиал управляющего', async () => {
+  const flow = useSupplyOrder(stubOrders(), 'another-branch', 'order-1', true)
+  await flow.load()
+  expect(flow.plan.value).toBeNull()
+  expect(flow.accessIssue.value).toBe('denied')
+})
+
+test('дата поставки открывает список заявок и сохраняет время доставки в шапке', async () => {
+  const vite = await createServer({
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, hmr: false, watch: null },
+  })
+
+  try {
+    const { default: OrderDates } = await vite.ssrLoadModule(
+      '/src/orders/components/OrderDates.vue',
+    )
+    const html = await renderToString(
+      createSSRApp(OrderDates, {
+        branchId: branch,
+        deliveryDate: '2026-02-01',
+        deliveryTime: '11:30',
+        disabled: false,
+        read: () => {
+          throw new Error('Список запрашивается после открытия')
+        },
+      }),
+    )
+
+    expect(html).toContain('aria-haspopup="dialog"')
+    expect(html).toContain('aria-label="Выбрать дату поставки, 1 февраля 2026 · к 11:30"')
+    expect(html).toContain('<time datetime="2026-02-01">1 февраля 2026 · к 11:30</time>')
+  } finally {
+    await vite.close()
+  }
+})
+
 test('карточки показывают финансовый результат без детализации риска дефицита', async () => {
   const plan = planFixture()
   plan.options[0].risk = {
@@ -642,3 +696,43 @@ test('потерянный PATCH сверяет порции по ID и не о�
   expect(flow.review.value).toBe(true)
   expect(writes).toBe(1)
 })
+
+test.each(['quantity', 'calculation', 'matching'] as const)(
+  'потерянный PATCH остатков сверяет снимок целиком (%s)',
+  async (change) => {
+    const initial = planFixture()
+    initial.order.lines[0].canEditStock = true
+    const current = structuredClone(initial)
+    current.order.version = change === 'matching' ? 2 : 3
+    current.order.lines[0].stockOverride = 0
+    if (change === 'quantity') {
+      current.order.quantities = { ...current.order.quantities, [secondSku]: 15 }
+    }
+    if (change === 'calculation') current.order.calculationId = 'different-calculation'
+    const flow = useSupplyOrder(
+      {
+        ...stubOrders(),
+        async getPlan() {
+          return initial
+        },
+        async patchDraft(_, patch) {
+          expect(patch.quantities).toEqual({})
+          expect(patch.stockOverrides).toEqual({ [firstSku]: 0 })
+          throw new ApiError(null, 'network')
+        },
+        async getOrderPlan() {
+          return current
+        },
+      },
+      branch,
+    )
+
+    await flow.load()
+    flow.setStock(firstSku, '0')
+    await flow.openReview()
+
+    expect(flow.review.value).toBe(change === 'matching')
+    expect(flow.pendingStock.value).toEqual(change === 'matching' ? {} : { [firstSku]: '0' })
+    expect(flow.conflict.value?.version).toBe(change === 'matching' ? undefined : 3)
+  },
+)

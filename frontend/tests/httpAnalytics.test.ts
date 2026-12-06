@@ -247,16 +247,17 @@ test('четыре ресурса возвращают готовые данны
   ).toBe(true)
 })
 
-test('обзор сохраняет списания и рейтинг без финансов, сравнение независимо от наличия истории', async () => {
+test('обзор сохраняет списания без финансов, сравнение вынесено на вкладку продаж', async () => {
   const vite = await createServer({
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true, include: [] },
     logLevel: 'error',
   })
   try {
-    const { default: PointOverview } = await vite.ssrLoadModule(
-      '/src/analytics/components/PointOverview.vue',
-    )
+    const [{ default: PointOverview }, { default: PointSales }] = await Promise.all([
+      vite.ssrLoadModule('/src/analytics/components/PointOverview.vue'),
+      vite.ssrLoadModule('/src/analytics/components/PointSales.vue'),
+    ])
     const observed = { covered_days: 1, complete_days: 1 }
     const report: AnalyticsOverview = {
       ...overview,
@@ -274,19 +275,23 @@ test('обзор сохраняет списания и рейтинг без ф
     expect(html).toContain('Ролл')
     expect(html).toContain('по дневной истории')
     expect(html).not.toContain('Нет дневных данных')
+    expect(html).not.toContain('Сопоставимых дней')
 
-    const empty = await renderToString(
-      h(PointOverview, {
-        report: {
-          ...report,
-          actual: forecast,
-          forecast_comparison: { comparable_days: 0, actual_units: null, forecast_units: null },
-        },
-        modelValue: 'revenue',
-      }),
-    )
+    const noComparison = {
+      ...report,
+      actual: forecast,
+      forecast_comparison: { comparable_days: 0, actual_units: null, forecast_units: null },
+    }
+    const empty = await renderToString(h(PointSales, { report: noComparison, detailed: true }))
     expect(empty).toContain('Нет дневных данных')
-    expect(empty).toContain('Сопоставимых дней')
+    expect(empty).not.toContain('Сопоставимых дней')
+    const withComparison = {
+      ...noComparison,
+      forecast_comparison: { comparable_days: 1, actual_units: 0, forecast_units: 2 },
+    }
+    const sales = await renderToString(h(PointSales, { report: withComparison, detailed: true }))
+    expect(sales).toContain('Сопоставимых дней · 1')
+    expect(sales).toContain('0 шт.')
   } finally {
     await vite.close()
   }
@@ -301,6 +306,77 @@ test('нули, отсутствующие суммы и отрицательн�
   expect(value.financials?.discount_rub).toBe('0.0000')
   const rows = await api.getProducts(context.branch_id)
   expect(rows.items[0].profit_rub).toBeNull()
+})
+
+test('обзор и каталог подписывают нулевую выручку с частичным покрытием', async () => {
+  const vite = await createServer({
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    logLevel: 'error',
+  })
+  try {
+    const [{ default: PointOverview }, { default: ProductTable }] = await Promise.all([
+      vite.ssrLoadModule('/src/analytics/components/PointOverview.vue'),
+      vite.ssrLoadModule('/src/analytics/components/ProductTable.vue'),
+    ])
+    const period = { from: '2026-01-25', to: '2026-01-31' }
+    const partial = { covered_days: 1, complete_days: 1 }
+    const missing = { covered_days: 0, complete_days: 0 }
+    const complete = { covered_days: 7, complete_days: 7 }
+    const overviewHtml = await renderToString(
+      h(PointOverview, {
+        modelValue: 'revenue',
+        report: {
+          ...overview,
+          period,
+          financials: {
+            ...overview.financials!,
+            revenue_rub: '0.0000',
+            coverage: {
+              revenue_rub: partial,
+              discount_rub: complete,
+              receipts: complete,
+              profit_rub: complete,
+              sold_units: complete,
+              sold_above_99_units: complete,
+            },
+          },
+        } satisfies AnalyticsOverview,
+      }),
+    )
+    expect(overviewHtml).toMatch(
+      /Выручка<\/small><strong>0[^<]*<\/strong><small[^>]*>Данные за 1 из 7 дн\./,
+    )
+
+    const productsHtml = await renderToString(
+      h(ProductTable, {
+        query: '',
+        sort: { column: 'revenue_rub', rankBy: 'revenue_rub', ascending: false },
+        report: {
+          ...products,
+          period,
+          mode: 'financial',
+          items: [
+            {
+              ...product,
+              revenue_rub: '0.0000',
+              coverage: {
+                revenue_rub: partial,
+                sold_units: complete,
+                profit_rub: missing,
+                written_units: missing,
+                spoiled_units: missing,
+              },
+            },
+          ],
+        } satisfies AnalyticsProducts,
+      }),
+    )
+    expect(productsHtml).toMatch(/<td>0\s*<small[^>]*>Данные за 1 из 7 дн\./)
+    expect(productsHtml).toMatch(/<td>Нет данных\s*(?:<!---->)?<\/td>/)
+  } finally {
+    await vite.close()
+  }
 })
 
 test('отбрасывает ответ другого филиала, периода или SKU', async () => {

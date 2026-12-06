@@ -1,30 +1,19 @@
 <script setup lang="ts">
-import {
-  computed,
-  defineAsyncComponent,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  shallowRef,
-  watch,
-} from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import AppHeader from './AppHeader.vue'
 import HealthPage from './HealthPage.vue'
+import ManagerRegistration from './ManagerRegistration.vue'
 import SupplyOrderPage from './orders/SupplyOrderPage.vue'
 import ManagerLogin from './orders/components/ManagerLogin.vue'
 import { ApiError } from './api/http'
-import { getSession, login, logout, sessionLocation, type SessionInfo } from './api/session'
+import { getSession, login, logout, type SessionInfo } from './api/session'
 import type { AnalyticsApi } from './analytics/types'
-import type { AnalyticsSection } from './analytics/useAnalytics'
-import './base.css'
+import { canViewAnalytics, workspaceContext, type WorkspaceSection } from './workspace'
+import { useWorkspaceNavigation } from './useWorkspaceNavigation'
 import './orders/supply.css'
 
-const AnalyticsPage = defineAsyncComponent(() => import('./analytics/AnalyticsPage.vue'))
-const params = new URLSearchParams(location.search)
+const analyticsPage = shallowRef<(typeof import('./analytics/AnalyticsPage.vue'))['default']>()
 const isHealth = /^\/health\/?$/.test(location.pathname)
-const branchId = ref(params.get('branch')?.trim() ?? '')
-const orderId = ref(params.get('order') || undefined)
 const orderDemoData = ref(false)
 const analyticsDemoData = ref(false)
 const revision = ref(0)
@@ -36,37 +25,36 @@ const signingIn = ref(false)
 const signingOut = ref(false)
 const logoutError = ref('')
 
-function currentSection(): AnalyticsSection | 'order' {
-  const section = location.hash.slice(1)
-  return section === 'overview' || section === 'analytics' || section === 'recommendations'
-    ? section
-    : 'order'
-}
-
-const section = ref(currentSection())
-const inAnalytics = computed(() => section.value !== 'order')
+const {
+  section,
+  branchId,
+  orderId,
+  orderBranch,
+  sync,
+  selectSection,
+  branchLink,
+  selectBranch,
+  showOrder,
+} = useWorkspaceNavigation(session)
+const inAnalytics = computed(() => section.value !== 'order' && section.value !== 'registration')
 const hasWorkspace = computed(() => !!session.value?.username)
-const canViewAnalytics = computed(
-  () => hasWorkspace.value && session.value?.role === 'administrator',
+const isAdministrator = computed(() => session.value?.role === 'administrator')
+const analyticsAllowed = computed(() => canViewAnalytics(session.value))
+const context = computed(() =>
+  workspaceContext(session.value, branchId.value, orderId.value, section.value),
 )
-const activeBranchId = computed(() => {
-  const branches = session.value?.branches
-  return branchId.value || (branches?.length === 1 ? branches[0].branch_id : '')
-})
-const needsBranch = computed(() => !activeBranchId.value && (inAnalytics.value || !orderId.value))
+const needsBranch = computed(
+  () => !context.value.branchId && (inAnalytics.value || !context.value.orderId),
+)
 let focusOnNavigation = false
 
 function updateSession(next: SessionInfo) {
-  if (next.username !== session.value?.username) {
-    const url = sessionLocation(location.href, session.value, next)
-    if (url.href !== location.href) history.replaceState(history.state, '', url)
-    branchId.value = url.searchParams.get('branch')?.trim() ?? ''
-    orderId.value = url.searchParams.get('order') || undefined
+  sync(next)
+  if (next.username !== session.value?.username || next.role !== session.value?.role) {
     orderDemoData.value = false
     analyticsDemoData.value = false
   }
   session.value = next
-  syncSection()
 }
 
 async function checkSession() {
@@ -84,9 +72,10 @@ async function authenticate(credentials: Parameters<typeof login>[0]) {
   signingIn.value = true
   try {
     const next = await login(credentials)
-    const changedUser = next.username !== session.value?.username
+    const changedWorkspace =
+      next.username !== session.value?.username || next.role !== session.value?.role
     updateSession(next)
-    if (changedUser) {
+    if (changedWorkspace) {
       focusOnNavigation = true
       void nextTick(focusMain)
     }
@@ -111,30 +100,32 @@ async function signOut() {
   }
 }
 
-function branchLink(branch: string) {
-  const url = new URL(location.href)
-  url.searchParams.set('branch', branch)
-  url.searchParams.delete('order')
-  return url.href
-}
-
 let loadingAnalytics = false
-watch(
-  [inAnalytics, canViewAnalytics],
-  async ([active, allowed]) => {
-    if (!active || !allowed || isHealth || analyticsApi.value || loadingAnalytics) return
-    loadingAnalytics = true
-    try {
-      const { createHttpAnalytics } = await import('./analytics/httpAnalytics')
-      analyticsApi.value = createHttpAnalytics()
-    } catch {
-      startupError.value = true
-    } finally {
-      loadingAnalytics = false
-    }
-  },
-  { immediate: true },
-)
+async function loadAnalytics() {
+  if (
+    !inAnalytics.value ||
+    !analyticsAllowed.value ||
+    needsBranch.value ||
+    analyticsApi.value ||
+    loadingAnalytics
+  )
+    return
+  startupError.value = false
+  loadingAnalytics = true
+  try {
+    const [{ default: page }, { createHttpAnalytics }] = await Promise.all([
+      import('./analytics/AnalyticsPage.vue'),
+      import('./analytics/httpAnalytics'),
+    ])
+    analyticsPage.value = page
+    analyticsApi.value = createHttpAnalytics()
+  } catch {
+    startupError.value = true
+  } finally {
+    loadingAnalytics = false
+  }
+}
+watch([inAnalytics, analyticsAllowed, needsBranch], loadAnalytics, { immediate: true })
 
 function focusMain() {
   if (!focusOnNavigation) return
@@ -145,34 +136,38 @@ function focusMain() {
   focusOnNavigation = false
 }
 
-function syncSection() {
-  const requested = currentSection()
-  if (hasWorkspace.value && !canViewAnalytics.value && requested !== 'order') {
-    const url = new URL(location.href)
-    url.hash = 'order'
-    history.replaceState(history.state, '', url)
-    section.value = 'order'
-    return
-  }
-  section.value = requested
-}
-
-function navigate() {
-  syncSection()
+function afterNavigation() {
   focusOnNavigation = true
   void nextTick(focusMain)
 }
 
-function orderContext(branch: string, hasDemoData: boolean) {
-  branchId.value = branch
+function navigate() {
+  if (sync()) afterNavigation()
+}
+
+function navigateSection(section: WorkspaceSection) {
+  if (selectSection(section)) afterNavigation()
+}
+
+function navigateBranch(event: Event) {
+  selectBranch((event.target as HTMLSelectElement).value)
+}
+
+function orderContext(branch: string, order: string, hasDemoData: boolean) {
+  if (isAdministrator.value && branch !== context.value.branchId) return
+  if (section.value === 'order') showOrder(branch, order)
   orderDemoData.value = hasDemoData
 }
 
 onMounted(() => {
   window.addEventListener('hashchange', navigate)
+  window.addEventListener('popstate', navigate)
   if (!isHealth) void checkSession()
 })
-onBeforeUnmount(() => window.removeEventListener('hashchange', navigate))
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', navigate)
+  window.removeEventListener('popstate', navigate)
+})
 </script>
 
 <template>
@@ -180,10 +175,9 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', navigate))
   <template v-else>
     <AppHeader
       v-if="hasWorkspace"
-      :analytics="inAnalytics"
-      :can-view-analytics="canViewAnalytics"
+      :section="section"
       :demo-data="inAnalytics ? analyticsDemoData : orderDemoData"
-      :workspace="session?.role != null"
+      :role="session?.role ?? null"
       :username="session?.username"
       :signing-out="signingOut"
       :signing-in="signingIn"
@@ -214,12 +208,29 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', navigate))
       </section>
     </main>
     <template v-else>
-      <KeepAlive :key="session?.username ?? undefined">
+      <div
+        v-if="isAdministrator && context.branchId && session && session.branches.length > 1"
+        class="frame branch-picker"
+      >
+        <label for="workspace-branch">Филиал</label>
+        <select id="workspace-branch" :value="context.branchId" @change="navigateBranch">
+          <option
+            v-for="branch in session.branches"
+            :key="branch.branch_id"
+            :value="branch.branch_id"
+          >
+            {{ branch.name }}
+          </option>
+        </select>
+      </div>
+      <KeepAlive :key="`${session?.role}:${session?.username}`">
         <SupplyOrderPage
           v-if="!needsBranch && section === 'order'"
-          :branch-id="activeBranchId"
-          :can-view-analytics="canViewAnalytics"
-          :order-id="orderId"
+          :key="'order:' + orderBranch"
+          :branch-id="context.branchId"
+          :can-view-analytics="analyticsAllowed"
+          :order-id="context.orderId"
+          :read-only="isAdministrator"
           :authenticate="authenticate"
           :username="session?.username"
           :signing-out="signingOut"
@@ -227,17 +238,42 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', navigate))
           @confirmed="revision++"
           @vue:mounted="focusMain"
         />
-        <AnalyticsPage
-          v-else-if="!needsBranch && section !== 'order' && analyticsApi"
+        <component
+          v-else-if="
+            analyticsAllowed &&
+            !needsBranch &&
+            section !== 'order' &&
+            section !== 'registration' &&
+            analyticsApi &&
+            analyticsPage
+          "
+          :is="analyticsPage"
           :api="analyticsApi"
           :section="section"
-          :branch-id="activeBranchId"
+          :branch-id="context.branchId"
+          :branch-label="
+            session?.branches.find((branch) => branch.branch_id === context.branchId)?.name
+          "
           :revision="revision"
           @context="analyticsDemoData = $event.demo"
+          @navigate="navigateSection"
           @vue:mounted="focusMain"
         />
       </KeepAlive>
-      <main v-if="needsBranch" id="main" class="frame page-head session-page" tabindex="-1">
+      <main
+        v-if="isAdministrator && section === 'registration'"
+        id="main"
+        class="frame session-page registration-page"
+        tabindex="-1"
+      >
+        <ManagerRegistration :disabled="signingOut" />
+      </main>
+      <main
+        v-else-if="needsBranch"
+        :id="section === 'order' ? 'order' : 'main'"
+        class="frame page-head session-page"
+        tabindex="-1"
+      >
         <section class="sheet overview-panel order-state">
           <template v-if="session?.branches.length">
             <h1>Выберите филиал</h1>
@@ -247,16 +283,27 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', navigate))
               </li>
             </ul>
           </template>
+          <p v-else-if="isAdministrator">
+            {{
+              inAnalytics
+                ? 'Аналитика филиалов пока недоступна для вашей роли.'
+                : 'Заявки филиалов пока недоступны для вашей роли.'
+            }}
+          </p>
           <p v-else>Вам пока не назначены филиалы.</p>
         </section>
       </main>
       <main
-        v-else-if="inAnalytics && !analyticsApi"
+        v-else-if="analyticsAllowed && inAnalytics && !analyticsApi"
         id="main"
         class="frame page-head"
-        role="status"
+        tabindex="-1"
       >
-        {{ startupError ? 'Не удалось загрузить экран. Обновите страницу.' : 'Загружаем данные…' }}
+        <template v-if="startupError">
+          <p role="alert">Не удалось загрузить экран аналитики.</p>
+          <button type="button" class="button" @click="loadAnalytics">Повторить</button>
+        </template>
+        <p v-else role="status">Загружаем данные…</p>
       </main>
     </template>
   </template>
@@ -275,6 +322,37 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', navigate))
 }
 .session-page {
   max-width: 432px;
+}
+:global(#app:has(.registration-page)) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.registration-page {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  padding-block: 24px;
+}
+.registration-page > .order-state {
+  margin-bottom: 0;
+}
+.branch-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.branch-picker select {
+  appearance: auto;
+  min-height: 34px;
+  border: 1px solid var(--control-edge);
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: var(--ink);
+  background: var(--surface);
 }
 .branch-list {
   display: grid;

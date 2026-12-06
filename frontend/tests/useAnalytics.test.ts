@@ -41,6 +41,54 @@ function open(section: AnalyticsSection, overrides: Partial<AnalyticsApi>) {
   return { props, state, scope }
 }
 
+test('сверка открывается без запросов других отчётов и не наследует их ошибки', async () => {
+  const { props, state, scope } = open('reconciliation', {
+    async getOverview() {
+      throw new ApiError(null, 'network')
+    },
+  })
+  expect(state.retry()).toBeUndefined()
+  expect(state.loading.value).toBe(false)
+  props.section = 'overview'
+  await nextTick()
+  await state.retry()
+  expect(state.error.value).toContain('загрузить')
+  props.section = 'reconciliation'
+  await nextTick()
+  expect(state.error.value).toBe('')
+  expect(state.loading.value).toBe(false)
+  scope.stop()
+})
+
+test('продажи и обзор используют один отчёт и обновляются при смене периода', async () => {
+  const requested: (AnalyticsPeriod | undefined)[] = []
+  const { props, state, scope } = open('sales', {
+    async getOverview(_, period) {
+      requested.push(period)
+      const empty = { covered_days: 0, total_units: null, buckets: [] }
+      return {
+        ...products(period),
+        financials: null,
+        actual: empty,
+        forecast: empty,
+        leaders: { sold: [], revenue: [], profit: [] },
+      }
+    },
+  })
+  expect(state.loading.value).toBe(true)
+  await state.retry()
+  expect(state.overview.value?.period).toEqual(week)
+  props.section = 'overview'
+  await nextTick()
+  expect(requested).toEqual([undefined])
+  await state.setPeriod(day)
+  props.section = 'sales'
+  await nextTick()
+  expect(state.overview.value?.period).toEqual(day)
+  expect(requested).toEqual([undefined, day])
+  scope.stop()
+})
+
 test('явный период защищён от позднего ответа по умолчанию и повторных запросов', async () => {
   let finish!: (response: AnalyticsProducts) => void
   const requested: (AnalyticsPeriod | undefined)[] = []
@@ -92,6 +140,25 @@ test('ошибка каталога внутри обзора устраняет
   await nextTick()
   expect(state.productsError.value).toBe('')
   expect(calls).toBe(2)
+  scope.stop()
+})
+
+test('отсутствующий товар оставляет каталог доступным', async () => {
+  const { state, scope } = open('analytics', {
+    async getProducts() {
+      return products()
+    },
+    async getProduct() {
+      throw new ApiError(404, 'sku_not_found')
+    },
+  })
+  await state.loadProducts()
+  const catalog = state.products.value
+  await state.loadDetail('missing')
+  expect(state.detailError.value).toBe('Товар не найден.')
+  expect(state.error.value).toBe('')
+  state.clearDetail()
+  expect(state.products.value).toBe(catalog)
   scope.stop()
 })
 

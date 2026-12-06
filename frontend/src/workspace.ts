@@ -1,0 +1,65 @@
+import type { AnalyticsSection } from './analytics/useAnalytics'
+import type { SessionInfo } from './api/session'
+
+export type WorkspaceSection = AnalyticsSection | 'order' | 'registration'
+
+export function canViewAnalytics(session?: SessionInfo) {
+  return !!session?.username && (session.role === 'manager' || session.role === 'administrator')
+}
+
+export function workspaceSection(hash: string): WorkspaceSection {
+  const section = hash.slice(1)
+  if (section === 'registration') return section
+  return section === 'overview' ||
+    section === 'sales' ||
+    section === 'analytics' ||
+    section === 'recommendations' ||
+    section === 'reconciliation'
+    ? section
+    : 'order'
+}
+
+export function workspaceLocation(href: string, previous?: SessionInfo, next?: SessionInfo) {
+  const url = new URL(href)
+  if (previous?.username && (previous.username !== next?.username || previous.role !== next.role)) {
+    url.searchParams.delete('order')
+    url.searchParams.delete('branch')
+  }
+  if (next?.username) {
+    const section = workspaceSection(url.hash)
+    if (
+      next.role === 'administrator' &&
+      !url.hash &&
+      !url.searchParams.has('branch') &&
+      !url.searchParams.has('order')
+    ) {
+      url.hash = 'registration'
+    } else if (
+      section !== 'order' &&
+      (!canViewAnalytics(next) || (section === 'registration' && next.role !== 'administrator'))
+    ) {
+      url.hash = 'order'
+    }
+  }
+  return url
+}
+
+export function workspaceContext(
+  session: SessionInfo | undefined,
+  branchId: string,
+  orderId?: string,
+  section: WorkspaceSection = 'order',
+) {
+  if (!session || !canViewAnalytics(session) || section === 'registration') {
+    return { branchId: '', orderId: undefined }
+  }
+  const branches = session.branches
+  const selected = branchId || (branches.length === 1 ? branches[0].branch_id : '')
+  if (
+    (session.role === 'administrator' || section !== 'order') &&
+    !branches.some((branch) => branch.branch_id === selected)
+  ) {
+    return { branchId: '', orderId: undefined }
+  }
+  return { branchId: selected, orderId }
+}

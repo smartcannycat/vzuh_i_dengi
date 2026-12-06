@@ -8,6 +8,7 @@ import AnalyticsDialogs from './components/AnalyticsDialogs.vue'
 import AnalyticsFeedback from './components/AnalyticsFeedback.vue'
 import AnalyticsHeader from './components/AnalyticsHeader.vue'
 import PointOverview from './components/PointOverview.vue'
+import PointSales from './components/PointSales.vue'
 import ProductTable from './components/ProductTable.vue'
 import RecommendationReport from './components/RecommendationReport.vue'
 import ReconciliationReport from './components/ReconciliationReport.vue'
@@ -16,10 +17,14 @@ import './analytics.css'
 const props = defineProps<{
   api: AnalyticsApi
   branchId: string
+  branchLabel?: string
   section: AnalyticsSection
   revision?: number
 }>()
-const emit = defineEmits<{ context: [value: { name: string; demo: boolean }] }>()
+const emit = defineEmits<{
+  context: [value: { name: string; demo: boolean }]
+  navigate: [section: AnalyticsSection]
+}>()
 const {
   period,
   overview,
@@ -86,12 +91,14 @@ onDeactivated(closeDialog)
 </script>
 
 <template>
-  <main id="main" class="frame" tabindex="-1">
+  <main id="main" class="frame analytics-page" tabindex="-1">
     <AnalyticsHeader
       :section="section"
-      :period="period"
-      :branch-name="branchName"
+      :period="section === 'reconciliation' ? undefined : period"
+      :branch-name="branchName || branchLabel || ''"
+      :demo="context?.data_mode === 'demo'"
       @period="setPeriod"
+      @navigate="emit('navigate', $event)"
     />
     <div
       v-if="section === 'recommendations' && hasRecommendationScopes"
@@ -113,6 +120,13 @@ onDeactivated(closeDialog)
       <h2>Укажите филиал</h2>
       <p>Откройте ссылку аналитики с идентификатором филиала в параметре <code>branch</code>.</p>
     </section>
+    <ReconciliationReport
+      v-else-if="section === 'reconciliation'"
+      :key="`${branchId}/${revision ?? 0}`"
+      :branch-id="branchId"
+      :period="period"
+      class="panel chart-panel"
+    />
     <AnalyticsFeedback
       v-else-if="loading || error"
       class="panel"
@@ -128,6 +142,7 @@ onDeactivated(closeDialog)
       @spoilage="dialog = { kind: 'spoilage' }"
       @product="(sku, name) => openProduct(sku, name, 'revenue_rub')"
     />
+    <PointSales v-else-if="section === 'sales' && overview" :report="overview" detailed />
     <ProductTable
       v-else-if="section === 'analytics' && products"
       v-model:query="productQuery"
@@ -142,12 +157,6 @@ onDeactivated(closeDialog)
       :more-error="moreError"
       @more="loadMore"
     />
-    <section
-      v-if="section === 'overview' && branchId && api.getDeliveries"
-      class="panel chart-panel"
-    >
-      <ReconciliationReport :key="branchId" :branch-id="branchId" :period="period" />
-    </section>
     <AnalyticsDialogs
       v-if="dialog"
       :view="dialog"

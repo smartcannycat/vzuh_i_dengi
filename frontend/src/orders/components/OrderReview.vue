@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { date, itemCount, money, number } from '../format'
-import { summarizeWarnings } from '../reviewWarnings'
-import { reasonLabels, type OrderOption, type OrderPlan, type ReasonKind } from '../types'
-import OrderModal from './OrderModal.vue'
-import OrderIcon from './OrderIcon.vue'
+import { date, number } from '../format'
+import type { ConfirmReasons, OrderOption, OrderPlan } from '../types'
+import { workshopName } from '../workshops'
+import OrderDraftReview from './OrderDraftReview.vue'
+import OrderSubmissionStatus from './OrderSubmissionStatus.vue'
+import AppDialog from '../../ui/AppDialog.vue'
+import AppIcon from '../../ui/AppIcon.vue'
 import ReconciliationReport from '../../analytics/components/ReconciliationReport.vue'
 
 const props = defineProps<{
@@ -16,14 +18,11 @@ const props = defineProps<{
   checkingConfirmation: boolean
   canViewAnalytics: boolean
 }>()
-const reasons = defineModel<Partial<Record<ReasonKind, string>>>('reasons', { required: true })
+const reasons = defineModel<ConfirmReasons>('reasons', { required: true })
 const emit = defineEmits<{ close: []; confirm: []; refresh: []; download: [] }>()
 
 const order = computed(() => props.plan.order)
 const confirmed = computed(() => order.value.status === 'confirmed')
-const warnings = computed(() =>
-  summarizeWarnings(order.value.warnings, order.value.previousWarnings, order.value.lines),
-)
 const lines = computed(() =>
   order.value.lines.filter(
     ({ sku }) => Object.hasOwn(order.value.quantities, sku) && order.value.quantities[sku] > 0,
@@ -51,32 +50,6 @@ const groups = computed(() => {
 const incompleteReason = computed(() =>
   order.value.reasonKinds.some((kind) => !reasons.value[kind]?.trim()),
 )
-const unknownRiskReason = computed({
-  get: () => reasons.value.risk_unknown ?? '',
-  set: (reason) => {
-    reasons.value.risk_unknown = reason
-  },
-})
-const unknownRiskReasons = [
-  'Проверили остатки вручную',
-  'Заказываем к акции или событию',
-  'У блюда пока нет истории наличия',
-]
-const statusText: Record<string, string> = {
-  queued: 'В очереди',
-  sending: 'Отправляется',
-  registered: 'Зарегистрирована',
-  failed: 'Ошибка отправки',
-  unknown: 'Результат неизвестен',
-}
-function documentHref(reference: string | null) {
-  if (reference === null || !/^(https?:\/\/|\/(?![\\/]))/i.test(reference)) return null
-  return reference
-}
-const statusLabel = (value: string) =>
-  Object.hasOwn(statusText, value) ? statusText[value] : value
-const workshopName = (id: string | null) =>
-  id ? (Object.hasOwn(props.plan.workshops, id) ? props.plan.workshops[id] : id) : 'Цех неизвестен'
 const optionQuantity = (sku: string) =>
   props.option && Object.hasOwn(props.option.quantities, sku) ? props.option.quantities[sku] : null
 const context = computed(
@@ -89,7 +62,7 @@ const context = computed(
 </script>
 
 <template>
-  <OrderModal
+  <AppDialog
     id="order-dialog"
     :title="confirmed ? 'Заявка подтверждена' : 'Проверка заявки'"
     :subtitle="context"
@@ -119,8 +92,8 @@ const context = computed(
       <h3>По отправителям</h3>
       <details v-for="group in groups" :key="group.id ?? ''" class="supply-shipment">
         <summary>
-          <span>{{ workshopName(group.id) }}</span>
-          <span>{{ number(group.total) }} шт. <OrderIcon name="chevron-down" :size="14" /></span>
+          <span>{{ workshopName(plan.workshops, group.id) }}</span>
+          <span>{{ number(group.total) }} шт. <AppIcon name="chevron-down" :size="14" /></span>
         </summary>
         <ul class="supply-review-lines">
           <li v-for="line in group.items" :key="line.sku">
@@ -142,142 +115,24 @@ const context = computed(
         </li>
       </ul>
     </section>
-    <section v-if="!confirmed && order.metrics" class="supply-review-section">
-      <h3>Оценка заказа</h3>
-      <dl class="supply-review-lines review-evaluation">
-        <div>
-          <dt>Финансовый результат</dt>
-          <dd>
-            <template v-if="order.previousMetrics"
-              >{{ money(order.previousMetrics.margin, 2) }} →
-            </template>
-            {{ money(order.metrics.margin, 2) }}
-          </dd>
-        </div>
-        <div>
-          <dt>Выручка</dt>
-          <dd>
-            <template v-if="order.previousMetrics"
-              >{{ money(order.previousMetrics.revenue, 2) }} →
-            </template>
-            {{ money(order.metrics.revenue, 2) }}
-          </dd>
-        </div>
-        <div>
-          <dt>Стоимость списаний</dt>
-          <dd>
-            <template v-if="order.previousMetrics"
-              >{{ money(order.previousMetrics.wasteCost, 2) }} →
-            </template>
-            {{ money(order.metrics.wasteCost, 2) }}
-          </dd>
-        </div>
-      </dl>
-    </section>
-    <section v-if="!confirmed && warnings.length" class="supply-review-section">
-      <h3>Предупреждения</h3>
-      <p v-if="order.previousWarnings !== null" class="muted">До правки → сейчас</p>
-      <template v-for="warning in warnings" :key="warning.label">
-        <details v-if="warning.items.length" class="supply-shipment">
-          <summary>
-            <span>{{ warning.label }}</span>
-            <span>
-              <span>
-                <template v-if="order.previousWarnings !== null"
-                  >{{ number(warning.before) }} →
-                </template>
-                {{ warning.bySku ? itemCount(warning.current) : number(warning.current) }}
-              </span>
-              <OrderIcon name="chevron-down" :size="14" />
-            </span>
-          </summary>
-          <ul class="supply-review-lines">
-            <li v-for="item in warning.items" :key="item.key">
-              <span>{{ item.label }}</span>
-              <span class="muted">
-                <template v-if="order.previousWarnings !== null">
-                  {{ item.current ? (item.before ? 'Остаётся' : 'Появилось') : 'Снято' }}
-                </template>
-              </span>
-            </li>
-          </ul>
-        </details>
-        <p v-else>
-          {{ warning.label }}
-          <template v-if="!warning.current"> · Снято</template>
-        </p>
-      </template>
-    </section>
-    <section v-if="confirmed" class="supply-review-section">
-      <h3>Статусы отправки</h3>
-      <ul v-if="order.submissions.length" class="supply-review-lines">
-        <li v-for="submission in order.submissions" :key="submission.id">
-          <span>{{ workshopName(submission.workshopId) }}</span>
-          <span
-            :class="{ critical: submission.status === 'failed' || submission.status === 'unknown' }"
-          >
-            {{ statusLabel(submission.status) }}
-            <template v-if="documentHref(submission.documentRef)">
-              ·
-              <a
-                :href="documentHref(submission.documentRef)!"
-                target="_blank"
-                rel="noopener noreferrer"
-                >{{ submission.documentNumber || 'Открыть документ' }}</a
-              >
-            </template>
-            <template v-else-if="submission.documentNumber || submission.documentRef">
-              · {{ submission.documentNumber || submission.documentRef }}
-            </template>
-            <template v-if="submission.errorCode"> · {{ submission.errorCode }}</template>
-          </span>
-        </li>
-      </ul>
-      <p v-else class="muted">Нет данных об отправке.</p>
-    </section>
-    <ReconciliationReport
-      v-if="confirmed && canViewAnalytics"
-      :key="`${order.id}/${order.version}`"
-      :branch-id="plan.branchId"
-      :order="order"
-      :workshops="plan.workshops"
-    />
-    <p
-      v-if="
-        !confirmed &&
-        !order.previousMetrics &&
-        plan.recommendationReason !== 'unknown_popular_risk' &&
-        order.explanation
-      "
-      class="muted"
-    >
-      {{ order.explanation }}
-    </p>
-    <label v-for="kind in !confirmed ? order.reasonKinds : []" :key="kind" class="review-reason">
-      {{ reasonLabels[kind] }}
-      <select
-        v-if="kind === 'risk_unknown'"
-        v-model="unknownRiskReason"
-        :disabled="busy || checkingConfirmation"
-        required
-      >
-        <option value="" disabled>Выберите причину</option>
-        <option v-for="reason in unknownRiskReasons" :key="reason" :value="reason">
-          {{ reason }}
-        </option>
-      </select>
-      <textarea
-        v-else
-        v-model="reasons[kind]"
-        rows="2"
-        maxlength="2000"
-        :disabled="busy || checkingConfirmation"
-        required
+    <template v-if="confirmed">
+      <OrderSubmissionStatus :submissions="order.submissions" :workshops="plan.workshops" />
+      <ReconciliationReport
+        v-if="canViewAnalytics"
+        :key="`${order.id}/${order.version}`"
+        :branch-id="plan.branchId"
+        :order="order"
+        :workshops="plan.workshops"
       />
-    </label>
-    <p v-if="checkingConfirmation" class="supply-delivery-note critical" role="status">
-      Ответ о подтверждении не получен. Проверьте статус заявки.
-    </p>
+    </template>
+    <OrderDraftReview
+      v-else
+      v-model:reasons="reasons"
+      :order="order"
+      :recommendation-reason="plan.recommendationReason"
+      :busy="busy"
+      :checking-confirmation="checkingConfirmation"
+    />
     <p v-if="error" class="supply-delivery-note critical" role="alert">{{ error }}</p>
     <template #actions>
       <template v-if="confirmed">
@@ -290,7 +145,7 @@ const context = computed(
           :disabled="busy || !plan.snapshotAvailable"
           @click="emit('download')"
         >
-          <OrderIcon name="download" /> Скачать CSV
+          <AppIcon name="download" /> Скачать CSV
         </button>
       </template>
       <button
@@ -317,5 +172,5 @@ const context = computed(
         </button>
       </template>
     </template>
-  </OrderModal>
+  </AppDialog>
 </template>

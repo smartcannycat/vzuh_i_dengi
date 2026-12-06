@@ -11,13 +11,19 @@ import type {
   RecommendationScope,
 } from './types'
 
-export type AnalyticsSection = 'overview' | 'analytics' | 'recommendations'
+export type AnalyticsSection =
+  | 'overview'
+  | 'sales'
+  | 'analytics'
+  | 'recommendations'
+  | 'reconciliation'
 
 function errorMessage(cause: ApiError) {
   if (cause.code === 'invalid_response') return 'API вернул неполные или некорректные данные.'
   if (cause.status === 401 || cause.status === 403) return 'Нет доступа к аналитике филиала.'
   if (cause.code === 'branch_not_found') return 'Филиал не найден.'
-  if (cause.code === 'product_not_found') return 'Товар не найден.'
+  if (cause.code === 'sku_not_found' || cause.code === 'product_not_found')
+    return 'Товар не найден.'
   if (cause.status === 422) return 'Проверьте выбранный период.'
   if (cause.status === 404) return 'Аналитика недоступна. Проверьте подключение API.'
   return 'Не удалось загрузить данные. Попробуйте ещё раз.'
@@ -83,9 +89,9 @@ export function useAnalytics(props: {
   const detailCache = new Map<string, AnalyticsProductDetail>()
   let selectedSku: string | undefined
   const sectionState = computed(() => {
+    if (props.section === 'overview' || props.section === 'sales') return overview
     if (props.section === 'analytics') return products
     if (props.section === 'recommendations') return recommendations
-    return overview
   })
 
   let selectionVersion = 0
@@ -114,9 +120,10 @@ export function useAnalytics(props: {
   function loadSection() {
     if (!props.branchId) return
     if (props.section === 'analytics') return loadProducts()
-    if (props.section === 'overview') {
+    if (props.section === 'overview' || props.section === 'sales') {
       return overview.load(() => forPeriod((dates) => props.api.getOverview(props.branchId, dates)))
     }
+    if (props.section !== 'recommendations') return
     return recommendations.load(
       () =>
         forPeriod((dates) =>
@@ -227,8 +234,8 @@ export function useAnalytics(props: {
     products: products.data,
     recommendations: recommendations.data,
     detail: detail.data,
-    loading: computed(() => sectionState.value.loading.value),
-    error: computed(() => sectionState.value.error.value),
+    loading: computed(() => sectionState.value?.loading.value ?? false),
+    error: computed(() => sectionState.value?.error.value ?? ''),
     productsLoading: products.loading,
     productsError: products.error,
     detailLoading: detail.loading,

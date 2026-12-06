@@ -2,29 +2,30 @@
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import type { login, SessionInfo } from '../api/session'
 import { createHttpOrders } from './httpOrders'
-import { date, quantityInput } from './format'
 import { downloadOrder } from './exportOrder'
 import { useSupplyOrder } from './useSupplyOrder'
-import type { ComparisonPeriod, Quantities } from './types'
+import { useOrderStatusPolling } from './useOrderStatusPolling'
+import type { ComparisonPeriod } from './types'
 import ForecastOptions from './components/ForecastOptions.vue'
 import OrderItems from './components/OrderItems.vue'
 import DemandFactors from './components/DemandFactors.vue'
 import OrderDates from './components/OrderDates.vue'
 import OrderReview from './components/OrderReview.vue'
-import OrderModal from './components/OrderModal.vue'
-import OrderIcon from './components/OrderIcon.vue'
+import AppDialog from '../ui/AppDialog.vue'
+import AppIcon from '../ui/AppIcon.vue'
 import ManagerLogin from './components/ManagerLogin.vue'
 
 const props = defineProps<{
   branchId: string
   canViewAnalytics: boolean
   orderId?: string
+  readOnly?: boolean
   authenticate: typeof login
   username?: string | null
   signingOut?: boolean
 }>()
 const emit = defineEmits<{
-  context: [branchId: string, demo: boolean]
+  context: [branchId: string, orderId: string, demo: boolean]
   confirmed: []
 }>()
 const api = createHttpOrders()
@@ -41,10 +42,13 @@ const {
   pendingNames,
   hasPending,
   invalidSkus,
+  invalidStockSkus,
+  liveQuantities,
   conflict,
   error,
   notice,
   busy,
+  locked,
   checked,
   reasons,
   review,
@@ -62,24 +66,16 @@ const {
   confirm,
   refreshOrder,
   pollStatuses,
-} = useSupplyOrder(api, props.branchId, props.orderId)
+} = useSupplyOrder(api, props.branchId, props.orderId, props.readOnly)
 
 const isDemoData = computed(() => plan.value?.dataMode === 'demo')
+const canEdit = computed(() => !props.readOnly && plan.value?.canEdit !== false)
 const periodDays = ref<ComparisonPeriod['days']>(7)
 const requested = ref<{ kind: 'option' | 'order'; value: string } | null>(null)
-const locked = computed(() => busy.value || !!conflict.value || checkingConfirmation.value)
+let deferredDate: string | undefined
 const period = computed(() =>
   plan.value?.comparisonPeriods.find(({ days }) => days === periodDays.value),
 )
-const liveQuantities = computed<Quantities>(() => {
-  const saved = order.value?.quantities ?? {}
-  if (order.value?.status !== 'draft') return saved
-  const quantities = Object.entries(pending.value).flatMap(([sku, raw]) => {
-    const amount = quantityInput(raw)
-    return amount === null ? [] : [[sku, amount]]
-  })
-  return { ...saved, ...Object.fromEntries(quantities) }
-})
 const items = useTemplateRef('items')
 const reviewButton = useTemplateRef('reviewButton')
 const conflictTitle = useTemplateRef('conflictTitle')
@@ -87,6 +83,9 @@ const conflictTitle = useTemplateRef('conflictTitle')
 async function tryOpenReview() {
   await openReview()
   if (invalidSkus.value.length) await items.value?.focusInvalid(invalidSkus.value[0])
+  else if (invalidStockSkus.value.length) {
+    await items.value?.focusInvalid(invalidStockSkus.value[0], 'stock')
+  }
 }
 
 function closeReview() {
@@ -102,42 +101,37 @@ function restoreSession(session: SessionInfo) {
 
 watch(plan, (next, previous) => {
   if (!next) return
-  emit('context', next.branchId, isDemoData.value)
+  if (
+    !previous ||
+    next.branchId !== previous.branchId ||
+    next.order.id !== previous.order.id ||
+    next.dataMode !== previous.dataMode
+  ) {
+    emit('context', next.branchId, next.order.id, isDemoData.value)
+  }
   if (next.order.status === 'confirmed' && previous?.order.status === 'draft') emit('confirmed')
-  const url = new URL(location.href)
-  url.searchParams.set('order', next.order.id)
-  if (next.branchId) url.searchParams.set('branch', next.branchId)
-  if (url.href !== location.href) history.replaceState(history.state, '', url)
 })
 
-watch(
+useOrderStatusPolling(
   () =>
     !accessIssue.value &&
     order.value?.status === 'confirmed' &&
     order.value.submissions.some(
       ({ status }) => status === 'queued' || status === 'sending' || status === 'unknown',
     ),
-  (active, _, onCleanup) => {
-    if (!active) return
-    let timer: ReturnType<typeof setTimeout>
-    let stopped = false
-    const schedule = () => {
-      timer = setTimeout(async () => {
-        if ((await pollStatuses()) && !stopped) schedule()
-      }, 5000)
-    }
-    schedule()
-    onCleanup(() => {
-      stopped = true
-      clearTimeout(timer)
-    })
-  },
+  pollStatuses,
 )
 
 watch(
   conflict,
-  (current) => {
-    if (current) conflictTitle.value?.focus()
+  async (current) => {
+    if (!current) return
+    if (requested.value?.kind === 'order') {
+      deferredDate = requested.value.value
+      requested.value = null
+      await nextTick()
+    }
+    conflictTitle.value?.focus()
   },
   { flush: 'post' },
 )
@@ -159,16 +153,42 @@ function changeOption(id: string) {
 
 function changeOrder(id: string) {
   if (order.value?.id === id) return
+  if (conflict.value) {
+    deferredDate = id
+    return
+  }
   if (hasPending.value) requested.value = { kind: 'order', value: id }
   else void load(id)
 }
 
+watch(
+  () => props.orderId,
+  (id) => {
+    if (id && order.value) changeOrder(id)
+  },
+)
+
+function cancelChange() {
+  requested.value = null
+  if (plan.value) emit('context', plan.value.branchId, plan.value.order.id, isDemoData.value)
+}
+
 async function applyChange(save = false) {
   const change = requested.value
+  if (!change || busy.value) return
   if (save && !(await saveBeforeNavigation())) return
+  if (requested.value !== change) return
   requested.value = null
-  if (change?.kind === 'option') void switchOption(change.value)
-  if (change?.kind === 'order') void load(change.value)
+  if (change.kind === 'option') void switchOption(change.value)
+  else void load(change.value)
+}
+
+function resolveChange(resolve: () => void) {
+  resolve()
+  if (!conflict.value && deferredDate) {
+    requested.value = { kind: 'order', value: deferredDate }
+    deferredDate = undefined
+  }
 }
 </script>
 
@@ -185,21 +205,17 @@ async function applyChange(save = false) {
         </div>
         <div v-if="plan && !accessIssue" class="order-context">
           <span class="point"
-            ><span data-icon="store"><OrderIcon name="store" /></span
+            ><span data-icon="store"><AppIcon name="store" /></span
             ><span id="point">{{ plan.branchName }}</span></span
           >
           <span class="context-divider" aria-hidden="true"></span>
-          <div class="date-control">
-            <span data-icon="calendar"><OrderIcon name="calendar" /></span>
-            <time class="fixed-date" :datetime="plan.deliveryDate"
-              >{{ date(plan.deliveryDate)
-              }}{{ plan.deliveryTime ? ' · к ' + plan.deliveryTime : '' }}</time
-            >
-          </div>
           <OrderDates
-            v-if="plan.canEdit !== undefined && api.getOrderDates"
+            v-if="api.getOrderDates"
+            :key="plan.branchId"
             :branch-id="plan.branchId"
             :order-id="plan.order.id"
+            :delivery-date="plan.deliveryDate"
+            :delivery-time="plan.deliveryTime"
             :read="api.getOrderDates"
             :disabled="locked"
             @select="changeOrder"
@@ -208,20 +224,18 @@ async function applyChange(save = false) {
       </div>
       <div v-if="order && !accessIssue" class="overview-actions">
         <button
+          v-if="!readOnly || order.status === 'confirmed'"
           id="review"
           ref="reviewButton"
           type="button"
           class="button primary"
-          :disabled="
-            locked ||
-            (order.status === 'draft' && (!plan?.snapshotAvailable || plan.canEdit === false))
-          "
+          :disabled="locked || (order.status === 'draft' && (!plan?.snapshotAvailable || !canEdit))"
           @click="tryOpenReview"
         >
           {{
             busy ? 'Подождите…' : order.status === 'confirmed' ? 'Открыть итог' : 'Проверить заявку'
           }}
-          <OrderIcon name="arrow-right" />
+          <AppIcon name="arrow-right" />
         </button>
         <p v-if="error && !review" id="feedback" class="feedback critical" role="alert">
           {{ error }}
@@ -314,7 +328,7 @@ async function applyChange(save = false) {
             type="button"
             class="button"
             :disabled="busy"
-            @click="keepChanges"
+            @click="resolveChange(keepChanges)"
           >
             {{ hasPending ? 'Оставить мой ввод' : 'Продолжить проверку' }}
           </button>
@@ -323,7 +337,7 @@ async function applyChange(save = false) {
             type="button"
             class="button"
             :disabled="busy"
-            @click="discardConflict"
+            @click="resolveChange(discardConflict)"
           >
             {{ hasPending ? 'Отбросить мой ввод' : 'Закрыть сообщение' }}
           </button>
@@ -353,7 +367,7 @@ async function applyChange(save = false) {
         :plan="plan"
         :quantities="liveQuantities"
         :period="period"
-        :locked="locked || plan.canEdit === false || order.status === 'confirmed'"
+        :locked="locked || !canEdit || order.status === 'confirmed'"
         @select="changeOption"
         @workshop="items?.filterWorkshop($event)"
       />
@@ -369,9 +383,10 @@ async function applyChange(save = false) {
           :pending="plan.snapshotAvailable ? pending : {}"
           :pending-stock="pendingStock"
           :invalid-skus="invalidSkus"
+          :invalid-stock-skus="invalidStockSkus"
           :recommendations="recommended?.quantities"
           :option-quantities="selected?.quantities"
-          :locked="locked || plan.canEdit === false || !selected"
+          :locked="locked || !canEdit || !selected"
           @quantity="setQuantity"
           @stock="setStock"
           @recalculate="recalculateStock"
@@ -381,9 +396,9 @@ async function applyChange(save = false) {
           :key="order.id"
           :conflict="!!conflict"
           :plan="plan"
-          :disabled="locked || plan.canEdit === false || order.status === 'confirmed'"
+          :disabled="locked || !canEdit || order.status === 'confirmed'"
           :error="error"
-          :add-factor="plan.canEdit === true ? addDemandFactor : undefined"
+          :add-factor="!readOnly && plan.canEdit === true ? addDemandFactor : undefined"
         />
       </div>
       <OrderReview
@@ -403,13 +418,14 @@ async function applyChange(save = false) {
       />
     </template>
 
-    <OrderModal
+    <AppDialog
       v-if="requested"
       id="change-dialog"
       :title="requested.kind === 'option' ? 'Сменить вариант прогноза?' : 'Открыть другую дату?'"
-      @close="requested = null"
+      :busy="busy"
+      @close="cancelChange"
     >
-      <p>
+      <p v-if="requested.kind === 'option' || hasPending">
         {{
           requested.kind === 'option'
             ? 'Ручные правки сбросятся. Будут использованы исходные порции нового варианта.'
@@ -417,12 +433,18 @@ async function applyChange(save = false) {
         }}
       </p>
       <template #actions>
-        <button type="button" class="button" @click="requested = null">Отмена</button>
-        <button type="button" class="button" :disabled="busy" @click="applyChange()">
-          {{ requested.kind === 'option' ? 'Сменить вариант' : 'Отбросить и открыть' }}
+        <button type="button" class="button" :disabled="busy" @click="cancelChange">Отмена</button>
+        <button type="button" class="button" :disabled="locked" @click="applyChange()">
+          {{
+            requested.kind === 'option'
+              ? 'Сменить вариант'
+              : hasPending
+                ? 'Отбросить и открыть'
+                : 'Открыть'
+          }}
         </button>
         <button
-          v-if="requested.kind !== 'option'"
+          v-if="requested.kind === 'order' && hasPending"
           type="button"
           class="button primary"
           :disabled="locked"
@@ -432,6 +454,6 @@ async function applyChange(save = false) {
         </button>
       </template>
       <p v-if="error" class="critical" role="alert">{{ error }}</p>
-    </OrderModal>
+    </AppDialog>
   </main>
 </template>

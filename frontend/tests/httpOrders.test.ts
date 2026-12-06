@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { createHttp } from '../src/api/http'
-import { getSession, login, logout, sessionLocation } from '../src/api/session'
+import { getSession, login, logout } from '../src/api/session'
 import type { components } from '../src/api/manager-v1'
 import type {
   OrderScreenPatchResponse,
@@ -168,6 +168,7 @@ const edited: OrderScreenPatchResponse = {
     requires_reason: true,
   },
   before: assessment,
+  before_items: {},
   last_edit: { before_version: 4, before_assessment: assessment, before_warnings: ['До правки'] },
 }
 const confirmed: OrderScreenResponse['order'] = {
@@ -733,20 +734,6 @@ test('после входа по постоянной ссылке открыв�
     '/api/v1/session/logout',
     '/api/v1/session',
   ])
-})
-
-test('первая авторизация сохраняет ссылку, смена менеджера очищает предыдущую заявку', () => {
-  const link = 'http://localhost/?branch=first&order=123&lang=ru#overview'
-  const guest = { username: null, role: null, branches: [] }
-  const first = { username: 'first', role: 'manager' as const, branches: [] }
-  const second = { username: 'second', role: 'manager' as const, branches: [] }
-  expect(sessionLocation(link, undefined, first).href).toBe(link)
-  expect(sessionLocation(link, guest, first).href).toBe(link)
-  expect(sessionLocation(link, first, first).href).toBe(link)
-  const afterLogout = sessionLocation(link, first, guest).href
-  expect(afterLogout).toBe('http://localhost/?lang=ru#overview')
-  expect(sessionLocation(afterLogout, guest, second).href).toBe(afterLogout)
-  expect(sessionLocation(link, first, second).href).toBe(afterLogout)
 })
 
 test('сессия сохраняет роль администратора и отклоняет неизвестную роль', async () => {

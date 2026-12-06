@@ -1,16 +1,16 @@
 body.order-overview:has(#order) { min-width: 1000px; }
 body.order-overview:has(#order) #app { display: contents; }
 .demo-label { display: none; }
-.heading-line, .order-context, .point, .date-control { display: flex; align-items: center; }
+.heading-line, .order-context, .point { display: flex; align-items: center; }
 .page-head { padding: 32px 0 24px; }
 .heading-line { gap: 14px; flex-wrap: wrap; }
 .status { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 5px; padding: 2px 7px; color: var(--muted); background: var(--surface); font-size: 13px; }
 .status::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .order-context { flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 14px; color: var(--muted); }
-.point, .date-control { gap: 7px; }
+.point { gap: 7px; }
 .context-divider { height: 14px; width: 1px; background: var(--line); }
-.date-control { padding-block: 4px; }
-.sheet { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.date-control { gap: 7px; padding-block: 4px; }
+.date-control:enabled { color: var(--ink); }
 .sheet-heading, .sheet-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-inline: 24px; }
 .sheet-heading { min-height: 73px; }
 .search-field { display: inline-flex; gap: 8px; align-items: center; padding-inline: 10px; height: 34px; border: 1px solid var(--control-edge); border-radius: 6px; color: var(--muted); }
@@ -44,7 +44,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .product-category, .edited-label { font-size: 13px; color: var(--muted); }
 .stepper { display: inline-grid; grid-template-columns: 26px 38px 26px; align-items: center; border: 1px solid var(--control-edge); border-radius: 6px; }
 .stepper button { height: 30px; display: grid; place-items: center; border-radius: 5px; }
-.stepper button:hover:enabled, .icon-button:hover, .button:not(.primary):hover:enabled { background: var(--canvas); }
+.stepper button:hover:enabled { background: var(--canvas); }
 .stepper input, .stock-input { appearance: textfield; -moz-appearance: textfield; text-align: center; width: 100%; background: var(--surface); font-variant-numeric: tabular-nums; }
 .stepper input { border: 0; padding: 3px 0; font-weight: 550; }
 .stepper input::-webkit-inner-spin-button, .stock-input::-webkit-inner-spin-button { appearance: none; }
@@ -63,11 +63,6 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .stock { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 12px; }
 .stock label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .stock-input { border: 1px solid var(--control-edge); border-radius: 5px; height: 34px; width: 80px; font-size: 15px; color: var(--ink); }
-.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--control-edge); border-radius: 6px; padding: 6px 12px; min-height: 34px; font-weight: 500; font-size: 14px; }
-.button.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
-.button.primary:hover:enabled { background: #373330; }
-.button.primary:disabled { opacity: .5; }
-.feedback { font-size: 13px; margin-top: 8px; }
 .radio-dot { border: 1px solid var(--control-edge); width: 15px; height: 15px; border-radius: 50%; flex: none; display: grid; place-items: center; }
 @media (max-width: 1180px) {
   .sheet-heading, .sheet-toolbar { padding-inline: 16px; }
@@ -183,9 +178,8 @@ button.workshop-total-row:hover > :first-child { text-decoration: underline; tex
 .signal-line small { display: block; font-size: 13px; color: var(--muted); margin-top: 3px; }
 .factor-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .factor-wide { grid-column: 1 / -1; }
-.manager-login { display: grid; gap: 12px; max-width: 320px; }
-.manager-login label, .factor-form label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
-.manager-login input, .factor-form :is(input, select) { width: 100%; min-height: 36px; border: 1px solid var(--control-edge); border-radius: 6px; padding: 6px 8px; color: var(--ink); background: var(--surface); }
+.factor-form label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.factor-form :is(input, select) { width: 100%; min-height: 36px; border: 1px solid var(--control-edge); border-radius: 6px; padding: 6px 8px; color: var(--ink); background: var(--surface); }
 .factor-form select { appearance: auto; }
 @media (max-width: 1180px) {
   .order-overview .workspace { grid-template-columns: minmax(0, 1fr) 294px; gap: 16px; }
@@ -210,7 +204,6 @@ button.workshop-total-row:hover > :first-child { text-decoration: underline; tex
 .order-state { margin-bottom: 20px; }
 .order-state > * + * { margin-top: 8px; }
 .order-state .button + .button { margin-left: 8px; }
-.date-control .fixed-date { color: var(--ink); }
 .basis-tools .category-filter { margin-right: auto; }
 .review-reason { display: grid; gap: 4px; margin-top: 12px; font-size: 13px; color: var(--muted); }
 .review-reason textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--control-edge); border-radius: 6px; font: inherit; color: var(--ink); resize: vertical; }

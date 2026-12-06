@@ -1,3 +1,5 @@
+import type { SubmissionWindows } from './submissionWindows'
+
 export type Quantities = Record<string, number>
 export type ReasonKind = 'risk_above_threshold' | 'risk_unknown'
 export type ConfirmReasons = Partial<Record<ReasonKind, string>>
@@ -98,6 +100,7 @@ export interface OrderPlan {
   deliveryDate: string
   deliveryTime: string | null
   deliveryTimesByWorkshop: Record<string, string | null>
+  submissionWindows?: SubmissionWindows
   timezone: string
   dataMode: 'demo' | 'live' | null
   snapshotAvailable: boolean
@@ -133,17 +136,19 @@ export interface OrderDateList {
   next_cursor: string | null
 }
 
+export type ReadOrderDates = (
+  branchId: string,
+  period?: OrderDateList['period'],
+  cursor?: string,
+) => Promise<OrderDateList>
+
 export interface OrdersApi {
   getPlan(branchId: string): Promise<OrderPlan | null>
   getOrderPlan(orderId: string): Promise<OrderPlan>
   getOrder(orderId: string): Promise<OrderState>
   patchDraft(orderId: string, patch: DraftPatch): Promise<OrderPlan>
   confirm(orderId: string, version: number, reasons?: ConfirmReasons): Promise<OrderState>
-  getOrderDates?(
-    branchId: string,
-    period?: OrderDateList['period'],
-    cursor?: string,
-  ): Promise<OrderDateList>
+  getOrderDates?: ReadOrderDates
   saveDemandFactor?(
     orderId: string,
     version: number,

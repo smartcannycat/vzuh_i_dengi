@@ -1,31 +1,40 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { number } from '../../orders/format'
-import { periodDays, periodLabel } from '../presentation'
+import { periodDays, periodLabel, units } from '../presentation'
+import { salesBar, salesScale, type SalesScale } from '../salesScale'
 import type { AnalyticsPeriod, SalesSeries } from '../types'
 
-const props = defineProps<{ series: SalesSeries; period: AnalyticsPeriod }>()
-const scale = computed(() => {
-  const values = props.series.buckets.map((bucket) => bucket.sold_units ?? 0)
-  const min = Math.min(0, ...values)
-  const max = Math.max(0, ...values)
-  return { min, span: max - min || 1 }
-})
-const zero = computed(() => (-scale.value.min * 100) / scale.value.span + '%')
+const props = withDefaults(
+  defineProps<{
+    series: SalesSeries
+    period: AnalyticsPeriod
+    sharedScale?: SalesScale
+    caption?: string
+    detailed?: boolean
+  }>(),
+  { caption: 'Продажи до вычета возвратов' },
+)
+const scale = computed(
+  () => props.sharedScale ?? salesScale(props.series.buckets.map((bucket) => bucket.sold_units)),
+)
+const zero = computed(() => salesBar(scale.value, 0).offset + '%')
 
 function bar(value: number) {
-  const { min, span } = scale.value
-  return {
-    height: (Math.abs(value) * 100) / span + '%',
-    bottom: ((Math.min(value, 0) - min) * 100) / span + '%',
-  }
+  const { offset, size } = salesBar(scale.value, value)
+  return { height: size + '%', bottom: offset + '%' }
 }
 </script>
 
 <template>
+  <p v-if="caption && series.total_units !== null" class="panel-desc">
+    {{ caption }} · {{ units(series.total_units, 1) }}
+  </p>
   <div class="week-chart period-chart" :style="{ '--period-columns': series.buckets.length }">
     <div v-for="bucket in series.buckets" :key="bucket.from">
-      <span>{{ bucket.sold_units === null ? '—' : number(bucket.sold_units, 1) }}</span>
+      <span :aria-label="bucket.sold_units === null ? 'Нет данных' : undefined">{{
+        bucket.sold_units === null ? '—' : number(bucket.sold_units, 1)
+      }}</span>
       <div class="week-slot" aria-hidden="true">
         <i v-if="bucket.sold_units !== null" :style="bar(bucket.sold_units)"></i>
         <span v-if="scale.min < 0" class="zero-line" :style="{ bottom: zero }"></span>
@@ -35,7 +44,7 @@ function bar(value: number) {
   </div>
   <p class="panel-desc">
     Данные за {{ number(series.covered_days) }} из {{ number(periodDays(period)) }} дн.
-    <template v-if="series.complete_days !== undefined">
+    <template v-if="detailed && series.complete_days !== undefined">
       · Полных {{ number(series.complete_days) }} дн.</template
     >
   </p>
