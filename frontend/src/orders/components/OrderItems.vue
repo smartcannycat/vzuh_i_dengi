@@ -45,11 +45,12 @@ const editedSkus = computed(
   () =>
     new Set(
       lines.value
-        .filter(
-          ({ sku }) =>
-            Object.hasOwn(props.pending, sku) ||
-            Object.hasOwn(props.plan.order.manualQuantities, sku),
-        )
+        .filter(({ sku }) => {
+          if (!Object.hasOwn(props.pending, sku))
+            return Object.hasOwn(props.plan.order.manualQuantities, sku)
+          const quantity = quantityInput(props.pending[sku])
+          return quantity === null || quantity !== portions(props.optionQuantities, sku)
+        })
         .map(({ sku }) => sku),
     ),
 )
