@@ -437,7 +437,7 @@ onMounted(() => {
 }
 .hero-layout {
   display: grid;
-  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
   align-items: center;
   gap: clamp(24px, 4vw, 48px);
 }
@@ -449,10 +449,10 @@ onMounted(() => {
 }
 .hero-copy h1 {
   margin-top: 12px;
-  max-width: 12ch;
-  font-size: clamp(38px, 5vw, 62px);
+  max-width: 16ch;
+  font-size: clamp(34px, 4.1vw, 54px);
   font-weight: 500;
-  line-height: 1.02;
+  line-height: 1.04;
   color: var(--ink);
   text-wrap: balance;
 }
@@ -462,7 +462,7 @@ onMounted(() => {
 }
 .hero-description {
   margin-block: 16px 24px;
-  max-width: 40ch;
+  max-width: 44ch;
   color: var(--muted);
   font-size: 16px;
   line-height: 1.5;
