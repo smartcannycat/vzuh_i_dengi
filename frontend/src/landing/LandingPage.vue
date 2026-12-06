@@ -478,8 +478,8 @@ onMounted(() => {
 /* Tablet Hardware Mockup */
 .tablet-mock {
   position: relative;
-  padding: 15px;
-  border-radius: 28px;
+  padding: 8px;
+  border-radius: 20px;
   background: #141416;
   box-shadow:
     0 24px 48px -12px rgba(0, 0, 0, 0.2),
@@ -489,10 +489,10 @@ onMounted(() => {
 }
 .tablet-camera {
   position: absolute;
-  top: 5px;
+  top: 2px;
   left: 50%;
-  width: 6px;
-  height: 6px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background: #27272a;
   box-shadow:
@@ -501,7 +501,7 @@ onMounted(() => {
   transform: translateX(-50%);
 }
 .tablet-screen {
-  border-radius: 15px;
+  border-radius: 13px;
   background: #ffffff;
   overflow: hidden;
 }
@@ -729,16 +729,16 @@ onMounted(() => {
     grid-template-columns: 1fr;
   }
   .tablet-mock {
-    padding: 10px;
-    border-radius: 20px;
+    padding: 6px;
+    border-radius: 16px;
   }
   .tablet-camera {
-    top: 3px;
-    width: 5px;
-    height: 5px;
+    top: 1.5px;
+    width: 3.5px;
+    height: 3.5px;
   }
   .tablet-screen {
-    border-radius: 11px;
+    border-radius: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
