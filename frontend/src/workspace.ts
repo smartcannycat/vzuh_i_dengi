@@ -52,6 +52,10 @@ export function workspaceLocation(href: string, previous?: SessionInfo, next?: S
     } else if (section !== 'order' && next.role !== 'administrator') {
       url.hash = 'order'
     }
+    if (!url.searchParams.get('branch')?.trim() && !url.searchParams.get('order')) {
+      const { branchId } = workspaceContext(next, '', undefined, workspaceSection(url.hash))
+      if (branchId) url.searchParams.set('branch', branchId)
+    }
   }
   return url
 }
@@ -67,7 +71,9 @@ export function workspaceContext(
     return { branchId: '', orderId: undefined }
   }
   const branches = workspaceBranches(session, section)
-  const selected = branchId || (branches.length === 1 ? branches[0].branch_id : '')
+  const defaultBranch =
+    section !== 'order' || !orderId || branches.length === 1 ? branches[0]?.branch_id : undefined
+  const selected = branchId || defaultBranch || ''
   if (
     (session.role === 'administrator' || section !== 'order') &&
     !branches.some((branch) => branch.branch_id === selected)

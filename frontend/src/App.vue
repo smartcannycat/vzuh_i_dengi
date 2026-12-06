@@ -30,17 +30,8 @@ const signingIn = ref(false)
 const signingOut = ref(false)
 const logoutError = ref('')
 
-const {
-  section,
-  branchId,
-  orderId,
-  orderBranch,
-  sync,
-  selectSection,
-  branchLink,
-  selectBranch,
-  showOrder,
-} = useWorkspaceNavigation(session)
+const { section, branchId, orderId, orderBranch, sync, selectSection, selectBranch, showOrder } =
+  useWorkspaceNavigation(session)
 const inAnalytics = computed(() => section.value !== 'order' && section.value !== 'registration')
 const hasWorkspace = computed(() => !!session.value?.username)
 const isAdministrator = computed(() => session.value?.role === 'administrator')
@@ -213,10 +204,22 @@ onBeforeUnmount(() => {
       </section>
     </main>
     <template v-else>
-      <div v-if="context.branchId && availableBranches.length > 1" class="frame branch-picker">
+      <div
+        v-if="
+          section !== 'registration' &&
+          availableBranches.length &&
+          (availableBranches.length > 1 || !selectedBranch)
+        "
+        class="frame branch-picker"
+      >
         <label for="workspace-branch">Филиал</label>
         <div class="branch-control">
-          <select id="workspace-branch" :value="context.branchId" @change="navigateBranch">
+          <select
+            id="workspace-branch"
+            :value="selectedBranch?.branch_id ?? ''"
+            @change="navigateBranch"
+          >
+            <option v-if="!selectedBranch" value="" disabled>Выберите филиал</option>
             <option
               v-for="branch in availableBranches"
               :key="branch.branch_id"
@@ -276,14 +279,9 @@ onBeforeUnmount(() => {
         tabindex="-1"
       >
         <section class="sheet overview-panel order-state">
-          <template v-if="availableBranches.length">
-            <h1>Выберите филиал</h1>
-            <ul class="branch-list">
-              <li v-for="branch in availableBranches" :key="branch.branch_id">
-                <a class="text-button" :href="branchLink(branch.branch_id)">{{ branch.name }}</a>
-              </li>
-            </ul>
-          </template>
+          <p v-if="availableBranches.length">
+            {{ branchId ? 'Филиал из ссылки недоступен.' : 'В ссылке заявки не указан филиал.' }}
+          </p>
           <p v-else-if="isAdministrator">
             {{
               inAnalytics
@@ -366,11 +364,5 @@ onBeforeUnmount(() => {
   top: 50%;
   transform: translateY(-50%);
   pointer-events: none;
-}
-.branch-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding-inline-start: 20px;
 }
 </style>

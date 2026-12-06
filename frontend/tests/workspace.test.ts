@@ -23,7 +23,9 @@ test('первая авторизация сохраняет ссылку, вы�
   expect(workspaceLocation(link, guest, manager).href).toBe(link)
   expect(workspaceLocation(link, manager, manager).href).toBe(link)
   expect(workspaceLocation(link, manager, guest).href).toBe(cleared)
-  expect(workspaceLocation(cleared, guest, manager).href).toBe(cleared)
+  expect(workspaceLocation(cleared, guest, manager).href).toBe(
+    'http://localhost/?lang=ru&branch=center#order',
+  )
   expect(workspaceLocation(link, manager, administrator).href).toBe(cleared)
   expect(
     workspaceLocation(link, manager, { ...administrator, username: manager.username }).href,
@@ -32,7 +34,7 @@ test('первая авторизация сохраняет ссылку, вы�
 
 test('прямые ссылки заявок сохраняются для управляющего', () => {
   const home = 'http://localhost/'
-  for (const suffix of ['#order', '?branch=center', '?branch=center&order=123#order']) {
+  for (const suffix of ['?order=123#order', '?branch=center', '?branch=center&order=123#order']) {
     const link = home + suffix
     expect(workspaceLocation(link, guest, administrator).href).toBe(link)
   }
@@ -43,24 +45,39 @@ test('регистрация открывается только управля�
   const registration = home + '#registration'
   expect(workspaceLocation(home, guest, administrator).href).toBe(registration)
   expect(workspaceLocation(registration, guest, operator).href).toBe(registration)
-  expect(workspaceLocation(registration, guest, manager).href).toBe(home + '#order')
+  expect(workspaceLocation(registration, guest, manager).href).toBe(home + '?branch=center#order')
   expect(workspaceLocation(registration, guest, withoutRole).href).toBe(home + '#order')
 })
 
-test('после входа управляющего открывается аналитика доступных филиалов', () => {
+test('после входа управляющего открывается аналитика первого доступного филиала', () => {
   const home = 'http://localhost/'
-  expect(workspaceLocation(home, guest, operator).href).toBe(home + '#overview')
+  const multiple = { ...operator, branches: [branch], analytics_branches: [second, branch] }
+  expect(workspaceLocation(home, guest, multiple).href).toBe(home + '?branch=west#overview')
+  expect(workspaceLocation(home + '#order', guest, multiple).href).toBe(
+    home + '?branch=center#order',
+  )
   expect(workspaceLocation(home, guest, { ...operator, analytics_branches: [] }).href).toBe(
     home + '#registration',
   )
   expect(workspaceLocation(home, guest, { ...administrator, branches: [branch] }).href).toBe(
-    home + '#overview',
+    home + '?branch=center#overview',
   )
   expect(
     workspaceLocation(home, guest, { ...administrator, branches: [branch], analytics_branches: [] })
       .href,
-  ).toBe(home + '#order')
-  expect(workspaceLocation(home, guest, manager).href).toBe(home)
+  ).toBe(home + '?branch=center#order')
+})
+
+test('после входа менеджера открывается заявка первого назначенного филиала', () => {
+  const home = 'http://localhost/app'
+  const multiple = { ...manager, branches: [second, branch] }
+  expect(workspaceLocation(home, guest, multiple).href).toBe(home + '?branch=west')
+  expect(workspaceLocation(home, undefined, multiple).href).toBe(home + '?branch=west')
+  expect(workspaceLocation(home, guest, { ...manager, branches: [] }).href).toBe(home)
+  const explicit = home + '?branch=center&order=123#order'
+  expect(workspaceLocation(explicit, guest, multiple).href).toBe(explicit)
+  const orderOnly = home + '?order=123#order'
+  expect(workspaceLocation(orderOnly, guest, multiple).href).toBe(orderOnly)
 })
 
 test('пункт заявок доступен менеджеру и управляющему', () => {
@@ -134,7 +151,8 @@ test('филиалы аналитики управляющего доступн�
 
 test('у менеджера с несколькими филиалами контекст заявки меняется при выборе филиала', () => {
   const multiple = { ...manager, branches: [branch, second] }
-  expect(workspaceContext(multiple, '').branchId).toBe('')
+  expect(workspaceContext(multiple, '').branchId).toBe('center')
+  expect(workspaceContext(multiple, '', '123')).toEqual({ branchId: '', orderId: '123' })
   expect(workspaceContext(multiple, 'center', '123')).toEqual({
     branchId: 'center',
     orderId: '123',
