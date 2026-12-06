@@ -153,6 +153,17 @@ def validate(request: Request) -> None:
                 type(dish["availability_known"]) is bool,
                 f"{sku}.availability_known: expected boolean",
             )
+        if "available_from" in dish:
+            available_from = dish["available_from"]
+            _time(available_from, f"{sku}.available_from")
+            _require(
+                available_from <= start
+                or available_from >= end
+                or available_from in times,
+                f"{sku}: split interval at {available_from}",
+            )
+        if "opening_stock_units" in dish:
+            _number(dish["opening_stock_units"], f"{sku}.opening_stock_units")
         expiry = dish["expires_at"]
         _time(expiry, f"{sku}.expires_at")
         _require(start < expiry <= end, f"{sku}: expiry outside trading day")

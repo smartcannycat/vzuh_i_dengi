@@ -69,16 +69,17 @@ window.SupplyOverview = {
     function categories(view) {
       const basis = period(view)
       byId('basis-range').textContent = range(basis.start, basis.end)
-      byId('category-basis').textContent = 'К базовому заказу · ' + range(basis.start, basis.end)
+      byId('category-basis').textContent =
+        'Разница с расчётом по продажам · ' + range(basis.start, basis.end)
       byId('category-total').textContent = number(view.total) + ' шт.'
       byId('category-totals').innerHTML = basis.categories
         .map((item) => {
           const change =
             item.change === null
-              ? 'Нет базы'
+              ? 'Нет данных'
               : item.change
                 ? signed(item.change) + ' шт.'
-                : 'На уровне базы'
+                : 'Столько же'
           const row = `<span>${escape(item.name)}</span><strong>${number(item.count)} шт.</strong><small>${change}</small>`
           return item.id !== 'drinks'
             ? `<li><button type="button" class="category-total-row" data-items="${escape(item.id)}">${row}</button></li>`
@@ -172,9 +173,9 @@ window.SupplyOverview = {
       })
       byId('cancel-factor').addEventListener('click', () => dialog.close())
       form.addEventListener('change', syncFields)
-      form.addEventListener('submit', (event) => {
+      form.addEventListener('submit', async (event) => {
         event.preventDefault()
-        if (store.addFactor(Object.fromEntries(new FormData(form)))) {
+        if (await store.addFactor(Object.fromEntries(new FormData(form)))) {
           dialog.close()
           refresh()
         } else {
@@ -211,12 +212,14 @@ window.SupplyOverview = {
         byId('review-count').textContent = number(view.rows.filter((row) => row.attention).length)
       },
       baselineCell(view, row) {
-        const comparison = period(view).rows[row.id]
+        const { start, end, rows } = period(view)
+        const comparison = rows[row.id]
+        const label = start === end ? 'Продажи за день' : 'Средние продажи'
         const title =
           comparison.mean === null
             ? 'Недостаточно данных'
-            : 'База · ' + number(comparison.mean, 2) + ' шт./день'
-        return `<td class="to-base" title="${title}">${comparison.change === null ? 'Нет базы' : signed(comparison.change, 2)}</td>`
+            : label + ' · ' + number(comparison.mean, 2) + ' шт./день'
+        return `<td class="to-base" title="${title}">${comparison.change === null ? 'Нет данных' : signed(comparison.change, 2)}</td>`
       },
       rowRisk,
       basisReason,

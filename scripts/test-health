@@ -24,7 +24,7 @@ page_status() {
   [ -n "${BROWSER_BIN:-}" ] || return 0
   for attempt in 1 2 3; do
     if "$BROWSER_BIN" --headless --disable-gpu --disable-dev-shm-usage \
-        --virtual-time-budget=5000 --dump-dom "$base_url/" 2>/dev/null | grep -F "$1"; then
+        --virtual-time-budget=5000 --dump-dom "$base_url/health" 2>/dev/null | grep -F "$1"; then
       return 0
     fi
     sleep 1

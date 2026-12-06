@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Вжух и Суши · ML Автозаказ (Песочница)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      padding: 16px 24px;
+      background: #0b1120;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .title { font-size: 18px; font-weight: 700; }
+    .sub { font-size: 13px; color: var(--muted); }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+    .badge.ok { border-color: var(--ok); color: #86efac; }
+    .btn-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 13px;
+      border: 1px solid var(--accent);
+      padding: 5px 12px;
+      border-radius: 6px;
+    }
+    main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+    .tab-btn {
+      background: var(--card);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 9px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #0f172a;
+      border-color: var(--accent);
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: flex-end;
+    }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    input, select {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 14px;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #0f172a;
+      border: none;
+      border-radius: 6px;
+      padding: 9px 18px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    button.preset {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button.preset:hover { border-color: var(--accent); }
+    .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .card-stat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .card-stat h4 { margin: 0 0 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; }
+    .card-stat .val { font-size: 22px; font-weight: 700; }
+    .card-stat .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 600; background: #0b1120; position: sticky; top: 0; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .pill {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 11px;
+      margin: 2px 4px 2px 0;
+      background: #0f172a;
+      border: 1px solid var(--border);
+    }
+    .pill.pos { border-color: #16a34a; color: #86efac; }
+    .pill.neg { border-color: #dc2626; color: #fca5a5; }
+    .pill.ws { border-color: #0284c7; color: #7dd3fc; }
+    .table-wrap { max-height: 540px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .notice {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 8px 12px;
+      border-left: 3px solid var(--warn);
+      background: #0b1120;
+      margin-bottom: 14px;
+    }
+    .controls + .notice { margin: 12px 0 0; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <div class="title">Вжух и Суши · ML Автозаказ (tukhachevskogo-31)</div>
+      <div class="sub">Изолированный Docker-сервис · LightGBM Quantile Grid + CQR + HiGHS MILP</div>
+    </div>
+    <div class="badges">
+      <span id="status-badge" class="badge" role="status">Проверяем сервис…</span>
+      <span id="model-badge" class="badge">Модель: —</span>
+      <a class="btn-link" href="/docs" target="_blank">Swagger API (/docs)</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('orders')">Расчёт заказа на день</button>
+      <button class="tab-btn" onclick="switchTab('metrics')">Метрики и FVA-бэктест (2024–2026)</button>
+    </div>
+
+    <section id="tab-orders">
+      <div class="panel">
+        <div class="controls">
+          <label>Дата поставки (2026)
+            <input id="delivery-date" type="date" value="2026-03-08" min="2024-02-01" max="2026-12-31" required onchange="orderInputsChanged()" />
+          </label>
+          <label>Сценарий данных
+            <select id="scenario-select" aria-describedby="scenario-status" onchange="orderInputsChanged(); renderScenarioAvailability()">
+              <option value="base">base</option>
+              <option value="weak">weak</option>
+              <option value="strong">strong</option>
+            </select>
+          </label>
+          <label>Цех
+            <select id="ws-filter" onchange="renderOrdersTable()">
+              <option value="ALL">Все цехи</option>
+              <option value="TO_GO">TO_GO (роллы)</option>
+              <option value="FACTORY">FACTORY (фабрика)</option>
+            </select>
+          </label>
+          <label>Поиск блюда
+            <input id="sku-search" type="text" placeholder="Филадельфия..." oninput="renderOrdersTable()" />
+          </label>
+          <label>API Token (Bearer)
+            <input id="api-token" type="password" placeholder="ML_API_TOKEN" autocomplete="off" />
+          </label>
+          <button class="primary" onclick="calculateDay()">Рассчитать заказ</button>
+        </div>
+        <div id="scenario-status" role="status"></div>
+        <div class="presets">
+          <button class="preset" onclick="setPreset('2026-02-20')">Масленица (20.02)</button>
+          <button class="preset" onclick="setPreset('2026-03-08')">8 Марта (08.03)</button>
+          <button class="preset" onclick="setPreset('2026-05-15')">Майская пятница (15.05)</button>
+          <button class="preset" onclick="setPreset('2026-07-17')">Летний день (17.07)</button>
+          <button class="preset" onclick="setPreset('2026-12-31')">31 Декабря (без уценки)</button>
+        </div>
+      </div>
+
+      <div id="variants-cards" class="cards"></div>
+
+      <div class="panel">
+        <div id="orders-meta" class="sub" role="status" style="margin-bottom:10px;">Нажмите «Рассчитать заказ» или выберите дату из списка.</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>SKU</th>
+                <th>Блюдо</th>
+                <th>Цех</th>
+                <th class="num">Заказ (шт)</th>
+                <th class="num">p05 / p50 / p85 / p95</th>
+                <th class="num">q* %</th>
+                <th class="num">Цена / Себест. ₽</th>
+                <th>Топ-3 SHAP фактора</th>
+              </tr>
+            </thead>
+            <tbody id="orders-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-metrics" class="hidden">
+      <div class="notice">
+        Все метрики ниже получены на синтетическом генераторе <b>vzuh-synth v1</b> (<code>weak</code> / <code>base</code> / <code>strong</code>), а не на фактических чеках филиала.
+      </div>
+      <div class="panel">
+        <h3 style="margin-top:0;">Сводка Go/No-Go (Holdout 2026: L8 HiGHS MILP)</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Сценарий</th>
+              <th class="num">AS-IS (₽)</th>
+              <th class="num">Baseline (₽)</th>
+              <th class="num">L8 MILP (₽)</th>
+              <th class="num">FVA vs AS-IS</th>
+              <th class="num">FVA vs Base</th>
+              <th class="num">|OSA - q*|</th>
+              <th class="num">Статус</th>
+            </tr>
+          </thead>
+          <tbody id="gonogo-tbody"></tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <h3 style="margin:0;">FVA-лестница (L0..L8)</h3>
+          <select id="fva-scenario-select" onchange="renderFvaDetail()">
+            <option value="base">base</option>
+            <option value="weak">weak</option>
+            <option value="strong">strong</option>
+          </select>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Шаг</th>
+              <th>Описание</th>
+              <th class="num">NV Loss (₽)</th>
+              <th class="num">vs AS-IS</th>
+              <th class="num">vs Base</th>
+              <th class="num">Шаг Δ</th>
+              <th class="num">Pinball</th>
+              <th class="num">OSA %</th>
+            </tr>
+          </thead>
+          <tbody id="ladder-tbody"></tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <h3 style="margin-top:0;">Старые vs Новые SKU 2026 &amp; Rolling-Origin CV 2025</h3>
+        <div id="breakdown-box"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let summaryData = null;
+    let lastOrderResult = null;
+    let orderRequest = null;
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-btn').forEach((b, i) => {
+        b.classList.toggle('active', (name === 'orders' && i === 0) || (name === 'metrics' && i === 1));
+      });
+      document.getElementById('tab-orders').classList.toggle('hidden', name !== 'orders');
+      document.getElementById('tab-metrics').classList.toggle('hidden', name !== 'metrics');
+    }
+
+    function setPreset(dateStr) {
+      document.getElementById('delivery-date').value = dateStr;
+      calculateDay();
+    }
+
+    async function readDiagnostic(path) {
+      try {
+        const response = await fetch(path, { signal: AbortSignal.timeout(15000) });
+        return response.ok ? await response.json() : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function init() {
+      readDiagnostic('/health/ready').then(health => {
+        const available = health?.status === 'ready';
+        const badge = document.getElementById('status-badge');
+        badge.textContent = available ? 'Сервис доступен' : 'Не удалось подтвердить доступность сервиса';
+        badge.classList.toggle('ok', available);
+      });
+      readDiagnostic('/api/v1/demo/summary').then(summary => {
+        summaryData = summary;
+        document.getElementById('model-badge').textContent = summary
+          ? `Модель: ${summary.champion_version || 'не найдена'}`
+          : 'Не удалось загрузить сведения о модели';
+        renderScenarioAvailability();
+        renderMetricsTab();
+      });
+    }
+
+    function renderScenarioAvailability() {
+      const scenario = document.getElementById('scenario-select').value;
+      const available = summaryData?.available_scenarios;
+      const missing = Array.isArray(available) && !available.includes(scenario);
+      const status = document.getElementById('scenario-status');
+      status.classList.toggle('notice', missing);
+      status.textContent = missing
+        ? `Данные сценария «${scenario}» не найдены. Загрузите данные и обновите страницу.`
+        : '';
+    }
+
+    function esc(value) {
+      return String(value ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[ch]));
+    }
+
+    function orderInputsChanged(message = 'Нажмите «Рассчитать заказ».') {
+      orderRequest?.abort();
+      orderRequest = null;
+      lastOrderResult = null;
+      document.getElementById('variants-cards').replaceChildren();
+      document.getElementById('orders-tbody').replaceChildren();
+      document.getElementById('orders-meta').textContent = message;
+    }
+
+    async function calculateDay() {
+      const delivery = document.getElementById('delivery-date');
+      if (!delivery.validity.valid || !Number.isFinite(delivery.valueAsNumber)) {
+        orderInputsChanged('Укажите дату поставки в доступном диапазоне.');
+        delivery.reportValidity();
+        return;
+      }
+      const deliveryDate = delivery.value;
+      const orderDate = new Date(delivery.valueAsNumber - 86400000).toISOString().slice(0, 10);
+      const scenario = document.getElementById('scenario-select').value;
+      const token = (document.getElementById('api-token')?.value || '').trim();
+      orderInputsChanged('Рассчитываем заказ…');
+      const request = new AbortController();
+      orderRequest = request;
+      const meta = document.getElementById('orders-meta');
+
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      let response;
+      try {
+        response = await fetch('/api/v1/orders/calculate', {
+          method: 'POST',
+          signal: request.signal,
+          headers,
+          body: JSON.stringify({
+            source_dir: scenario,
+            branch_id: 'tukhachevskogo-31',
+            order_date: orderDate,
+            delivery_date: deliveryDate,
+            mode: 'three_variants',
+            dry_run: true,
+            include_shap: true
+          })
+        });
+      } catch {
+        if (orderRequest === request) {
+          orderRequest = null;
+          meta.textContent = 'Нет связи с сервисом. Повторите расчёт.';
+        }
+        return;
+      }
+      const data = await response.json().catch(() => null);
+      if (orderRequest !== request) return;
+      orderRequest = null;
+      if (!response.ok) {
+        const detail = typeof data?.message === 'string' ? ` · ${data.message}` : '';
+        meta.textContent = `Не удалось рассчитать заказ (${response.status})${detail}.`;
+        return;
+      }
+      if (data?.delivery_date !== deliveryDate || !Array.isArray(data.workshops)) {
+        meta.textContent = 'Сервис вернул некорректный расчёт. Повторите попытку.';
+        return;
+      }
+      lastOrderResult = data;
+      renderVariantCards(data);
+      renderOrdersTable();
+    }
+
+    function renderVariantCards(data) {
+      const box = document.getElementById('variants-cards');
+      const labels = {
+        lean: 'Меньше списаний (lean)',
+        balance: 'Баланс (balance)',
+        stock: 'Запас ходовых (stock)'
+      };
+      box.innerHTML = Object.entries(data.variants || {}).map(([k, v]) => `
+        <div class="card-stat">
+          <h4>${esc(labels[k] || k)}</h4>
+          <div class="val">${esc(v.total_units)} порций</div>
+          <div class="meta">Ожид. NV Loss: ${esc(v.expected_nv_loss_rub)} ₽</div>
+        </div>
+      `).join('') + `
+        <div class="card-stat">
+          <h4>Состояние расчёта</h4>
+          <div class="val">${esc(data.solver_status)}</div>
+          <div class="meta">Уровень fallback: L${esc(data.fallback_level)} · Подача: ${esc(data.order_date)}</div>
+        </div>
+      `;
+    }
+
+    function renderOrdersTable() {
+      if (!lastOrderResult) return;
+      const wsFilter = document.getElementById('ws-filter').value;
+      const q = document.getElementById('sku-search').value.trim().toLowerCase();
+      let rows = [];
+      for (const ws of lastOrderResult.workshops || []) {
+        for (const it of ws.items) rows.push(it);
+      }
+      rows = rows.filter(it =>
+        (wsFilter === 'ALL' || it.workshop_id === wsFilter) &&
+        (!q || it.sku_name.toLowerCase().includes(q) || it.sku_id.toLowerCase().includes(q))
+      );
+      document.getElementById('orders-meta').textContent =
+        `Поставка: ${lastOrderResult.delivery_date} · Модель: ${lastOrderResult.model_version} · Показано позиций: ${rows.length}`;
+
+      document.getElementById('orders-tbody').innerHTML = rows.map(it => {
+        const fq = it.forecast_quantiles;
+        const shaps = (it.top_shap_drivers || []).map(d => {
+          const cls = d.impact_pct >= 0 ? 'pos' : 'neg';
+          const sign = d.impact_pct >= 0 ? '+' : '';
+          return `<span class="pill ${cls}">${esc(d.label)}: ${sign}${esc(d.impact_pct)}%</span>`;
+        }).join('');
+        return `<tr>
+          <td><code>${esc(it.sku_id)}</code></td>
+          <td>${esc(it.sku_name)}</td>
+          <td><span class="pill ws">${esc(it.workshop_id)}</span></td>
+          <td class="num"><b>${esc(it.order_qty_units)}</b></td>
+          <td class="num">${esc(fq.p05)} / ${esc(fq.p50)} / ${esc(fq.p85)} / ${esc(fq.p95)}</td>
+          <td class="num">${(it.target_quantile_q * 100).toFixed(1)}%</td>
+          <td class="num">${(it.price_kopecks / 100).toFixed(0)} / ${(it.cost_kopecks / 100).toFixed(0)}</td>
+          <td>${shaps}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function renderMetricsTab() {
+      const reps = (summaryData && summaryData.fva_reports) || {};
+      const gonogo = Object.values(reps).map(r => {
+        const l0 = r.ladder[0], l1 = r.ladder[1], l8 = r.ladder[r.ladder.length - 1];
+        return `<tr>
+          <td><code>${esc(r.scenario)}</code></td>
+          <td class="num">${esc(l0.nv_loss_rub)}</td>
+          <td class="num">${esc(l1.nv_loss_rub)}</td>
+          <td class="num"><b>${esc(l8.nv_loss_rub)}</b></td>
+          <td class="num">${esc(l8.fva_vs_as_is_pct)}%</td>
+          <td class="num"><b>${esc(l8.fva_vs_baseline_pct)}%</b></td>
+          <td class="num">${esc(l8.osa_gap_pp)} п.п.</td>
+          <td class="num"><span class="pill pos">${esc(r.champion_gate_passed ? 'PASS' : r.champion_gate_reason)}</span></td>
+        </tr>`;
+      }).join('');
+      const empty = summaryData ? 'Нет сохранённых отчётов FVA.' : 'Не удалось загрузить отчёты FVA.';
+      document.getElementById('gonogo-tbody').innerHTML = gonogo || `<tr><td colspan="8">${empty}</td></tr>`;
+      renderFvaDetail();
+    }
+
+    function renderFvaDetail() {
+      const sc = document.getElementById('fva-scenario-select').value;
+      const r = summaryData && summaryData.fva_reports && summaryData.fva_reports[sc];
+      const ladder = document.getElementById('ladder-tbody');
+      const breakdown = document.getElementById('breakdown-box');
+      if (!r) {
+        const empty = summaryData ? 'Нет отчёта для выбранного сценария.' : 'Данные сценария недоступны.';
+        ladder.innerHTML = `<tr><td colspan="8">${empty}</td></tr>`;
+        breakdown.replaceChildren();
+        return;
+      }
+      ladder.innerHTML = r.ladder.map(row => `
+        <tr>
+          <td><code>${esc(row.step_id)}</code></td>
+          <td>${esc(row.label)}</td>
+          <td class="num">${esc(row.nv_loss_rub)}</td>
+          <td class="num">${esc(row.fva_vs_as_is_pct)}%</td>
+          <td class="num">${esc(row.fva_vs_baseline_pct)}%</td>
+          <td class="num">${esc(row.step_delta_pct)}%</td>
+          <td class="num">${esc(row.pinball_loss ?? '—')}</td>
+          <td class="num">${esc(row.osa_pct)}%</td>
+        </tr>
+      `).join('');
+
+      const bd = r.holdout_breakdown || {};
+      const cv = r.cv_folds || [];
+      breakdown.innerHTML = `
+        <table>
+          <thead><tr><th>Сегмент 2026</th><th class="num">Строк</th><th class="num">Baseline (₽)</th><th class="num">L8 MILP (₽)</th><th class="num">FVA vs Base</th><th class="num">L8 OSA %</th></tr></thead>
+          <tbody>${Object.entries(bd).map(([k, v]) => `
+            <tr><td><code>${esc(k)}</code></td><td class="num">${esc(v.rows)}</td><td class="num">${esc(v.baseline_rub)}</td><td class="num">${esc(v.l8_milp_rub)}</td><td class="num"><b>${esc(v.fva_vs_baseline_pct)}%</b></td><td class="num">${esc(v.l8_osa_pct)}%</td></tr>
+          `).join('')}</tbody>
+        </table>
+        <br />
+        <table>
+          <thead><tr><th>CV Fold (2025)</th><th class="num">AS-IS (₽)</th><th class="num">Baseline (₽)</th><th class="num">L8 MILP (₽)</th><th class="num">FVA vs AS-IS</th><th class="num">FVA vs Base</th></tr></thead>
+          <tbody>${cv.map(f => `
+            <tr><td><code>${esc(f.fold)}</code></td><td class="num">${esc(f.as_is_rub)}</td><td class="num">${esc(f.baseline_rub)}</td><td class="num">${esc(f.l8_milp_rub)}</td><td class="num">${esc(f.fva_vs_as_is_pct)}%</td><td class="num"><b>${esc(f.fva_vs_baseline_pct)}%</b></td></tr>
+          `).join('')}</tbody>
+        </table>
+      `;
+    }
+
+    init();
+  </script>
+</body>
+</html>
