@@ -197,7 +197,47 @@ test('карточки показывают финансовый результ�
   }
 })
 
-test('сводка объединяет порции по коду цеха и сравнивает только с известной базой', () => {
+test('таблица сравнивает спрос с продажами за выбранный период', async () => {
+  const plan = planFixture()
+  plan.comparisonPeriods = [
+    { days: 1, start: '2026-01-30', end: '2026-01-30', orderQuantities: {} },
+    { days: 7, start: '2026-01-24', end: '2026-01-30', orderQuantities: {} },
+  ]
+  Object.assign(plan.order.lines[0], { demand: 8, baselineDemand: { 1: 0, 7: 6.5 } })
+  const vite = await createServer({
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    logLevel: 'error',
+  })
+  try {
+    const { default: OrderItems } = await vite.ssrLoadModule(
+      '/src/orders/components/OrderItems.vue',
+    )
+    const render = (periodDays: 1 | 7) =>
+      renderToString(
+        createSSRApp(OrderItems, {
+          plan,
+          periodDays,
+          pending: {},
+          pendingStock: {},
+          invalidSkus: [],
+          invalidStockSkus: [],
+          locked: false,
+        }),
+      )
+
+    const week = await render(7)
+    expect(week).toContain('Период сравнения')
+    expect(week).toContain('Разница с продажами')
+    expect(week).toContain('title="Средние продажи · 6,5 шт./день">+1,5</td>')
+    expect(week).toContain('title="Недостаточно данных">Нет данных</td>')
+    expect(await render(1)).toContain('title="Продажи за день · 0 шт./день">+8</td>')
+  } finally {
+    await vite.close()
+  }
+})
+
+test('сводка объединяет порции по коду цеха и сравнивает со средним заказом при наличии данных', () => {
   const workshops = { rolls: 'Кухня', factory: 'Кухня' }
   const lines = [
     { sku: 'roll', workshopId: 'rolls', category: 'Роллы' },

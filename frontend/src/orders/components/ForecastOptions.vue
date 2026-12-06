@@ -77,10 +77,10 @@ const reasonText: Record<string, string> = {
 }
 
 function changeLabel(value: { quantity: number; base: number | null }) {
-  if (value.base === null) return 'Нет базы'
+  if (value.base === null) return 'Нет данных'
   const difference = value.quantity - value.base
-  if (difference === 0) return 'На уровне базы'
-  if (Math.abs(difference) < 0.005) return 'Почти на уровне базы'
+  if (difference === 0) return 'Столько же'
+  if (Math.abs(difference) < 0.005) return 'Почти столько же'
   return signed(difference, 2) + ' шт.'
 }
 </script>
@@ -198,7 +198,8 @@ function changeLabel(value: { quantity: number; base: number | null }) {
         </li>
       </ul>
       <p v-if="period" id="workshop-basis" class="report-note">
-        К базовому заказу · {{ dateRange(period.start, period.end) }}
+        {{ period.days === 1 ? 'Разница с заказом за день' : 'Разница со средним заказом' }} ·
+        {{ dateRange(period.start, period.end) }}
       </p>
     </section>
   </div>
