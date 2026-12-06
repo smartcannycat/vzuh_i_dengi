@@ -28,9 +28,8 @@ test('рекомендации показывают результат пост�
     )
     const day = '2026-03-01'
     const report: AnalyticsRecommendations = {
-      branch_id: 'demo',
+      branch_id: 'center',
       branch_name: 'Точка',
-      data_mode: 'demo',
       timezone: 'Asia/Vladivostok',
       period: { from: day, to: day },
       confirmed_orders: 1,
@@ -191,9 +190,8 @@ test('диалог списаний показывает только причи
     const coverage = { covered_days: 1, complete_days: 1 }
     const series = { total_units: null, covered_days: 0, buckets: [] }
     const overview: AnalyticsOverview = {
-      branch_id: 'demo',
+      branch_id: 'center',
       branch_name: 'Точка',
-      data_mode: 'demo',
       timezone: 'Asia/Vladivostok',
       period: { from: '2026-06-07', to: '2026-06-07' },
       financials: null,

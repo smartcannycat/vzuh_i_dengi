@@ -30,7 +30,6 @@ function planFixture(): OrderPlan {
     deliveryTime: null,
     deliveryTimesByWorkshop: { factory: '11:30' },
     timezone: 'Asia/Vladivostok',
-    dataMode: 'live',
     snapshotAvailable: true,
     asOf: null,
     workshops: { factory: 'Фабрика' },

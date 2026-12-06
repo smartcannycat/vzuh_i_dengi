@@ -24,7 +24,7 @@ const props = defineProps<{
   signingOut?: boolean
 }>()
 const emit = defineEmits<{
-  context: [branchId: string, orderId: string, demo: boolean]
+  context: [branchId: string, orderId: string]
   confirmed: []
 }>()
 const api = createHttpOrders()
@@ -66,7 +66,6 @@ const {
   pollStatuses,
 } = useSupplyOrder(api, props.branchId, props.orderId, props.readOnly)
 
-const isDemoData = computed(() => plan.value?.dataMode === 'demo')
 const canEdit = computed(() => !props.readOnly && plan.value?.canEdit !== false)
 const periodDays = ref<ComparisonPeriod['days']>(7)
 const requested = ref<{ kind: 'option' | 'order'; value: string } | null>(null)
@@ -99,13 +98,8 @@ function restoreSession(session: SessionInfo) {
 
 watch(plan, (next, previous) => {
   if (!next) return
-  if (
-    !previous ||
-    next.branchId !== previous.branchId ||
-    next.order.id !== previous.order.id ||
-    next.dataMode !== previous.dataMode
-  ) {
-    emit('context', next.branchId, next.order.id, isDemoData.value)
+  if (!previous || next.branchId !== previous.branchId || next.order.id !== previous.order.id) {
+    emit('context', next.branchId, next.order.id)
   }
   if (next.order.status === 'confirmed' && previous?.order.status === 'draft') emit('confirmed')
 })
@@ -168,7 +162,7 @@ watch(
 
 function cancelChange() {
   requested.value = null
-  if (plan.value) emit('context', plan.value.branchId, plan.value.order.id, isDemoData.value)
+  if (plan.value) emit('context', plan.value.branchId, plan.value.order.id)
 }
 
 async function applyChange(save = false) {
@@ -196,7 +190,6 @@ function resolveChange(resolve: () => void) {
       <div>
         <div class="heading-line">
           <h1>Заявка на поставку</h1>
-          <span v-if="isDemoData" class="demo-label muted">Демо</span>
           <span v-if="order && !accessIssue" id="status" class="status">{{
             order.status === 'confirmed' ? 'Подтверждена' : 'Черновик'
           }}</span>
@@ -399,7 +392,7 @@ function resolveChange(resolve: () => void) {
         @close="closeReview"
         @confirm="confirm"
         @refresh="refreshOrder"
-        @download="downloadOrder(plan, isDemoData)"
+        @download="downloadOrder(plan)"
       />
     </template>
 

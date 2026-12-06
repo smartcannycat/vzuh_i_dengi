@@ -17,7 +17,6 @@ const context: AnalyticsContext = {
   branch_id: 'ф/1',
   branch_name: 'Филиал',
   timezone: 'Asia/Vladivostok',
-  data_mode: 'live',
   period: { from: '2026-01-31', to: '2026-01-31' },
 }
 const actual = {
@@ -576,7 +575,7 @@ test('недоступный маршрут, истекший курсор, пу
   })
 })
 
-test('дробный прогноз допустим, дробный факт в live и сумма без наблюдений отклоняются', async () => {
+test('дробный прогноз допустим, дробный факт и сумма без наблюдений отклоняются', async () => {
   const part = {
     total_units: 1.25,
     covered_days: 1,
@@ -603,7 +602,9 @@ test('дробный прогноз допустим, дробный факт в
   await expect(api.getProducts(context.branch_id)).rejects.toMatchObject({
     code: 'invalid_response',
   })
-  expect((await api.getProducts(context.branch_id)).items[0].sold_units).toBe(1.25)
+  await expect(api.getProducts(context.branch_id)).rejects.toMatchObject({
+    code: 'invalid_response',
+  })
 })
 
 test('таблица и карточка товара показывают выручку без порчи и раскрытий за период', async () => {

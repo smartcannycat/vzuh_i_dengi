@@ -23,7 +23,6 @@ const props = defineProps<{
   revision?: number
 }>()
 const emit = defineEmits<{
-  context: [value: { name: string; demo: boolean }]
   navigate: [section: AnalyticsSection]
 }>()
 const {
@@ -52,9 +51,7 @@ const scopes = { manual: 'Ручные правки', model: 'Отклонени
 const branchName = ref('')
 const context = computed(() => overview.value ?? products.value ?? recommendations.value)
 watch(context, (value) => {
-  if (!value) return
-  branchName.value = value.branch_name
-  emit('context', { name: value.branch_name, demo: value.data_mode === 'demo' })
+  if (value) branchName.value = value.branch_name
 })
 const metric = ref<LeaderMetric>('revenue')
 const productQuery = ref('')
@@ -97,7 +94,6 @@ onDeactivated(closeDialog)
       :section="section"
       :period="section === 'reconciliation' ? undefined : period"
       :branch-name="branchName || branchLabel || ''"
-      :demo="context?.data_mode === 'demo'"
       @period="setPeriod"
       @navigate="emit('navigate', $event)"
     />

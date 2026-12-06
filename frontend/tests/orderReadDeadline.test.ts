@@ -10,7 +10,7 @@ test('загрузка заявки сразу завершает запрос, 
       return Response.json({}, { status: 503, headers: { 'Retry-After': '86400' } })
     }),
   )
-  await expect(api.getPlan('demo')).rejects.toMatchObject({ status: 503 })
+  await expect(api.getPlan('center')).rejects.toMatchObject({ status: 503 })
   expect(requests).toBe(1)
 })
 

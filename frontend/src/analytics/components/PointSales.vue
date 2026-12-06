@@ -38,9 +38,7 @@ const availability = computed(() => {
     </p>
     <template v-if="report.actual.covered_days">
       <p v-if="!detailed" class="panel-desc">
-        {{ units(report.actual.total_units, 1) }} по дневной истории за вычетом возвратов{{
-          report.data_mode === 'demo' ? ' · в том числе демоданные' : ''
-        }}
+        {{ units(report.actual.total_units, 1) }} по дневной истории за вычетом возвратов
       </p>
       <div class="sales-actual">
         <SalesChart

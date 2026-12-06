@@ -85,9 +85,9 @@ export function profitScope(financials: OverviewFinancials) {
   return estimated ? 'Оценка себестоимости' : ''
 }
 
-export function reportNote(covered: number, period: AnalyticsPeriod, demo: boolean) {
+export function reportNote(covered: number, period: AnalyticsPeriod) {
   const coverage = number(covered) + ' из ' + number(periodDays(period)) + ' дн. периода.'
-  return (demo ? 'Демоданные за ' : 'Данные за ') + coverage
+  return 'Данные за ' + coverage
 }
 
 export function coverageNote(coverage: DayCoverage | undefined, period: AnalyticsPeriod) {

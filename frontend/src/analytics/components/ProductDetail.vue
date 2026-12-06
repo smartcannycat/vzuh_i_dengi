@@ -71,7 +71,7 @@ const deliveryFacts = computed(() => {
 <template>
   <template v-if="financials && financials.revenue_rub !== null">
     <AnalyticsNotice v-if="origin !== 'products'">{{
-      reportNote(financials.covered_days, detail.period, detail.data_mode === 'demo')
+      reportNote(financials.covered_days, detail.period)
     }}</AnalyticsNotice>
     <h3>Продажи</h3>
     <AnalyticsFacts
@@ -91,7 +91,6 @@ const deliveryFacts = computed(() => {
   <section v-if="detail.history.covered_days">
     <h3>Продажи за {{ periodLabel(detail.period) }}, шт.</h3>
     <SalesChart :period="detail.period" :series="detail.history" caption="" />
-    <p v-if="!financials && detail.data_mode === 'demo'" class="panel-desc">Демо-история</p>
   </section>
   <p v-else-if="financials?.revenue_rub == null" class="panel-desc">
     Нет данных о продажах за выбранный период.

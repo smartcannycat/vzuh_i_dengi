@@ -14,10 +14,9 @@ const day = { from: '2026-12-01', to: '2026-12-01' }
 
 function products(period: AnalyticsPeriod = week): AnalyticsProducts {
   return {
-    branch_id: 'demo',
+    branch_id: 'center',
     branch_name: 'Точка',
     timezone: 'Asia/Vladivostok',
-    data_mode: 'demo',
     period,
     mode: 'financial',
     items: [],
@@ -35,7 +34,7 @@ function open(section: AnalyticsSection, overrides: Partial<AnalyticsApi>) {
     getRecommendations: unexpected,
     ...overrides,
   }
-  const props = reactive({ branchId: 'demo', api, section, revision: 0 })
+  const props = reactive({ branchId: 'center', api, section, revision: 0 })
   const scope = effectScope()
   const state = scope.run(() => useAnalytics(props))!
   return { props, state, scope }

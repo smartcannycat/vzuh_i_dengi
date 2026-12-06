@@ -8,7 +8,6 @@ const props = defineProps<{
   section: AnalyticsSection
   branchName: string
   period?: AnalyticsPeriod | null
-  demo?: boolean
 }>()
 const emit = defineEmits<{
   period: [value: AnalyticsPeriod]
@@ -53,9 +52,8 @@ function changePeriod(event: Event) {
   <header class="title-row">
     <div>
       <h1>{{ sections[section].title }}</h1>
-      <p v-if="branchName || period || demo" class="subtitle">
+      <p v-if="branchName || period" class="subtitle">
         {{ [branchName, period && periodLabel(period)].filter(Boolean).join(' · ') }}
-        <span v-if="demo" class="analytics-demo"> · Демоданные</span>
       </p>
     </div>
     <div class="actions" aria-hidden="true"></div>

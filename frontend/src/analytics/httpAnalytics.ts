@@ -66,7 +66,6 @@ const context = {
   branch_id: text,
   branch_name: text,
   timezone: text,
-  data_mode: (v: unknown): v is AnalyticsContext['data_mode'] => v === 'demo' || v === 'live',
   period,
 }
 const productId = { sku: text, name: text }
@@ -77,10 +76,10 @@ const dayCoverageShape = record({ covered_days: count, complete_days: count })
 const dayCoverage: typeof dayCoverageShape = (value): value is import('./types').DayCoverage =>
   dayCoverageShape(value) && value.complete_days <= value.covered_days
 const dailyFields = { date, coverage: optional(oneOf(['partial', 'complete'] as const)) }
-const dailySale = record({ ...dailyFields, sold_units: units })
-const dailyNetSale = record({ ...dailyFields, sold_units: numeric })
+const dailySale = record({ ...dailyFields, sold_units: count })
+const dailyNetSale = record({ ...dailyFields, sold_units: integer })
 const writeoff = {
-  units: nullable(units),
+  units: nullable(count),
   cost_rub: nullable(rubles),
   coverage: optional(record({ units: dayCoverage, cost_rub: dayCoverage })),
 }
@@ -144,14 +143,7 @@ function seriesWith(check: Check<number>) {
     ),
   })
 }
-const salesSeries = seriesWith(units)
-const netSalesSeries = seriesWith(numeric)
-
-function wholeOrUnknown(value: number | null) {
-  return value === null || count(value)
-}
-
-function validSeries(series: SalesSeries, period: AnalyticsPeriod, check?: Check<number>) {
+function validSeries(series: SalesSeries, period: AnalyticsPeriod) {
   const day = 86_400_000
   const start = Date.parse(period.from)
   const days = (Date.parse(period.to) - start) / day + 1
@@ -160,9 +152,6 @@ function validSeries(series: SalesSeries, period: AnalyticsPeriod, check?: Check
   return (
     (known.length === 0) === (series.covered_days === 0) &&
     known.length <= series.covered_days &&
-    (!check ||
-      ((series.total_units === null || check(series.total_units)) &&
-        known.every((bucket) => check(bucket.sold_units)))) &&
     series.covered_days <= days &&
     (series.complete_days === undefined || series.complete_days <= series.covered_days) &&
     (series.covered_days === 0) === (series.total_units === null) &&
@@ -176,7 +165,7 @@ function validSeries(series: SalesSeries, period: AnalyticsPeriod, check?: Check
 }
 
 const writeoffs = {
-  written_units: nullable(units),
+  written_units: nullable(count),
   writeoff_cost_rub: nullable(rubles),
   causes: array(
     record({
@@ -201,10 +190,10 @@ const writeoffs = {
     record({
       title: text,
       cause_code: optional(text),
-      units,
+      units: count,
       cost_rub: rubles,
       share_percent: percent,
-      total_units: units,
+      total_units: count,
       total_cost_rub: rubles,
     }),
   ),
@@ -229,23 +218,14 @@ const financials = record<OverviewFinancials>({
   ...profit,
   profit_covered_products: count,
   profit_total_products: count,
-  sold_units: nullable(numeric),
-  sold_above_99_units: nullable(units),
+  sold_units: nullable(integer),
+  sold_above_99_units: nullable(count),
   ...writeoffs,
 })
-function validFinancials(info: OverviewFinancials, mode: AnalyticsContext['data_mode']) {
-  if (
-    info.profit_covered_products > info.profit_total_products ||
-    (info.profit_covered_products === 0 && info.profit_rub !== null)
-  )
-    return false
-  if (mode === 'demo') return true
+function validFinancials(info: OverviewFinancials) {
   return (
-    (info.sold_units === null || integer(info.sold_units)) &&
-    [info.sold_above_99_units, info.written_units].every(wholeOrUnknown) &&
-    info.causes.every((cause) => wholeOrUnknown(cause.units)) &&
-    (!info.spoilage_signal ||
-      (count(info.spoilage_signal.units) && count(info.spoilage_signal.total_units)))
+    info.profit_covered_products <= info.profit_total_products &&
+    (info.profit_covered_products > 0 || info.profit_rub === null)
   )
 }
 
@@ -261,7 +241,7 @@ const overview = record<AnalyticsOverview>({
   forecast_comparison: optional(
     record({
       comparable_days: count,
-      actual_units: nullable(numeric),
+      actual_units: nullable(integer),
       forecast_units: nullable(units),
     }),
   ),
@@ -280,10 +260,10 @@ const overview = record<AnalyticsOverview>({
     ),
   ),
   financials: nullable(financials),
-  actual: netSalesSeries,
-  forecast: salesSeries,
+  actual: seriesWith(integer),
+  forecast: seriesWith(units),
   leaders: record({
-    sold: array(record({ ...productId, sold_units: numeric }), 6),
+    sold: array(record({ ...productId, sold_units: integer }), 6),
     revenue: array(record({ ...productId, revenue_rub: rubles }), 6),
     profit: array(record({ ...productId, profit_rub: rubles, profit_estimated: flag }), 6),
   }),
@@ -300,12 +280,12 @@ const product = record<AnalyticsProduct>({
     }),
   ),
   fulfillment: optional(fulfillment),
-  written_units: optional(nullable(units)),
+  written_units: optional(nullable(count)),
   availability: optional(availability),
-  sold_units: nullable(units),
+  sold_units: nullable(count),
   revenue_rub: nullable(rubles),
   change_percent: nullable(numeric),
-  spoiled_units: nullable(units),
+  spoiled_units: nullable(count),
   ...profit,
 })
 const products = record<AnalyticsProducts>({
@@ -318,8 +298,8 @@ const detail = record<AnalyticsProductDetail>({
   ...productId,
   fulfillment: optional(fulfillment),
   sales_mix: optional(salesMix),
-  written_units: optional(nullable(units)),
-  spoiled_units: optional(nullable(units)),
+  written_units: optional(nullable(count)),
+  spoiled_units: optional(nullable(count)),
   writeoff_cost_rub: optional(nullable(rubles)),
   availability: optional(availability),
   daily_sales: optional(array(dailySale)),
@@ -339,11 +319,11 @@ const detail = record<AnalyticsProductDetail>({
       revenue_rub: nullable(rubles),
       discount_rub: nullable(rubles),
       ...profit,
-      written_units: nullable(units),
-      spoiled_units: nullable(units),
+      written_units: nullable(count),
+      spoiled_units: nullable(count),
     }),
   ),
-  history: salesSeries,
+  history: seriesWith(count),
   delivery: nullable(
     record({
       date,
@@ -415,16 +395,9 @@ function inPeriod(date: string, period: AnalyticsPeriod) {
   return date >= period.from && date <= period.to
 }
 
-function validDatedRows(
-  rows: { date: string; sold_units: number }[],
-  period: AnalyticsPeriod,
-  check?: Check<number>,
-) {
+function validDatedRows(rows: { date: string }[], period: AnalyticsPeriod) {
   return rows.every(
-    (row, i) =>
-      inPeriod(row.date, period) &&
-      (i === 0 || rows[i - 1].date < row.date) &&
-      (!check || check(row.sold_units)),
+    (row, i) => inPeriod(row.date, period) && (i === 0 || rows[i - 1].date < row.date),
   )
 }
 
@@ -462,24 +435,11 @@ export function createHttpAnalytics(fetcher?: typeof fetch): AnalyticsApi {
     async getOverview(branchId, selection) {
       const result = await get(branchId, 'overview', overview, selection)
       if (
-        (result.financials && !validFinancials(result.financials, result.data_mode)) ||
-        !validSeries(
-          result.actual,
-          result.period,
-          result.data_mode === 'live' ? integer : undefined,
-        ) ||
+        (result.financials && !validFinancials(result.financials)) ||
+        !validSeries(result.actual, result.period) ||
         !validSeries(result.forecast, result.period) ||
         (result.forecast_sources && !validDatedRows(result.forecast_sources, result.period)) ||
-        (result.data_mode === 'live' &&
-          result.forecast_comparison?.actual_units != null &&
-          !integer(result.forecast_comparison.actual_units)) ||
-        (result.daily_actual &&
-          !validDatedRows(
-            result.daily_actual,
-            result.period,
-            result.data_mode === 'live' ? integer : undefined,
-          )) ||
-        (result.data_mode === 'live' && result.leaders.sold.some((row) => !integer(row.sold_units)))
+        (result.daily_actual && !validDatedRows(result.daily_actual, result.period))
       ) {
         throw new ApiError(200, 'invalid_response')
       }
@@ -487,16 +447,15 @@ export function createHttpAnalytics(fetcher?: typeof fetch): AnalyticsApi {
     },
     async getProducts(branchId, selection) {
       const result = await get(branchId, 'products', products, selection)
-      const invalidRow = result.items.some(
-        (row) =>
-          (result.data_mode === 'live' &&
-            (!wholeOrUnknown(row.sold_units) || !wholeOrUnknown(row.spoiled_units))) ||
-          (result.mode === 'history' &&
-            ((!row.fulfillment && (row.sold_units === null || row.spoiled_units !== null)) ||
-              row.revenue_rub !== null ||
-              row.change_percent !== null ||
-              row.profit_rub !== null)),
-      )
+      const invalidRow =
+        result.mode === 'history' &&
+        result.items.some(
+          (row) =>
+            (!row.fulfillment && (row.sold_units === null || row.spoiled_units !== null)) ||
+            row.revenue_rub !== null ||
+            row.change_percent !== null ||
+            row.profit_rub !== null,
+        )
       if (invalidRow || new Set(result.items.map(({ sku }) => sku)).size !== result.items.length) {
         throw new ApiError(200, 'invalid_response')
       }
@@ -506,21 +465,8 @@ export function createHttpAnalytics(fetcher?: typeof fetch): AnalyticsApi {
       const result = await get(branchId, 'products/' + encodeURIComponent(sku), detail, selection)
       if (
         result.sku !== sku ||
-        !validSeries(
-          result.history,
-          result.period,
-          result.data_mode === 'live' ? count : undefined,
-        ) ||
-        (result.daily_sales &&
-          !validDatedRows(
-            result.daily_sales,
-            result.period,
-            result.data_mode === 'live' ? count : undefined,
-          )) ||
-        (result.data_mode === 'live' &&
-          result.financials &&
-          (!wholeOrUnknown(result.financials.written_units) ||
-            !wholeOrUnknown(result.financials.spoiled_units)))
+        !validSeries(result.history, result.period) ||
+        (result.daily_sales && !validDatedRows(result.daily_sales, result.period))
       ) {
         throw new ApiError(200, 'invalid_response')
       }

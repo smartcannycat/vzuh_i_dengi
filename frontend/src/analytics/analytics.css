@@ -23,7 +23,6 @@
 }
 .title-row { justify-content: space-between; flex-wrap: wrap; margin-bottom: 24px; }
 .subtitle { margin-top: 8px; color: var(--muted); overflow-wrap: anywhere; }
-.analytics-demo { display: none; }
 .actions, .form-end { flex-wrap: wrap; }
 .form-end { justify-content: flex-end; }
 .panel-heading { justify-content: space-between; flex-wrap: wrap; }
@@ -152,9 +151,6 @@
 .analytics-feedback .btn { margin-top: 8px; }
 .recommendation-review > .form-end { padding: 12px 20px; }
 
-@media (max-width: 1040px) {
-  .analytics-demo { display: inline; }
-}
 @media (max-width: 800px) {
   .analysis-grid { grid-template-columns: 1fr; }
 }

@@ -32,9 +32,8 @@ test('вкладка продаж сравнивает 10 и 100 порций н
   })
   try {
     const report: AnalyticsOverview = {
-      branch_id: 'demo',
-      branch_name: 'Демо',
-      data_mode: 'demo',
+      branch_id: 'center',
+      branch_name: 'Центр',
       timezone: 'Asia/Vladivostok',
       period,
       financials: null,
@@ -85,9 +84,8 @@ test('продажи показывают известные факты без �
     const period = { from: '2026-06-07', to: '2026-06-07' }
     const unknown = { units: null, coverage: 'none' } as const
     const report: AnalyticsOverview = {
-      branch_id: 'demo',
-      branch_name: 'Демо',
-      data_mode: 'demo',
+      branch_id: 'center',
+      branch_name: 'Центр',
       timezone: 'Asia/Vladivostok',
       period,
       financials: null,

@@ -32,13 +32,12 @@ export function orderCsv(plan: OrderPlan) {
   return '\uFEFF' + records.map((record) => record.map(cell).join(';')).join('\r\n')
 }
 
-export function downloadOrder(plan: OrderPlan, demo: boolean) {
+export function downloadOrder(plan: OrderPlan) {
   const csv = orderCsv(plan)
   if (csv === null) return
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
-  link.download =
-    (demo ? 'Демо · ' : '') + 'Заявка ' + plan.branchName + ' ' + plan.deliveryDate + '.csv'
+  link.download = 'Заявка ' + plan.branchName + ' ' + plan.deliveryDate + '.csv'
   link.href = url
   document.body.append(link)
   link.click()

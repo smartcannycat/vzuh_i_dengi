@@ -102,7 +102,6 @@ export interface OrderPlan {
   deliveryTimesByWorkshop: Record<string, string | null>
   submissionWindows?: SubmissionWindows
   timezone: string
-  dataMode: 'demo' | 'live' | null
   snapshotAvailable: boolean
   canEdit?: boolean
   asOf: string | null

@@ -43,22 +43,18 @@ const writeoffReport = computed(() => props.overview?.writeoffs ?? props.overvie
 const signal = computed(() => writeoffReport.value?.spoilage_signal)
 const note = computed(() => {
   if (!props.overview) return ''
-  const { writeoffs, financials, period, data_mode: mode } = props.overview
-  if (!writeoffs)
-    return financials ? reportNote(financials.covered_days, period, mode === 'demo') : ''
-  return [
-    mode === 'demo' ? 'Демоданные.' : '',
-    ...(
-      [
-        ['Порции', writeoffs.coverage.written_units],
-        ['Стоимость', writeoffs.coverage.writeoff_cost_rub],
-      ] as const
-    ).flatMap(([label, coverage]) => {
+  const { writeoffs, financials, period } = props.overview
+  if (!writeoffs) return financials ? reportNote(financials.covered_days, period) : ''
+  return (
+    [
+      ['Порции', writeoffs.coverage.written_units],
+      ['Стоимость', writeoffs.coverage.writeoff_cost_rub],
+    ] as const
+  )
+    .flatMap(([label, coverage]) => {
       const note = coverageNote(coverage, period)
       return note ? [label + ' · ' + note] : []
-    }),
-  ]
-    .filter(Boolean)
+    })
     .join(' ')
 })
 const causes = computed(() =>

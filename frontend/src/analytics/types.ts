@@ -7,7 +7,6 @@ export interface AnalyticsContext {
   branch_id: string
   branch_name: string
   timezone: string
-  data_mode: 'demo' | 'live'
   period: AnalyticsPeriod
 }
 

@@ -5,7 +5,6 @@ import AppIcon from './ui/AppIcon.vue'
 
 defineProps<{
   section: WorkspaceSection
-  demoData: boolean
   role: SessionInfo['role']
   username?: string | null
   signingIn: boolean
@@ -37,7 +36,7 @@ function skip() {
           />
         </svg>
         <span class="brand">FreshCore</span>
-        <span class="module">{{ demoData ? 'Автозаказ · Демо' : 'Автозаказ' }}</span>
+        <span class="module">Автозаказ</span>
       </div>
       <nav v-if="role" class="app-nav" aria-label="Основная навигация">
         <a href="#order" :aria-current="section === 'order' ? 'page' : undefined">

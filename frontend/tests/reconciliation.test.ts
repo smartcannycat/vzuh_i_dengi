@@ -30,7 +30,7 @@ test('форма сверки видна сразу на своей вкладк
   }
   try {
     const { default: AnalyticsPage } = await vite.ssrLoadModule('/src/analytics/AnalyticsPage.vue')
-    const props = { api, branchId: 'demo' }
+    const props = { api, branchId: 'center' }
     const overview = await renderToString(h(AnalyticsPage, { ...props, section: 'overview' }))
     const report = await renderToString(h(AnalyticsPage, { ...props, section: 'reconciliation' }))
     expect(overview).toContain('Сверка по дням')

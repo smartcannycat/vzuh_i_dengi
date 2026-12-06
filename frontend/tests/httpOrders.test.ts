@@ -116,7 +116,7 @@ const plan: OrderScreenResponse = {
   assessment,
   warnings: ['Текущий риск'],
   explanation: 'Оценка на дату поставки',
-  data_mode: 'demo',
+  data_mode: 'live',
   delivery_time: null,
   delivery_times_by_workshop: { TO_GO: '09:00', FACTORY: '11:30' },
   comparison_periods: (
@@ -231,7 +231,7 @@ const standPlan: Schemas['PlanResponse'] = {
   },
   branch_name: plan.branch_name,
   as_of: plan.as_of,
-  data_version: 'manager-demo-v1',
+  data_version: plan.data_version,
   rules_version: plan.rules_version,
   scenario_count: 20,
   max_shortages: 2,
@@ -269,7 +269,6 @@ test('план и правка стенда читаются без полей �
   )
   const initial = await api.getPlan('b/1')
   expect(initial).toMatchObject({
-    dataMode: 'demo',
     snapshotAvailable: true,
     deliveryTime: null,
     comparisonPeriods: [],
@@ -390,7 +389,6 @@ test('чтение, PATCH и подтверждение используют ф�
     ),
   )
   const result = await api.getPlan('b/1')
-  expect(result?.dataMode).toBe('demo')
   expect(result?.timezone).toBe('Asia/Vladivostok')
   expect(result?.order.lines.map((line) => line.availableStock)).toEqual([0, null, 6])
   expect(result?.order.lines.map((line) => line.risk)).toEqual([
@@ -491,11 +489,12 @@ test('чтение, PATCH и подтверждение используют ф�
   ])
 })
 
-test('постоянная ссылка использует снимок заказа и время цехов для CSV', async () => {
+test('постоянная ссылка использует снимок и время цехов для CSV без признака источника данных', async () => {
+  const { data_mode: _, ...screen } = plan
   const api = createHttpOrders(
     createHttp(async () =>
       Response.json({
-        ...plan,
+        ...screen,
         order: confirmed,
         demand_factors: null,
         delivery_times_by_workshop: { TO_GO: '09:00', FACTORY: null },

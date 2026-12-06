@@ -19,8 +19,6 @@ import './orders/supply.css'
 
 const analyticsPage = shallowRef<(typeof import('./analytics/AnalyticsPage.vue'))['default']>()
 const isHealth = /^\/health\/?$/.test(location.pathname)
-const orderDemoData = ref(false)
-const analyticsDemoData = ref(false)
 const revision = ref(0)
 const analyticsApi = shallowRef<AnalyticsApi>()
 const startupError = ref(false)
@@ -59,10 +57,6 @@ let focusOnNavigation = false
 
 function updateSession(next: SessionInfo) {
   sync(next)
-  if (next.username !== session.value?.username || next.role !== session.value?.role) {
-    orderDemoData.value = false
-    analyticsDemoData.value = false
-  }
   session.value = next
 }
 
@@ -162,10 +156,9 @@ function navigateBranch(event: Event) {
   selectBranch((event.target as HTMLSelectElement).value)
 }
 
-function orderContext(branch: string, order: string, hasDemoData: boolean) {
+function orderContext(branch: string, order: string) {
   if (isAdministrator.value && branch !== context.value.branchId) return
   if (section.value === 'order') showOrder(branch, order)
-  orderDemoData.value = hasDemoData
 }
 
 onMounted(() => {
@@ -185,7 +178,6 @@ onBeforeUnmount(() => {
     <AppHeader
       v-if="hasWorkspace"
       :section="section"
-      :demo-data="inAnalytics ? analyticsDemoData : orderDemoData"
       :role="session?.role ?? null"
       :username="session?.username"
       :signing-out="signingOut"
@@ -263,7 +255,6 @@ onBeforeUnmount(() => {
           :branch-label="selectedBranch?.name"
           :branch-timezone="selectedBranch?.timezone"
           :revision="revision"
-          @context="analyticsDemoData = $event.demo"
           @navigate="navigateSection"
           @vue:mounted="focusMain"
         />

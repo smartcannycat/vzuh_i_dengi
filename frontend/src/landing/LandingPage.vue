@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
-import LandingResearch from './LandingResearch.vue'
-import orderScreenshot from './supply-order.png'
+import orderScreenshot from './supply-order.webp'
 
 const navigation = [
   { id: 'solution', label: 'Решение' },
-  { id: 'results', label: 'Показатели' },
   { id: 'team', label: 'Команда' },
 ]
 
@@ -71,22 +69,20 @@ onMounted(() => {
               стоимости списаний и ожидаемой прибыли. Менеджер правит порции и подтверждает заказ
               для всех цехов.
             </p>
-            <a class="landing-button" href="#results">
-              Посмотреть показатели <AppIcon name="chevron-down" :size="18" />
+            <a class="landing-button" href="/app">
+              Открыть кабинет <AppIcon name="arrow-right" />
             </a>
           </div>
           <img
             class="hero-image"
             :src="orderScreenshot"
-            alt="Демозаявка FreshCore с тремя вариантами поставки, финансовой оценкой и порциями по блюдам"
-            width="2176"
-            height="1620"
+            alt="Заявка на поставку в FreshCore с вариантами прогноза и порциями по блюдам"
+            width="1920"
+            height="988"
             fetchpriority="high"
           />
         </div>
       </section>
-
-      <LandingResearch class="landing-frame" />
 
       <section id="team" class="team" aria-labelledby="team-title">
         <div class="landing-frame">
@@ -109,16 +105,6 @@ onMounted(() => {
               <p class="member-work">{{ member.work }}</p>
             </li>
           </ul>
-
-          <div class="collaboration">
-            <h2>Начнём разработку вместе</h2>
-            <address class="collaboration-contact">
-              <p>Почта</p>
-              <a class="landing-link" href="mailto:hello@example.com">
-                hello@example.com <AppIcon name="arrow-right" />
-              </a>
-            </address>
-          </div>
         </div>
       </section>
     </main>
@@ -157,8 +143,7 @@ onMounted(() => {
   outline: 2px solid currentColor;
   outline-offset: 4px;
 }
-.landing :deep(section[id]),
-.landing :deep(#research),
+.landing section[id],
 #team-members {
   scroll-margin-top: 16px;
 }
@@ -256,7 +241,8 @@ onMounted(() => {
 }
 .hero-layout {
   display: grid;
-  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1fr);
+  width: min(1640px, calc(100% - 2 * var(--landing-gutter)));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.25fr);
   align-items: center;
   gap: clamp(24px, 5vw, 70px);
 }
@@ -296,8 +282,7 @@ onMounted(() => {
   border-top: 1px solid var(--landing-line);
   background: #eeeee3;
 }
-.team-heading,
-.collaboration {
+.team-heading {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: start;
@@ -349,24 +334,6 @@ onMounted(() => {
   font-size: 13px;
   font-weight: 650;
 }
-.collaboration {
-  align-items: center;
-  margin-top: clamp(34px, 6vw, 75px);
-  padding: clamp(22px, 4vw, 56px);
-  border-radius: 8px;
-  background: var(--landing-green);
-  color: var(--landing-accent);
-}
-.collaboration-contact {
-  font-style: normal;
-}
-.collaboration-contact p {
-  color: var(--landing-paper);
-}
-.collaboration-contact .landing-link {
-  margin-top: 6px;
-  font-size: clamp(18px, 2.3vw, 28px);
-}
 .landing-footer {
   display: flex;
   align-items: center;
@@ -383,6 +350,9 @@ onMounted(() => {
   transform: rotate(180deg);
 }
 @media (max-width: 920px) {
+  .hero-layout {
+    grid-template-columns: 1fr;
+  }
   .team-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -398,9 +368,7 @@ onMounted(() => {
     grid-column: 1 / -1;
     font-size: 14px;
   }
-  .hero-layout,
-  .team-heading,
-  .collaboration {
+  .team-heading {
     grid-template-columns: 1fr;
   }
   .hero h1 {
@@ -410,11 +378,6 @@ onMounted(() => {
 @media (max-width: 370px) {
   .hero {
     padding-block: 20px 24px;
-  }
-  .hero-image {
-    aspect-ratio: 1.7;
-    object-fit: cover;
-    object-position: center top;
   }
   .team-grid {
     grid-template-columns: 1fr;
