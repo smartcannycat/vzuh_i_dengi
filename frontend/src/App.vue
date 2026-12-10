@@ -182,16 +182,13 @@ onBeforeUnmount(() => {
     <p v-if="logoutError" class="frame critical feedback" role="alert">{{ logoutError }}</p>
     <main v-if="!hasWorkspace" id="main" class="login-page" tabindex="-1">
       <ManagerLogin
-        v-if="session"
         standalone
-        title="Вход в приложение"
+        title="Вход в FreshCore"
         :authenticate="authenticate"
+        :session-error="sessionError"
+        :checking-session="!session && !sessionError"
+        @retry-session="checkSession"
       />
-      <section v-else-if="sessionError" class="sheet empty-state">
-        <strong class="critical" role="alert">{{ sessionError }}</strong>
-        <button type="button" class="text-button" @click="checkSession">Повторить</button>
-      </section>
-      <p v-else class="login-status" role="status">Проверяем сессию…</p>
     </main>
     <main
       v-else-if="session?.role === null"
@@ -310,14 +307,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .login-page {
-  display: grid;
-  grid-template-columns: minmax(0, 480px);
-  place-content: center;
   min-height: 100dvh;
-  padding: 24px 16px;
-}
-.login-status {
-  text-align: center;
+  padding: 0;
 }
 .session-page {
   max-width: 432px;
