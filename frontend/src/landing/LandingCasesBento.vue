@@ -1,33 +1,43 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { getDishPhoto } from '../orders/dishMedia'
+
+const photos = {
+  philadelphia: getDishPhoto('Филадельфия Классик'),
+  vzuhRoll: getDishPhoto('Вжух ролл с лососем'),
+  california: getDishPhoto('Калифорния Классик'),
+  poke: getDishPhoto('Поке с лососем'),
+  tomYum: getDishPhoto('Суп Том Ям'),
+  sandwich: getDishPhoto('Сэндвич с креветками'),
+}
 
 /* Case 01: 20-scenario risk threshold */
 type RiskCaseId = 'lean' | 'balance' | 'stock'
 const riskCase = ref<RiskCaseId>('balance')
 const riskCases: Record<
   RiskCaseId,
-  { label: string; misses: number; badge: string; excluded: boolean; margin: string }
+  { label: string; misses: number; badge: string; excluded: boolean; qty: number }
 > = {
   lean: {
     label: 'Меньше списаний',
     misses: 3,
     badge: 'Исключён',
     excluded: true,
-    margin: '+44 900 ₽',
+    qty: 14,
   },
   balance: {
     label: 'Баланс',
     misses: 1,
     badge: 'Рекомендован',
     excluded: false,
-    margin: '+48 210 ₽',
+    qty: 18,
   },
   stock: {
     label: 'Запас ходовых',
     misses: 0,
     badge: 'В норме',
     excluded: false,
-    margin: '+45 640 ₽',
+    qty: 22,
   },
 }
 const activeRisk = computed(() => riskCases[riskCase.value])
@@ -36,37 +46,93 @@ const activeRisk = computed(() => riskCases[riskCase.value])
 type WorkshopFilter = 'all' | 'rolls' | 'factory'
 const workshopFilter = ref<WorkshopFilter>('all')
 
-/* Case 03: Evening markdown 21:00 */
-const isMarkdownExcluded = ref(false)
+/* Case 03: Real demand factors (weather, calendar, paydays) */
+const activeFactors = ref({
+  friday: true,
+  rain: false,
+  payday: true,
+})
+
+function toggleFactor(key: 'friday' | 'rain' | 'payday') {
+  activeFactors.value[key] = !activeFactors.value[key]
+}
+
+const factorMultiplier = computed(() => {
+  let mult = 1
+  if (activeFactors.value.friday) mult += 0.18
+  if (activeFactors.value.rain) mult -= 0.12
+  if (activeFactors.value.payday) mult += 0.14
+  return mult
+})
+
+const forecastPortions = computed(() => Math.round(16 * factorMultiplier.value))
+
+const forecastDeltaLabel = computed(() => {
+  const pct = Math.round((factorMultiplier.value - 1) * 100)
+  if (pct > 0) return `+${pct}% к базе`
+  if (pct < 0) return `${pct}% к базе`
+  return 'базовый день'
+})
+
+// Hourly demand profile (09:00 -> 22:00) mapped to SVG coordinates (width 280, height 88)
+const baseProfile = [10, 18, 34, 58, 46, 38, 52, 72, 64, 30]
+const curvePoints = computed(() => {
+  const m = factorMultiplier.value
+  return baseProfile.map((val, idx) => {
+    const x = Math.round((idx / (baseProfile.length - 1)) * 280)
+    const scaled = Math.min(96, Math.max(8, val * m))
+    const y = Math.round(84 - (scaled / 100) * 74)
+    return { x, y }
+  })
+})
+
+const linePath = computed(() =>
+  curvePoints.value.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' '),
+)
+
+const areaPath = computed(() => `${linePath.value} L280,88 L0,88 Z`)
+
+const basePath = computed(() =>
+  baseProfile
+    .map((val, idx) => {
+      const x = Math.round((idx / (baseProfile.length - 1)) * 280)
+      const y = Math.round(84 - (val / 100) * 74)
+      return `${idx === 0 ? 'M' : 'L'}${x},${y}`
+    })
+    .join(' '),
+)
 
 /* Case 04: Post-sales reconciliation */
-type ReconDishId = 'philadelphia' | 'onigiri'
+type ReconDishId = 'philadelphia' | 'poke'
 const reconDish = ref<ReconDishId>('philadelphia')
 const reconData: Record<
   ReconDishId,
   {
+    name: string
+    photo: string | null
     ordered: number
     delivered: number
     shortfall: number
-    soldFull: number
-    soldMarkdown: number
+    sold: number
     writeoff: number
   }
 > = {
   philadelphia: {
+    name: 'Филадельфия Классик',
+    photo: photos.philadelphia,
     ordered: 18,
     delivered: 16,
     shortfall: 2,
-    soldFull: 12,
-    soldMarkdown: 3,
+    sold: 15,
     writeoff: 1,
   },
-  onigiri: {
+  poke: {
+    name: 'Поке с лососем',
+    photo: photos.poke,
     ordered: 22,
     delivered: 22,
     shortfall: 0,
-    soldFull: 17,
-    soldMarkdown: 4,
+    sold: 21,
     writeoff: 1,
   },
 }
@@ -88,27 +154,40 @@ const activeRecon = computed(() => reconData[reconDish.value])
       </div>
 
       <div class="bento-grid">
-        <!-- CASE 01 -->
+        <!-- CASE 01: Dish photo + oversized risk gauge + 20-scenario strip -->
         <article class="bento-cell">
           <div class="cell-stage">
-            <div class="mini-panel">
-              <div class="mini-head">
-                <div class="mini-pills" role="group" aria-label="Сравнение стратегий по риску">
-                  <button
-                    v-for="(item, id) in riskCases"
-                    :key="id"
-                    type="button"
-                    class="mini-chip"
-                    :class="{ 'mini-chip--active': riskCase === id }"
-                    @click="riskCase = id as RiskCaseId"
-                  >
-                    {{ item.label }}
-                  </button>
-                </div>
+            <div class="stage-card">
+              <div class="stage-top-pills" role="group" aria-label="Сравнение стратегий по риску">
+                <button
+                  v-for="(item, id) in riskCases"
+                  :key="id"
+                  type="button"
+                  class="mini-chip"
+                  :class="{ 'mini-chip--active': riskCase === id }"
+                  @click="riskCase = id as RiskCaseId"
+                >
+                  {{ item.label }}
+                </button>
               </div>
 
-              <div class="focal-stat-row">
-                <div class="focal-value-group">
+              <div class="risk-hero-row">
+                <div class="dish-hero">
+                  <img
+                    v-if="photos.philadelphia"
+                    class="dish-photo-lg"
+                    :src="photos.philadelphia"
+                    alt="Филадельфия Классик"
+                    width="52"
+                    height="52"
+                  />
+                  <div class="dish-meta">
+                    <strong>Филадельфия</strong>
+                    <span>{{ activeRisk.qty }} порций</span>
+                  </div>
+                </div>
+
+                <div class="risk-readout">
                   <strong
                     class="focal-num"
                     :class="activeRisk.excluded ? 'focal-num--risk' : 'focal-num--ok'"
@@ -122,7 +201,6 @@ const activeRecon = computed(() => reconData[reconDish.value])
                     {{ activeRisk.badge }}
                   </span>
                 </div>
-                <span class="focal-aside">{{ activeRisk.margin }}</span>
               </div>
 
               <div class="risk-dots" aria-hidden="true">
@@ -153,12 +231,12 @@ const activeRecon = computed(() => reconData[reconDish.value])
           </div>
         </article>
 
-        <!-- CASE 02 -->
+        <!-- CASE 02: Real dish photo piles splitting into 2 workshops -> 1C -->
         <article class="bento-cell">
           <div class="cell-stage">
-            <div class="mini-panel">
-              <div class="mini-head">
-                <div class="mini-pills" role="group" aria-label="Фильтр цеха">
+            <div class="stage-card">
+              <div class="stage-top-row">
+                <div class="stage-top-pills" role="group" aria-label="Фильтр цеха">
                   <button
                     type="button"
                     class="mini-chip"
@@ -187,53 +265,40 @@ const activeRecon = computed(() => reconData[reconDish.value])
                 <span class="mini-badge mini-badge--ok">1С · OK</span>
               </div>
 
-              <div class="route-flow">
-                <div class="route-source">
-                  <div
-                    class="route-row"
-                    :class="{ 'route-row--dim': workshopFilter === 'factory' }"
-                  >
-                    <span>Филадельфия</span>
-                    <code>18 шт.</code>
+              <div class="workshop-split">
+                <div
+                  class="ws-card"
+                  :class="{
+                    'ws-card--active': workshopFilter === 'rolls',
+                    'ws-card--dim': workshopFilter === 'factory',
+                  }"
+                >
+                  <div class="photo-stack" aria-hidden="true">
+                    <img v-if="photos.philadelphia" :src="photos.philadelphia" alt="" />
+                    <img v-if="photos.vzuhRoll" :src="photos.vzuhRoll" alt="" />
+                    <img v-if="photos.california" :src="photos.california" alt="" />
                   </div>
-                  <div class="route-row" :class="{ 'route-row--dim': workshopFilter === 'rolls' }">
-                    <span>Онигири лосось</span>
-                    <code>22 шт.</code>
-                  </div>
-                  <div class="route-row route-row--zero">
-                    <span>Сет сезонный</span>
-                    <code>0 · не уходит</code>
+                  <div class="ws-info">
+                    <strong>Цех роллов</strong>
+                    <span>31 блюдо → заявка #1</span>
                   </div>
                 </div>
 
-                <div class="route-arrow" aria-hidden="true">→</div>
-
-                <div class="route-targets">
-                  <div
-                    class="doc-card"
-                    :class="{
-                      'doc-card--active': workshopFilter === 'rolls',
-                      'doc-card--dim': workshopFilter === 'factory',
-                    }"
-                  >
-                    <div class="doc-top">
-                      <strong>Цех роллов</strong>
-                      <span class="doc-count">31</span>
-                    </div>
-                    <span>228 порций · 1 заявка</span>
+                <div
+                  class="ws-card"
+                  :class="{
+                    'ws-card--active': workshopFilter === 'factory',
+                    'ws-card--dim': workshopFilter === 'rolls',
+                  }"
+                >
+                  <div class="photo-stack" aria-hidden="true">
+                    <img v-if="photos.poke" :src="photos.poke" alt="" />
+                    <img v-if="photos.tomYum" :src="photos.tomYum" alt="" />
+                    <img v-if="photos.sandwich" :src="photos.sandwich" alt="" />
                   </div>
-                  <div
-                    class="doc-card"
-                    :class="{
-                      'doc-card--active': workshopFilter === 'factory',
-                      'doc-card--dim': workshopFilter === 'rolls',
-                    }"
-                  >
-                    <div class="doc-top">
-                      <strong>Фабрика-кухня</strong>
-                      <span class="doc-count">46</span>
-                    </div>
-                    <span>312 порций · 1 заявка</span>
+                  <div class="ws-info">
+                    <strong>Фабрика-кухня</strong>
+                    <span>46 блюд → заявка #2</span>
                   </div>
                 </div>
               </div>
@@ -253,54 +318,61 @@ const activeRecon = computed(() => reconData[reconDish.value])
           </div>
         </article>
 
-        <!-- CASE 03 -->
+        <!-- CASE 03: Real Demand Factors (Weather, Calendar, Paydays) + live SVG curve -->
         <article class="bento-cell">
           <div class="cell-stage">
-            <div class="mini-panel">
-              <div class="mini-head">
-                <div class="mini-pills" role="group" aria-label="Режим вечерней уценки">
+            <div class="stage-card">
+              <div class="stage-top-row">
+                <div class="stage-top-pills" role="group" aria-label="Факторы спроса">
                   <button
                     type="button"
                     class="mini-chip"
-                    :class="{ 'mini-chip--active': !isMarkdownExcluded }"
-                    @click="isMarkdownExcluded = false"
+                    :class="{ 'mini-chip--active': activeFactors.friday }"
+                    @click="toggleFactor('friday')"
                   >
-                    Участвует (69)
+                    Пятница
                   </button>
                   <button
                     type="button"
                     class="mini-chip"
-                    :class="{ 'mini-chip--active': isMarkdownExcluded }"
-                    @click="isMarkdownExcluded = true"
+                    :class="{ 'mini-chip--active': activeFactors.rain }"
+                    @click="toggleFactor('rain')"
                   >
-                    Исключение (8)
+                    Дождь +8°
+                  </button>
+                  <button
+                    type="button"
+                    class="mini-chip"
+                    :class="{ 'mini-chip--active': activeFactors.payday }"
+                    @click="toggleFactor('payday')"
+                  >
+                    Зарплата 25-е
                   </button>
                 </div>
-                <code class="formula-pill">
-                  {{ isMarkdownExcluded ? 'без скидки' : '(p + 1) // 2' }}
-                </code>
+                <strong class="curve-kpi">{{ forecastPortions }} шт.</strong>
               </div>
 
-              <div class="price-focal">
-                <span class="price-old">
-                  {{ isMarkdownExcluded ? '389,00 ₽' : '514,29 ₽' }}
-                </span>
-                <span class="price-arrow" aria-hidden="true">→</span>
-                <strong class="price-new" :class="{ 'price-new--warn': !isMarkdownExcluded }">
-                  {{ isMarkdownExcluded ? '389,00 ₽' : '257,15 ₽' }}
-                </strong>
-                <span
-                  class="mini-badge"
-                  :class="isMarkdownExcluded ? 'mini-badge--neutral' : 'mini-badge--warn'"
+              <div class="curve-wrap">
+                <svg
+                  class="demand-svg"
+                  viewBox="0 0 280 88"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
                 >
-                  {{ isMarkdownExcluded ? '0%' : '−50%' }}
-                </span>
-              </div>
-
-              <div class="timeline-bar" aria-hidden="true">
-                <div class="tl-full">09:00 — 21:00 · Полная цена</div>
-                <div class="tl-evening" :class="{ 'tl-evening--off': isMarkdownExcluded }">
-                  {{ isMarkdownExcluded ? '21:00 · Без скидки' : '21:00 · Уценка' }}
+                  <defs>
+                    <linearGradient id="lv2-curve-fill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#15803d" stop-opacity="0.22" />
+                      <stop offset="100%" stop-color="#15803d" stop-opacity="0.02" />
+                    </linearGradient>
+                  </defs>
+                  <path class="curve-base" :d="basePath" />
+                  <path class="curve-area" :d="areaPath" />
+                  <path class="curve-line" :d="linePath" />
+                </svg>
+                <div class="curve-axis">
+                  <span>09:00</span>
+                  <span class="curve-delta">{{ forecastDeltaLabel }}</span>
+                  <span>22:00</span>
                 </div>
               </div>
             </div>
@@ -308,23 +380,23 @@ const activeRecon = computed(() => reconData[reconDish.value])
 
           <div class="cell-copy">
             <span class="cell-tag">
-              <span class="lv2-dot lv2-dot--warn" aria-hidden="true"></span>
-              03 · ВЕЧЕРНЯЯ УЦЕНКА
+              <span class="lv2-dot lv2-dot--ok" aria-hidden="true"></span>
+              03 · ФАКТОРЫ СПРОСА
             </span>
-            <h3>Скидка −50% после 21:00</h3>
+            <h3>Погода, календарь и выплаты</h3>
             <p>
-              Расчёт ведётся в целых копейках с учётом 8 исключений из скидки. Половина копейки
-              округляется вверх по правилам кассы.
+              Модель учитывает день недели, праздники, дни зарплат и погоду во Владивостоке,
+              корректируя прогноз по каждой позиции.
             </p>
           </div>
         </article>
 
-        <!-- CASE 04 -->
+        <!-- CASE 04: Visual shift reconciliation with dish photo + vertical bars -->
         <article class="bento-cell">
           <div class="cell-stage">
-            <div class="mini-panel">
-              <div class="mini-head">
-                <div class="mini-pills" role="group" aria-label="Выбор блюда для сверки">
+            <div class="stage-card">
+              <div class="stage-top-row">
+                <div class="stage-top-pills" role="group" aria-label="Выбор блюда для сверки">
                   <button
                     type="button"
                     class="mini-chip"
@@ -336,10 +408,10 @@ const activeRecon = computed(() => reconData[reconDish.value])
                   <button
                     type="button"
                     class="mini-chip"
-                    :class="{ 'mini-chip--active': reconDish === 'onigiri' }"
-                    @click="reconDish = 'onigiri'"
+                    :class="{ 'mini-chip--active': reconDish === 'poke' }"
+                    @click="reconDish = 'poke'"
                   >
-                    Онигири
+                    Поке с лососем
                   </button>
                 </div>
                 <span v-if="activeRecon.shortfall > 0" class="mini-badge mini-badge--risk">
@@ -348,49 +420,65 @@ const activeRecon = computed(() => reconData[reconDish.value])
                 <span v-else class="mini-badge mini-badge--ok">Довезено 100%</span>
               </div>
 
-              <!-- Visual shift breakdown bar -->
-              <div class="recon-bar" aria-hidden="true">
-                <span
-                  class="rb-seg rb-seg--full"
-                  :style="{ flex: activeRecon.soldFull }"
-                  title="Продано по полной цене"
-                ></span>
-                <span
-                  class="rb-seg rb-seg--md"
-                  :style="{ flex: activeRecon.soldMarkdown }"
-                  title="Продано по уценке"
-                ></span>
-                <span
-                  class="rb-seg rb-seg--wo"
-                  :style="{ flex: activeRecon.writeoff }"
-                  title="Списание"
-                ></span>
-                <span
-                  v-if="activeRecon.shortfall > 0"
-                  class="rb-seg rb-seg--short"
-                  :style="{ flex: activeRecon.shortfall }"
-                  title="Недопоставка"
-                ></span>
-              </div>
+              <div class="recon-visual">
+                <img
+                  v-if="activeRecon.photo"
+                  class="dish-photo-lg"
+                  :src="activeRecon.photo"
+                  :alt="activeRecon.name"
+                  width="52"
+                  height="52"
+                />
 
-              <dl class="recon-stats">
-                <div class="recon-stat">
-                  <dt>Заказано</dt>
-                  <dd>{{ activeRecon.ordered }} шт.</dd>
+                <div class="recon-bars">
+                  <div class="rb-col">
+                    <span class="rb-val">{{ activeRecon.ordered }}</span>
+                    <div class="rb-track">
+                      <span class="rb-fill rb-fill--plan" style="height: 100%"></span>
+                    </div>
+                    <span class="rb-lbl">План</span>
+                  </div>
+
+                  <div class="rb-col">
+                    <span class="rb-val">{{ activeRecon.delivered }}</span>
+                    <div class="rb-track">
+                      <span
+                        class="rb-fill rb-fill--deliv"
+                        :style="{
+                          height: `${Math.round((activeRecon.delivered / activeRecon.ordered) * 100)}%`,
+                        }"
+                      ></span>
+                    </div>
+                    <span class="rb-lbl">Факт</span>
+                  </div>
+
+                  <div class="rb-col">
+                    <span class="rb-val">{{ activeRecon.sold }}</span>
+                    <div class="rb-track">
+                      <span
+                        class="rb-fill rb-fill--sold"
+                        :style="{
+                          height: `${Math.round((activeRecon.sold / activeRecon.ordered) * 100)}%`,
+                        }"
+                      ></span>
+                    </div>
+                    <span class="rb-lbl">Продано</span>
+                  </div>
+
+                  <div class="rb-col">
+                    <span class="rb-val">{{ activeRecon.writeoff }}</span>
+                    <div class="rb-track">
+                      <span
+                        class="rb-fill rb-fill--wo"
+                        :style="{
+                          height: `${Math.max(12, Math.round((activeRecon.writeoff / activeRecon.ordered) * 100))}%`,
+                        }"
+                      ></span>
+                    </div>
+                    <span class="rb-lbl">Списано</span>
+                  </div>
                 </div>
-                <div class="recon-stat">
-                  <dt>Довезено</dt>
-                  <dd>{{ activeRecon.delivered }} шт.</dd>
-                </div>
-                <div class="recon-stat">
-                  <dt>Продано</dt>
-                  <dd>{{ activeRecon.soldFull }} + {{ activeRecon.soldMarkdown }} уцен.</dd>
-                </div>
-                <div class="recon-stat">
-                  <dt>Списание</dt>
-                  <dd>{{ activeRecon.writeoff }} шт.</dd>
-                </div>
-              </dl>
+              </div>
             </div>
           </div>
 
@@ -401,7 +489,7 @@ const activeRecon = computed(() => reconData[reconDish.value])
             </span>
             <h3>План заказа против факта</h3>
             <p>
-              Отчёт разделяет недопоставку цеха, продажи по полной и уценённой цене и списания — не
+              После продаж отчёт разделяет недопоставку цеха, фактические продажи и списания — не
               меняя подтверждённый заказ.
             </p>
           </div>
@@ -455,26 +543,30 @@ const activeRecon = computed(() => reconData[reconDish.value])
   border-bottom: 0;
 }
 
+/* Distinct technical dot-grid stage separating visuals clearly from copy below */
 .cell-stage {
-  padding: clamp(18px, 2.6vw, 28px);
-  background: var(--lv2-surface-subtle);
+  padding: clamp(20px, 2.8vw, 30px);
+  background-color: #f4f4f6;
+  background-image: radial-gradient(rgba(0, 0, 0, 0.09) 0.8px, transparent 0.8px);
+  background-size: 14px 14px;
   border-bottom: 1px solid var(--lv2-rail);
-  height: 240px;
+  height: 256px;
   display: flex;
   align-items: center;
 }
 
-.mini-panel {
+.stage-card {
   width: 100%;
-  border: 1px solid var(--lv2-border);
-  border-radius: var(--lv2-radius-md);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 14px;
   background: var(--lv2-surface);
-  padding: 15px 16px;
+  box-shadow: 0 2px 10px -4px rgba(0, 0, 0, 0.06);
+  padding: 16px 18px;
   display: grid;
   gap: 14px;
 }
 
-.mini-head {
+.stage-top-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -482,10 +574,10 @@ const activeRecon = computed(() => reconData[reconDish.value])
   gap: 8px;
 }
 
-.mini-pills {
+.stage-top-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
 }
 
 .mini-chip {
@@ -518,9 +610,9 @@ const activeRecon = computed(() => reconData[reconDish.value])
 }
 
 .mini-badge {
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: var(--lv2-radius-pill);
-  font: 500 11px/1.4 var(--font-mono);
+  font: 500 11px/1.3 var(--font-mono);
   white-space: nowrap;
 }
 
@@ -529,38 +621,62 @@ const activeRecon = computed(() => reconData[reconDish.value])
   color: var(--lv2-signal-ok);
 }
 
-.mini-badge--warn {
-  background: var(--lv2-signal-warn-tint);
-  color: var(--lv2-signal-warn);
-}
-
 .mini-badge--risk {
   background: var(--lv2-signal-risk-tint);
   color: var(--lv2-signal-risk);
 }
 
-.mini-badge--neutral {
+/* Shared dish photo styling */
+.dish-photo-lg {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 1px solid var(--lv2-border);
+  flex: none;
   background: var(--lv2-surface-well);
-  color: var(--lv2-muted);
 }
 
-/* Case 01: Focal risk readout + 20-dot strip */
-.focal-stat-row {
+/* Case 01: Dish + Risk */
+.risk-hero-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.focal-value-group {
-  display: inline-flex;
+.dish-hero {
+  display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+}
+
+.dish-meta {
+  display: grid;
+  gap: 3px;
+}
+
+.dish-meta strong {
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--lv2-ink);
+}
+
+.dish-meta span {
+  font: 400 12px/1 var(--font-mono);
+  color: var(--lv2-muted);
+}
+
+.risk-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
 }
 
 .focal-num {
-  font: 500 26px/1 var(--font-mono);
-  letter-spacing: -0.03em;
+  font: 600 28px/1 var(--font-mono);
+  letter-spacing: -0.04em;
 }
 
 .focal-num--ok {
@@ -571,23 +687,18 @@ const activeRecon = computed(() => reconData[reconDish.value])
   color: var(--lv2-signal-risk);
 }
 
-.focal-aside {
-  font: 500 13px/1 var(--font-mono);
-  color: var(--lv2-ink-secondary);
-}
-
 .risk-dots {
   display: grid;
   grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: 6px;
-  padding: 10px;
-  border-radius: var(--lv2-radius-sm);
+  gap: 5px;
+  padding: 9px;
+  border-radius: 9px;
   background: var(--lv2-surface-subtle);
   border: 1px solid var(--lv2-rail);
 }
 
 .r-dot {
-  height: 11px;
+  height: 10px;
   border-radius: 3px;
   background: rgba(21, 128, 61, 0.2);
   transition: background-color var(--duration-fast) var(--ease-smooth-out);
@@ -602,240 +713,198 @@ const activeRecon = computed(() => reconData[reconDish.value])
 }
 
 .r-dot--threshold {
-  box-shadow: 3px 0 0 0 rgba(0, 0, 0, 0.28);
+  box-shadow: 2.5px 0 0 0 rgba(0, 0, 0, 0.3);
 }
 
-/* Case 02: Workshop routing */
-.route-flow {
+/* Case 02: Photo stacks -> 2 workshops */
+.workshop-split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.05fr);
-  align-items: center;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
-.route-source,
-.route-targets {
+.ws-card {
   display: grid;
-  gap: 6px;
-}
-
-.route-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 9px;
-  border-radius: var(--lv2-radius-sm);
-  border: 1px solid var(--lv2-rail);
+  gap: 12px;
+  padding: 13px;
+  border-radius: 11px;
+  border: 1px solid var(--lv2-border);
   background: var(--lv2-surface-subtle);
-  font-size: 12px;
-  color: var(--lv2-ink);
-  transition: opacity var(--duration-quick) var(--ease-smooth-out);
-}
-
-.route-row code {
-  font: 500 11px/1 var(--font-mono);
-  color: var(--lv2-ink-secondary);
-}
-
-.route-row--zero {
-  border-style: dashed;
-  color: var(--lv2-faint);
-}
-
-.route-row--zero span {
-  text-decoration: line-through;
-}
-
-.route-row--zero code {
-  color: var(--lv2-faint);
-}
-
-.route-row--dim,
-.doc-card--dim {
-  opacity: 0.32;
-}
-
-.route-arrow {
-  color: var(--lv2-ink);
-  font: 500 14px/1 var(--font-mono);
-}
-
-.doc-card {
-  display: grid;
-  gap: 3px;
-  padding: 8px 10px;
-  border-radius: var(--lv2-radius-sm);
-  border: 1px solid var(--lv2-border-strong);
-  background: var(--lv2-surface);
-  font-size: 11.5px;
-  color: var(--lv2-muted);
   transition:
     opacity var(--duration-quick) var(--ease-smooth-out),
     border-color var(--duration-quick) var(--ease-smooth-out),
     background-color var(--duration-quick) var(--ease-smooth-out);
 }
 
-.doc-card--active {
+.ws-card--active {
   border-color: var(--lv2-signal-ok);
   background: var(--lv2-signal-ok-tint);
 }
 
-.doc-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+.ws-card--dim {
+  opacity: 0.34;
 }
 
-.doc-top strong {
-  font-size: 12.5px;
+.photo-stack {
+  display: flex;
+  align-items: center;
+}
+
+.photo-stack img {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--lv2-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.photo-stack img + img {
+  margin-left: -10px;
+}
+
+.ws-info {
+  display: grid;
+  gap: 3px;
+}
+
+.ws-info strong {
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--lv2-ink);
 }
 
-.doc-count {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--lv2-surface-well);
-  color: var(--lv2-ink);
-  font: 500 11px/1.3 var(--font-mono);
+.ws-info span {
+  font: 400 11.5px/1.2 var(--font-mono);
+  color: var(--lv2-muted);
 }
 
-/* Case 03: Markdown 21:00 */
-.formula-pill {
-  padding: 3px 7px;
-  border-radius: 4px;
+/* Case 03: Interactive Demand Curve SVG */
+.curve-kpi {
+  font: 600 18px/1 var(--font-mono);
+  color: var(--lv2-signal-ok);
+  white-space: nowrap;
+}
+
+.curve-wrap {
+  display: grid;
+  gap: 6px;
+}
+
+.demand-svg {
+  display: block;
+  width: 100%;
+  height: 88px;
+  border-radius: 8px;
   background: var(--lv2-surface-subtle);
   border: 1px solid var(--lv2-rail);
-  color: var(--lv2-muted);
-  font: 400 11px/1 var(--font-mono);
 }
 
-.price-focal {
+.curve-base {
+  fill: none;
+  stroke: rgba(0, 0, 0, 0.16);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+
+.curve-area {
+  fill: url(#lv2-curve-fill);
+  transition: d var(--duration-medium) var(--ease-smooth-out);
+}
+
+.curve-line {
+  fill: none;
+  stroke: var(--lv2-signal-ok);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: d var(--duration-medium) var(--ease-smooth-out);
+}
+
+.curve-axis {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
+  font: 400 11px/1 var(--font-mono);
+  color: var(--lv2-faint);
+}
+
+.curve-delta {
+  color: var(--lv2-ink-secondary);
+  font-weight: 500;
+}
+
+/* Case 04: Visual vertical bars reconciliation */
+.recon-visual {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+}
+
+.recon-bars {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
+  align-items: end;
 }
 
-.price-old {
-  font: 400 15px/1 var(--font-mono);
-  color: var(--lv2-faint);
-  text-decoration: line-through;
+.rb-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
 }
 
-.price-arrow {
-  color: var(--lv2-faint);
-  font-family: var(--font-mono);
-}
-
-.price-new {
-  font: 500 24px/1 var(--font-mono);
-  letter-spacing: -0.03em;
+.rb-val {
+  font: 600 12px/1 var(--font-mono);
   color: var(--lv2-ink);
 }
 
-.price-new--warn {
-  color: var(--lv2-signal-warn);
-}
-
-.timeline-bar {
-  display: grid;
-  grid-template-columns: 1.55fr 1fr;
-  border-radius: var(--lv2-radius-sm);
-  overflow: hidden;
-  border: 1px solid var(--lv2-border);
-  font: 500 11px/1 var(--font-mono);
-}
-
-.tl-full {
-  padding: 9px 10px;
-  background: var(--lv2-surface-subtle);
-  color: var(--lv2-muted);
-}
-
-.tl-evening {
-  padding: 9px 10px;
-  background: var(--lv2-signal-warn-tint);
-  color: var(--lv2-signal-warn);
-  border-left: 1px solid rgba(180, 83, 9, 0.25);
-  text-align: center;
-  transition:
-    background-color var(--duration-quick) var(--ease-smooth-out),
-    color var(--duration-quick) var(--ease-smooth-out);
-}
-
-.tl-evening--off {
-  background: var(--lv2-surface-well);
-  color: var(--lv2-muted);
-  border-left-color: var(--lv2-rail);
-}
-
-/* Case 04: Reconciliation */
-.recon-bar {
-  display: flex;
-  gap: 3px;
-  height: 12px;
+.rb-track {
   width: 100%;
-  border-radius: var(--lv2-radius-sm);
+  height: 68px;
+  border-radius: 6px;
+  background: var(--lv2-surface-well);
+  display: flex;
+  align-items: flex-end;
   overflow: hidden;
 }
 
-.rb-seg {
-  display: block;
-  height: 100%;
-  border-radius: 2px;
-  transition: flex var(--duration-medium) var(--ease-smooth-out);
+.rb-fill {
+  width: 100%;
+  border-radius: 6px;
+  transition: height var(--duration-medium) var(--ease-smooth-out);
 }
 
-.rb-seg--full {
-  background: var(--lv2-signal-ok);
-}
-
-.rb-seg--md {
-  background: #d97706;
-}
-
-.rb-seg--wo {
+.rb-fill--plan {
   background: #d4d4d8;
 }
 
-.rb-seg--short {
+.rb-fill--deliv {
+  background: #0d0d0d;
+}
+
+.rb-fill--sold {
+  background: var(--lv2-signal-ok);
+}
+
+.rb-fill--wo {
   background: var(--lv2-signal-risk);
 }
 
-.recon-stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-  padding-top: 2px;
-}
-
-.recon-stat {
-  display: grid;
-  gap: 3px;
-}
-
-.recon-stat dt {
+.rb-lbl {
   font-size: 11px;
   color: var(--lv2-muted);
 }
 
-.recon-stat dd {
-  margin: 0;
-  font: 500 12.5px/1.25 var(--font-mono);
-  color: var(--lv2-ink);
-}
-
-/* Copy — uniform height & crisp accent tag */
+/* Copy — uniform height & clean separation */
 .cell-copy {
   flex: 1;
   display: grid;
   align-content: start;
   gap: 8px;
-  padding: 22px clamp(18px, 2.6vw, 28px) 28px;
+  padding: 24px clamp(18px, 2.6vw, 28px) 28px;
 }
 
 .cell-tag {
@@ -891,22 +960,17 @@ const activeRecon = computed(() => reconData[reconDish.value])
 
   .cell-stage {
     height: auto;
-    min-height: 210px;
+    min-height: 224px;
   }
 }
 
 @media (max-width: 520px) {
-  .route-flow {
+  .workshop-split {
     grid-template-columns: 1fr;
   }
 
-  .route-arrow {
-    text-align: center;
-    transform: rotate(90deg);
-  }
-
-  .recon-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .recon-visual .dish-photo-lg {
+    display: none;
   }
 }
 </style>

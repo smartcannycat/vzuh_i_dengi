@@ -2,7 +2,12 @@
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { generate, type GenerateRun } from '../lib/ui-generation/ui-generation.js'
+import { getDishPhoto } from '../orders/dishMedia'
 import AppIcon from '../ui/AppIcon.vue'
+
+const photoPhiladelphia = getDishPhoto('Филадельфия Классик')
+const photoPoke = getDishPhoto('Поке с лососем')
+const photoVzuhRoll = getDishPhoto('Вжух ролл с лососем')
 
 type StrategyId = 'lean' | 'balance' | 'stock'
 
@@ -217,15 +222,25 @@ onBeforeUnmount(() => {
               <!-- Focal Row 1 (Interactive) -->
               <div class="sku-row sku-row--focal" role="row">
                 <div class="sku-cell-name" role="cell">
-                  <strong>Филадельфия классик</strong>
-                  <span class="sku-hit">Ходовое</span>
+                  <img
+                    v-if="photoPhiladelphia"
+                    class="sku-thumb"
+                    :src="photoPhiladelphia"
+                    alt=""
+                    width="34"
+                    height="34"
+                  />
+                  <div class="sku-title-wrap">
+                    <strong>Филадельфия Классик</strong>
+                    <span class="sku-hit">Ходовое</span>
+                  </div>
                 </div>
                 <span class="sku-workshop" role="cell">Цех роллов</span>
                 <div class="sku-stepper" role="cell">
                   <button
                     type="button"
                     class="step-btn"
-                    aria-label="Уменьшить порции Филадельфия классик"
+                    aria-label="Уменьшить порции Филадельфия Классик"
                     @click="stepPhiladelphia(-1)"
                   >
                     <AppIcon name="minus" :size="12" />
@@ -234,7 +249,7 @@ onBeforeUnmount(() => {
                   <button
                     type="button"
                     class="step-btn"
-                    aria-label="Увеличить порции Филадельфия классик"
+                    aria-label="Увеличить порции Филадельфия Классик"
                     @click="stepPhiladelphia(1)"
                   >
                     <AppIcon name="plus" :size="12" />
@@ -253,7 +268,15 @@ onBeforeUnmount(() => {
               <!-- Focal Row 2 -->
               <div class="sku-row" role="row">
                 <div class="sku-cell-name" role="cell">
-                  <strong>Онигири с лососем</strong>
+                  <img
+                    v-if="photoPoke"
+                    class="sku-thumb"
+                    :src="photoPoke"
+                    alt=""
+                    width="34"
+                    height="34"
+                  />
+                  <strong>Поке с лососем</strong>
                 </div>
                 <span class="sku-workshop" role="cell">Фабрика-кухня</span>
                 <span class="sku-qty col-right" role="cell">{{ preset.onigiriQty }}</span>
@@ -265,7 +288,15 @@ onBeforeUnmount(() => {
               <!-- Focal Row 3 -->
               <div class="sku-row" role="row">
                 <div class="sku-cell-name" role="cell">
-                  <strong>Калифорния темпура</strong>
+                  <img
+                    v-if="photoVzuhRoll"
+                    class="sku-thumb"
+                    :src="photoVzuhRoll"
+                    alt=""
+                    width="34"
+                    height="34"
+                  />
+                  <strong>Вжух ролл с лососем</strong>
                 </div>
                 <span class="sku-workshop" role="cell">Цех роллов</span>
                 <span class="sku-qty col-right" role="cell">{{ preset.californiaQty }}</span>
@@ -502,6 +533,23 @@ onBeforeUnmount(() => {
 }
 
 .sku-cell-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sku-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--lv2-border);
+  flex: none;
+  background: var(--lv2-surface-well);
+}
+
+.sku-title-wrap {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
