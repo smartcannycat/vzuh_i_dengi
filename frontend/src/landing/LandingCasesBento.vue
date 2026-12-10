@@ -148,7 +148,7 @@ const activeRecon = computed(() => reconData[reconDish.value])
           <h2 id="scenarios-title" class="lv2-h2">Четыре задачи ежедневного заказа</h2>
         </div>
         <p class="bento-lead">
-          Каждое правило проверяется на сервере до отправки заявок — без ручных таблиц и скрытых
+          Каждое правило проверяется ИИ моделью до отправки заявок — без ручных таблиц и скрытых
           допущений.
         </p>
       </div>
@@ -211,7 +211,6 @@ const activeRecon = computed(() => reconData[reconDish.value])
                   :class="{
                     'r-dot--miss': idx <= activeRisk.misses,
                     'r-dot--excluded': activeRisk.excluded && idx <= activeRisk.misses,
-                    'r-dot--threshold': idx === 2,
                   }"
                 ></span>
               </div>
@@ -710,10 +709,6 @@ const activeRecon = computed(() => reconData[reconDish.value])
 
 .r-dot--excluded {
   background: var(--lv2-signal-risk);
-}
-
-.r-dot--threshold {
-  box-shadow: 2.5px 0 0 0 rgba(0, 0, 0, 0.3);
 }
 
 /* Case 02: Photo stacks -> 2 workshops */
